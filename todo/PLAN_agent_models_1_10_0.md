@@ -34,85 +34,117 @@ So:
   - The whole file is limited (the engine refuses a `set` that would make it larger than its limit; the doc says 4 MiB of
     JSON text); a key is at most 256 characters.
   - A file that does not parse makes every call reject ("store file … is malformed"); the engine does not replace it.
-- **The session id.** `$.session.info().transcriptPath` is `<projects>/<project>/<session id>.jsonl`. A resume writes to
-  the same file with the same id: this session `fca0c5b7` continued its file after the PC restart of 2026-11-28/29.
+- **The session id.** `$.session.id()` returns "the session's id (the transcript file's name)". A resume writes to the same
+  file with the same id: this session `fca0c5b7` continued its file after the PC restart of 2026-11-28/29.
 - **Events.**
-  - A `/clear` and an in-process `/resume` raise `session.end` but no `session.start` (`hooks/register.tsx` comments,
-    1.6.0–1.9.0).
+  - `session.end` (`SessionEndInput`): "`clear` is how a hook sees a `/clear`: the conversation ends, the process goes on
+    under a new session id, and no `session.start` fires for it". `sessionId` is "the ending session's id
+    (`$.session.id()` until now)". The id switches after the end step, so a hook that runs before `next(e)` still sees the
+    old id.
   - A resume in a new process may draw before any `session.start`; the band then starts its own 2 s timer.
   - The 2 s tick (`REFRESH_MS`) runs in both cases.
+  - The end chain has one short time bound, which `next.budget` reads.
 
 ## Design
 
+The store is the only source of the notes. The `$.state` atom is the screen's copy, and it is written only from what the
+store holds.
+
 ### A. Where a note lives
 
-- **The store key** `tasks/<session id>`, the session id being the transcript file's name without `.jsonl`.
-- **The value** `{ items: Task[], nextId: number }`, the same `Task` as today. `nextId` is kept, so a note's id is never
-  reused in the session.
-- **The `$.state` atom stays.** It still holds what the band draws: `isOpen`, `draft`, `editing`, `note`, `isSending`,
-  `sendingId`, and a copy of `items` / `nextId`.
-- **New field `key?: string`.** It is the store key that the copy was loaded from. `undefined` means not loaded.
+- **The store key** `tasks/<$.session.id()>`.
+- **The value** `StoredTasks = { items: Task[], nextId: number }`, the same `Task` as today.
+  - `nextId` is kept also when the list is empty. The key is never deleted, so a note's id is never reused in the session
+    (about 30 bytes per session).
+- **The `$.state` atom stays.** It holds what the band draws:
+  - `isOpen`, `draft`, `editing`, `note`, `isSending`, `sendingId`, as today;
+  - a copy of `items` / `nextId`;
+  - a new field `key?: string | null`.
+- **What `key` means:**
+  - a string: the store key the copy was loaded from;
+  - `null`: not loaded in 1.10.0 (a new atom, or one cleared at a session end);
+  - absent: an atom stored by 1.9.0 (used only by the move, B).
 - **A draw reads only the atom**, as today. A draw never writes state.
-- **No transcript file** (`transcriptPath` empty): the list works in memory as in 1.9.0, and the view shows one dim line:
-  `Notes are not kept on disk in this session.`
+- **While `key` is not a string, the button says `tasks (…)`**, not `tasks (0)`. The view says `Loading the notes…`, or the
+  read refusal (B).
 
 ### B. Loading (`loadTasks`)
 
-- **What it does.** It reads the session id. When the atom's `key` is already that key, it does nothing. Else it reads
-  `$.store.get(key)`. Then it writes the atom: `items` / `nextId` from the store, `key` set, and `editing` and `note`
-  cleared.
-- **The move from 1.9.0.** The store has no value for the key, and the atom holds notes while its `key` is `undefined`
-  (a session that ran 1.9.0, now hot-reloaded to 1.10.0). The atom's notes are written to the store under the key first,
-  then the key is set. The notes the owner has now are not dropped.
+- **What it does:**
+  1. It reads `$.session.id()`.
+  2. When the atom's `key` is already `tasks/<id>`, it does nothing.
+  3. Else it reads `$.store.get(key)`.
+  4. It writes the atom with `update`: `items` / `nextId` from the store (none stored: `[]` / 1), `key` set, `editing`
+     and `note` cleared. The other fields are kept.
+- **The move from 1.9.0.** It runs only when all three are true:
+  - the atom has NO `key` field (absent, not `null`), so it is a true 1.9.0 atom;
+  - the atom holds notes;
+  - the store has no value for the key.
+
+  The atom's notes and `nextId` are written to the store under the key first, then the atom gets the key. So the notes of
+  a running 1.9.0 session survive the update to 1.10.0. A cleared atom (`key: null`) never moves anything.
 - **A refused read** (the store rejects, for example a malformed file):
-  - Nothing is written. The key stays unset, and the next tick tries again.
+  - Nothing is written to the store.
+  - The atom's `key` stays as it was, and the next tick tries again.
   - The view shows `Notes could not be read: <reason>`.
-  - Adds and changes are refused with the same line until a read works. An unread list is never treated as empty, so it
-    can never be written over.
+  - Every change is refused with the same line until a read works. An unread list is never treated as empty.
 - **When it runs:**
   - at `session.start`;
-  - at each 2 s tick, but only while `key` is unset (one `info()` call; no store read once loaded);
+  - at each 2 s tick: one `$.session.id()` call, compared with the atom's `key`. The store is read only when they differ.
+    This also catches a session switch that happened after a load;
   - first in every action of the list (add, save, apply, to prompt, edit, move, delete, open). An action waits for the load.
     If the load fails, the action is refused with the line above.
-- **One load at a time** (a module flag). A second caller waits for the same promise.
+- **One load at a time** (a module promise). A second caller waits for the same promise.
 
-### C. Writing (`changeTasks`, `applyTask`, `toPrompt`)
+### C. Writing (the change queue)
 
-- **One queue for every change of the list** (a module promise chain).
-- **Each change in the queue:**
-  1. reads the atom;
-  2. computes the new `items` / `nextId` with the same pure functions as today;
-  3. writes them with `$.store.set(atom.key, { items, nextId })`;
-  4. only when that set resolves, writes the atom.
-- **A refused set** (over the store limit, a lock that failed, a malformed file):
+- **One queue for every change of the notes** (a module promise chain).
+- **Each queued change has a fixed key**, taken when the change is asked for (see apply below).
+- **Each queued change:**
+  1. reads `$.store.get(key)`, so it starts from what is on disk, not from the atom;
+  2. computes the new `{ items, nextId }` with the same pure functions as today;
+  3. writes them with `$.store.set(key, …)`;
+  4. when that set resolves, writes the atom with
+     `update(t => t.key === key ? { ...t, items, nextId, note } : t)`.
+     - Only the notes fields change. `isOpen`, `draft` and `editing`, which other presses write meanwhile, are kept.
+     - An atom that now belongs to another session (after a session end) is not touched.
+- **A refused get or set** (over the store limit, a lock that failed, a malformed file):
   - The atom keeps its old `items`.
-  - The refused text stays in the add field, as for a refusal today.
   - The view shows `Not saved: <reason>`.
+  - For an add, the text that was typed is written to `draft`, so the add field still holds it. This is also true when the
+    load before the add is refused. (`addTask` clears its in-memory `typed` before it waits, so the text must go to `draft`.)
 
   So the list on the screen is never ahead of the list on disk.
+- **When the store is full**, the refusal line also counts the other sessions' lists: `Not saved: <reason> (N other
+  sessions keep notes)`, from `$.store.keys()`.
 - **Changes that touch no note** (`isOpen`, `draft`, `editing`, `note`) write only the atom, as today. They do not wait for
   the queue.
-- **`applyTask` and `toPrompt` keep their flow.** Only the final removal of the sent note goes through the queue.
-  - When that removal's set is refused, the note stays in the list. The view shows
-    `Sent, but not removed from the list: <reason>`.
-  - A note is never lost because a set was refused.
-- **The key of a change is the atom's `key` when the change starts.** A `session.end` during the change (B) does not move
-  the write to the new session's key.
+- **`applyTask` and `toPrompt`:**
+  - The key is taken at the PRESS, before the submit or the fill.
+  - The removal of the sent note is queued after the submit or the fill, with that key and the note's `id` and `text`.
+    A `/clear` or `/resume` during a long submit never removes a note of the new session.
+  - When the removal is refused, the note stays in the list. The view shows `Sent, but not removed from the list: <reason>`.
+  - A note is never lost because a write was refused.
+- **Two writers of one key are narrowed, not closed.**
+  - The two cases: an old copy's change still running after a hot reload, or one session open in two processes.
+  - Each change reads the store right before its set, so the gap is the time between one get and one set.
+  - The engine's lock covers only one call, not a get and a set together.
 
 ### D. Session end and switch
 
-- **`session.end`.** `clearTasks` sets the atom to `NO_TASKS` (with `key` unset). The store is not touched. The next tick
-  then loads the list of the session that is current now:
+- **`session.end`, before `next(e)`:**
+  1. It waits for the queue, bounded by `next.budget`, so a change pressed just before an exit reaches the disk.
+  2. Then `clearTasks` writes the atom as `NO_TASKS` with `key: null`. The store is not touched.
+- **After that**, the next tick loads the list of the session that is current then:
   - the same session after an exit and a resume;
-  - a new empty one after `/clear`;
-  - the resumed one after `/resume`.
+  - a new, empty one after `/clear`;
+  - the resumed one after an in-process `/resume`.
 - **The old list stays in the store under its own key.**
 
 ### E. Size
 
-- **Nothing is removed by the mod.** The store holds every session's list until the owner deletes the notes. A session with
-  no notes left removes its key (`$.store.delete`), so an empty list costs nothing.
-- **At the store limit, an add is refused** with `Not saved: <reason>` (C). The owner deletes notes or applies them.
+- **Nothing is removed by the mod.** The store keeps each session's list until the owner deletes the notes.
+- **At the store limit, an add is refused** (C). The owner deletes or applies notes.
 - **A follow-up row** in `todo/README.md`: "the tasks store has no view of other sessions' lists". The owner may want one
   later to clean old sessions. Not in this plan.
 
@@ -123,55 +155,69 @@ So:
   - the description says `the session's tasks list, kept on disk until you remove a note`.
 - `types/index.d.ts`:
   - the `Tasks` doc says what is kept where;
-  - the new field `key?: string`;
+  - the new field `key?: string | null`;
   - the stored value as a type `StoredTasks`.
 
 ## Files
 
 | File | Change |
 |---|---|
-| `plugins/agent-models/hooks/tasks.tsx` | the store key, `loadTasks`, the change queue, the refusal lines, `clearTasks` at session end |
-| `plugins/agent-models/hooks/tasks-store.ts` (new, if `tasks.tsx` grows over 400 lines) | the store read/write and the session key |
-| `plugins/agent-models/hooks/register.tsx` | `loadTasks` at `session.start` and in the tick; `clearTasks` in `session.end` |
+| `plugins/agent-models/hooks/tasks.tsx` | `loadTasks`, the change queue, the refusal lines, the `tasks (…)` label, `clearTasks` at session end |
+| `plugins/agent-models/hooks/tasks-store.ts` (new, if `tasks.tsx` grows over 400 lines) | the store read and write, and the session key |
+| `plugins/agent-models/hooks/register.tsx` | `loadTasks` at `session.start` and in the tick; the queue wait and `clearTasks` in `session.end` |
 | `plugins/agent-models/types/index.d.ts` | `Tasks.key`, `StoredTasks`, the doc |
 | `plugins/agent-models/.claude-plugin/plugin.json` | 1.10.0, the description |
-| `plugins/agent-models/tests/tasks-kept.test.tsx` (new) | tests K1–K14 |
+| `plugins/agent-models/tests/tasks-kept.test.tsx` (new), `tests/tasks-fixtures.tsx` | tests K1–K15 and their store and session hooks |
 | `research/module_tests.md` | the new cases |
 | `todo/README.md` | this plan's row; the follow-up row (E) |
 
 ## Build order
 
-1. Tests K1–K14 written first, RED against 1.9.0.
-2. The code. The new tests and the whole mod suite GREEN (the existing tasks tests seed the store mock where they add
-   notes).
+1. Tests K1–K15 written first, RED against 1.9.0.
+2. The code. The new tests and the whole mod suite GREEN. The existing tasks tests get a store and a session id in their
+   fixtures.
 3. The CI set: `plugin validate .`, `validate --json` + `tools/type-baseline.mjs`, `npm test`, `copy-proof`, `mods-gate`,
    `plan-lifecycle`.
 
-## Tests (the kit's `mock.store` and `mock.session`)
+## Tests
 
-- **K1** An add writes `tasks/<id>` with the note. A new mount with the same store and the same transcript path (a new process,
-  a resume) shows the note after the first tick: `tasks (1)`.
-- **K2** Delete, apply (submit resolves) and to prompt (fill resolves) remove the note from the store. Edit, up and down change
-  it in the store.
-- **K3** A new session id (another transcript path) shows `tasks (0)`. The first session's key is unchanged in the store.
-- **K4** `session.end`, then the tick under a new transcript path (a `/clear`): the list is empty. Under the old path again: the
-  old notes come back.
-- **K5** The move from 1.9.0: the atom holds 2 notes with no `key`, and the store is empty. After the load, the store holds the
-  2 notes and the view shows them.
-- **K6** A refused `$.store.get`: the view shows `Notes could not be read: …`, and an add is refused. The store is not written.
-  When the read works at a later tick, the list shows.
-- **K7** A refused `$.store.set` on add: the note is not in the list. The add field keeps the text, and the view shows
+**How:**
+- The store is answered by the test's own `store.get` / `store.set` / `store.keys` hooks over a variable, which records
+  every set. Hooks can also hold a call or refuse it.
+- `session.id` is answered by a hook over a variable, so a test can switch the session.
+- A 1.9.0 atom is seeded with a `state.get` override until it is written (as `pins-fixtures.tsx` does).
+- "A new process" is a fresh test with the store seeded. A remount inside one test keeps `$.state` and the module
+  variables, so it does not prove a new process.
+- A hot reload (module variables reset while an old copy is still running) cannot be modelled by the kit. C says the race
+  is narrowed, not closed.
+
+**Cases:**
+- **K1** A fresh test with `tasks/S1` seeded with 2 notes: the first tick shows `tasks (2)`. Before it: `tasks (…)`.
+- **K2** An add writes `tasks/S1` with the note. Delete, apply (submit resolves) and to prompt (fill resolves) remove it from
+  the store. Edit, up and down change it there.
+- **K3** Session id S2: `tasks (0)`. The `tasks/S1` value is unchanged.
+- **K4** `session.end`, then the id switches to S2 (a `/clear`): the next tick shows an empty list. The id back to S1: the
+  S1 notes come back.
+- **K5** The move: a 1.9.0 atom (no `key` field) with 2 notes and an empty store. After the load, `tasks/S1` holds the 2
+  notes, and the view shows them.
+- **K6** A cleared atom (`key: null`) with notes left in it by a late write, and an empty store for S2: nothing is moved,
+  and S2 is empty.
+- **K7** A refused `store.get`: the view shows `Notes could not be read: …`, and an add is refused. The store is not written,
+  and the add field keeps the text. When the read works at a later tick, the list shows.
+- **K8** A refused `store.set` on add: the note is not in the list. The add field keeps the text, and the view shows
   `Not saved: …`.
-- **K8** A refused set when an applied note is removed: the note stays in the list, and the view shows
+- **K9** A refused set when an applied note is removed: the note stays, and the view shows
   `Sent, but not removed from the list: …`.
-- **K9** Two adds pressed fast: both are in the store, in order, with ids n and n+1.
-- **K10** A `session.end` while a change waits for its set: the set goes to the old key. The new session's list does not get
-  the note.
-- **K11** The last note deleted: the key is removed from the store.
-- **K12** An empty `transcriptPath`: the list works in memory, the dim line shows, and nothing is written to the store.
-- **K13** An action pressed before the first load (a resume, within the first 2 s): it waits for the load and applies to the
-  loaded list. The store's notes are not replaced.
-- **K14** Another key in the store (another session's list) is never read or written by this session.
+- **K10** Two adds pressed fast: both are in the store, in order, with ids n and n+1.
+- **K11** A held set, then `session.end` and an id switch: the set goes to `tasks/S1`. The atom (now S2's) is not changed,
+  and S2's store value never gets the note.
+- **K12** An apply whose submit is held, then a switch to S2, where a note with the same id and text exists: the removal
+  goes to `tasks/S1`. The S2 note stays.
+- **K13** The last note deleted: `tasks/S1` is `{ items: [], nextId: n }`. The next add gets id n.
+- **K14** Close pressed while an add's set is held: the view stays closed after the set resolves. An open edit row stays
+  open.
+- **K15** An action pressed before the first load: it waits for the load and applies to the loaded list. The store's notes
+  are not replaced. Another session's key is never read or written.
 
 ## Owner checks (after the release reaches this machine)
 
