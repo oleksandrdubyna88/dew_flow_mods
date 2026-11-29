@@ -335,7 +335,7 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     // The tasks copy is cleared first and at once (queued changes keep their own key); the queue is waited for beside the other
     // clears, leaving a margin of the one short exit bound for the end step.
-    await clearTasks($)
+    await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
     const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
     await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($), settleTasks($, wait)]) // before the end step: the exit shares one short bound
     return next(e)

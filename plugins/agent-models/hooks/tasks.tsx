@@ -86,6 +86,27 @@ let epoch = 0 // bumped by a session end: a load that began before it writes not
 let loading: Promise<string | undefined> | undefined // the one load in flight; resolves to the loaded key, undefined if refused
 let isDrawLoadTried = false // a draw starts at most one load until the next session end (the tick retries a refused one)
 let queue: Promise<unknown> = Promise.resolve() // every change of the notes, one after another
+// The key of the session that just ended: the engine moves to the next id only after the end step, so a load right after the
+// end (a draw, a tick) still reads the old id. It is not loaded again for a few tries, until another id is read.
+let endedKey: string | undefined
+let endedTries = 0
+const ENDED_TRIES = 5 // about 10 s of 2 s ticks
+
+export const CALL_MS = 5000 // a store or session id call that does not answer in this time is a refusal
+export const noAnswer = (what: string): string => `${what} did not answer in ${CALL_MS / 1000} s`
+
+// A `$` call bounded in time: a store call that never settles (a lock a crashed process left) must not block the load and every
+// later change forever. Where the clock refuses (no timer), the call is not bounded.
+async function bounded<T>($: EngineInterface, call: Promise<T>, what: string): Promise<T> {
+  const late = $.clock.sleep(CALL_MS).then(
+    (): never => {
+      throw new Error(noAnswer(what))
+    },
+    () => new Promise<never>(() => undefined),
+  )
+  late.catch(() => undefined) // the call won: the later timeout is nobody's error
+  return Promise.race([call, late])
+}
 
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
   const run = queue.then(job, job)
@@ -99,15 +120,20 @@ async function loadOnce($: EngineInterface): Promise<string | undefined> {
   const mine = epoch
   let key: string | undefined
   try {
-    key = storeKey(await $.session.id())
+    key = storeKey(await bounded($, $.session.id(), 'the session id'))
+    if (key === endedKey && endedTries > 0) {
+      endedTries -= 1
+      return undefined // still the ended session's id: the next try reads the new one
+    }
+    endedKey = undefined
     const t = await read($, tasks)
     if (t.key === key) return key
-    const raw = await $.store.get(key)
+    const raw = await bounded($, $.store.get(key), 'the store')
     let stored = storedOf(raw)
     if (stored === undefined) throw new Error(MALFORMED)
     if (raw === undefined && !('key' in t) && t.items.length > 0) {
       stored = storedOf({ items: t.items, nextId: t.nextId }) ?? stored
-      await $.store.set(key, stored)
+      await bounded($, $.store.set(key, stored), 'the store')
     }
     const loaded = stored
     if (mine !== epoch) return undefined // a session end came between: the tick loads the session that is current now
@@ -144,7 +170,9 @@ export async function loadTasksOnDraw($: EngineInterface, t: Tasks): Promise<voi
   await loadTasks($).catch(() => undefined)
 }
 
-type Outcome = { next: StoredTasks; view?: Partial<Tasks> } | { note: string; view?: Partial<Tasks> }
+type View = Partial<Tasks> | ((t: Tasks) => Partial<Tasks>)
+type Outcome = { next: StoredTasks; view?: View } | { note: string; view?: View }
+const viewOf = (view: View | undefined, t: Tasks): Partial<Tasks> => (typeof view === 'function' ? view(t) : (view ?? {}))
 
 // One change of the notes under `key`: the store is read, changed and written, then the atom's notes are set from what the
 // store took, only while the atom still belongs to `key`. Only the notes, `note` and the outcome's own fields are written:
@@ -157,19 +185,22 @@ async function changeNotes(
   failed: (reason: string) => Partial<Tasks>,
 ): Promise<boolean> {
   return enqueue(async () => {
+    let isSaved = false
     try {
-      const current = storedOf(await $.store.get(key))
+      const current = storedOf(await bounded($, $.store.get(key), 'the store'))
       if (current === undefined) throw new Error(MALFORMED)
       const outcome = change(current)
       if ('note' in outcome) {
-        await update($, tasks, t => (t.key === key ? { ...t, note: outcome.note, ...outcome.view } : t))
+        await update($, tasks, t => (t.key === key ? { ...t, note: outcome.note, ...viewOf(outcome.view, t) } : t))
         return false
       }
-      await $.store.set(key, outcome.next)
-      await update($, tasks, t => (t.key === key ? { ...t, items: outcome.next.items, nextId: outcome.next.nextId, note: undefined, ...outcome.view } : t))
+      await bounded($, $.store.set(key, outcome.next), 'the store')
+      isSaved = true
+      await update($, tasks, t => (t.key === key ? { ...t, items: outcome.next.items, nextId: outcome.next.nextId, note: undefined, ...viewOf(outcome.view, t) } : t))
       return true
     } catch (error) {
-      const others = await $.store.keys().then(keys => otherLists(keys, key)).catch(() => 0)
+      if (isSaved) return true // the store took it; only the copy's write was refused, and the next load shows it
+      const others = await bounded($, $.store.keys(), 'the store').then(keys => otherLists(keys, key)).catch(() => 0)
       const reason = reasonLine(error, UNKNOWN) + (others > 0 ? ` (${others} other sessions keep notes)` : '')
       await update($, tasks, t => (t.key === key ? { ...t, ...failed(reason) } : t)).catch(() => undefined)
       return false
@@ -181,9 +212,12 @@ async function changeNotes(
  * At a session end, before the engine's end step: the band's copy is cleared (`key: null`) at once; the store keeps the list.
  * Changes still queued keep their own key, and their atom writes are guarded by it. Never rejects.
  */
-export async function clearTasks($: EngineInterface): Promise<void> {
+export async function clearTasks($: EngineInterface, endedId?: string): Promise<void> {
   epoch += 1
+  loading = undefined // a load still in flight (or hung) belongs to the ended session
   isDrawLoadTried = false
+  endedKey = endedId === undefined ? undefined : storeKey(endedId)
+  endedTries = ENDED_TRIES
   typed = undefined
   await update($, tasks, () => NO_TASKS).catch(() => undefined)
 }
@@ -257,7 +291,7 @@ async function addTask($: EngineInterface, drawn: string | null | undefined, tex
       s => {
         const note = noteRefusal(textToAdd, s.items.length, true)
         if (note !== undefined) return { note, view: keep(textToAdd) }
-        return { next: { items: [...s.items, { id: s.nextId, text: textToAdd }], nextId: s.nextId + 1 }, view: { draft: '' } }
+        return { next: { items: [...s.items, { id: s.nextId, text: textToAdd }], nextId: s.nextId + 1 }, view: t => (t.draft === textToAdd ? { draft: '' } : {}) } // a draft Close kept meanwhile stays
       },
       reason => ({ note: notSaved(reason), ...keep(textToAdd) }),
     )
@@ -293,7 +327,8 @@ async function applyTask($: EngineInterface, drawn: string | null | undefined, i
   try {
     await update($, tasks, t => ({ ...t, note: undefined, isSending: true, sendingId: id }))
     const key = await keyFor($, drawn)
-    const task = key === undefined ? undefined : (await read($, tasks)).items.find(x => x.id === id)
+    const now = key === undefined ? undefined : await read($, tasks)
+    const task = now?.key === key ? now?.items.find(x => x.id === id) : undefined // never a note of another session's copy
     let note: string | undefined
     if (task !== undefined) {
       try {
@@ -330,7 +365,8 @@ async function toPrompt($: EngineInterface, drawn: string | null | undefined, id
   try {
     const key = await keyFor($, drawn)
     if (key === undefined) return
-    const task = (await read($, tasks)).items.find(x => x.id === id)
+    const now = await read($, tasks)
+    const task = now.key === key ? now.items.find(x => x.id === id) : undefined // never a note of another session's copy
     if (task === undefined) return
     let note: string | undefined
     try {

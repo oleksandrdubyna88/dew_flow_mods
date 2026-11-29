@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { notRead, notRemoved, notSaved, NO_NOTES, TASKS_UNLOADED } from '../hooks/tasks'
+import { noAnswer, notRead, notRemoved, notSaved, NO_NOTES, TASKS_UNLOADED } from '../hooks/tasks'
 import { NO_STORED, otherLists, storedOf, storeKey } from '../hooks/tasks-store'
 import { settle, start } from './asked-fixtures'
 import { ownClock } from './limits-fixtures'
@@ -19,7 +19,7 @@ const BAND = {
   component: 'AbovePrompt',
   requestId: 'band',
   surface: 'terminal',
-  props: { hasSurvey: false, isWorking: false, maxRows: 40, bodyColumns: 80, scroll: { offset: 0, bodyRows: 39 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 40, bodyColumns: 80, scroll: { offset: 0, bodyRows: 39 }, view: {} },
 } as const
 type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 
@@ -168,7 +168,7 @@ const seed19 = (on: On, items: { id: number; text: string }[], hasKey: boolean) 
   const value = { isOpen: false, items, nextId: items.length + 1, draft: '', isSending: false, ...(hasKey ? { key: null } : {}) }
   on('state.get', { plugin: 'agent-models', key: 'tasks' }, async (_, e, next) => {
     const answer = await next(e)
-    return isSeeded ? { value: { value, version: answer.value.version } } : answer
+    return isSeeded ? { value: { value, version: answer.value?.version ?? 0 } } : answer
   })
   on('state.set', { plugin: 'agent-models', key: 'tasks' }, (_, e, next) => {
     isSeeded = false
@@ -313,15 +313,21 @@ test('K14 Close pressed while an add is being saved stays closed; an open edit r
   await settle()
   await ui.redraw()
   expect(await ui.find({ type: 'Input', key: 'task-editing' }), 'the edit row survives the save').toBeDefined()
-  w.onSet = () => hold().held // the next save never ends
+  const late = hold()
+  w.onSet = () => late.held
   await add(ui, 'slower')
   await settle()
   await press(ui, 'tasks-close')
   expect(await ui.find({ type: 'Button', key: 'tasks-close' })).toBeUndefined()
+  late.release()
+  await settle()
+  await ui.redraw()
+  expect(await ui.find({ type: 'Button', key: 'tasks-close' }), 'still closed after the save resolved').toBeUndefined()
+  expect(texts(w, K1)).toEqual(['edit me', 'slow', 'slower'])
   await ui.unmount()
 })
 
-test('K15 an action before the first read waits for it and never replaces the stored notes; other keys are never touched', async ($, on) => {
+test('K15 an add before the first read keeps its text and adds nothing; open waits for the read; other keys are never touched', async ($, on) => {
   const w = world(on, { [K1]: notes('stored'), [K3]: notes('other session') })
   const gate = hold()
   w.onGet = () => gate.held
@@ -334,9 +340,16 @@ test('K15 an action before the first read waits for it and never replaces the st
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'my-tasks' })
   await settle()
+  await ui.redraw()
+  await add(ui, 'too early')
+  await settle()
+  await ui.redraw()
+  expect((await addField(ui))?.props.value, 'the early text is kept').toBe('too early')
+  expect(w.sets).toEqual([])
   gate.release()
   await settle()
   await ui.redraw()
+  expect(await label(ui)).toBe('tasks (1)')
   await add(ui, 'added')
   await settle()
   expect(texts(w, K1)).toEqual(['stored', 'added'])
@@ -376,5 +389,43 @@ test('K18 session start loads the list', async ($, on) => {
   await settle()
   await ui.redraw()
   expect(await label(ui)).toBe('tasks (3)')
+  await ui.unmount()
+})
+
+test('K19 a store call that never answers is a refusal after the time bound: no Apply stays sending, the list reads again', async ($, on) => {
+  const w = world(on, { [K1]: notes('send me') })
+  const bound = hold()
+  on('clock.sleep', async () => {
+    await bound.held
+    return { value: undefined }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const ui = await opened($)
+  w.onSet = () => new Promise<void>(() => undefined) // a lock nobody releases
+  await ui.press({ key: 'task-apply-1' })
+  await settle()
+  bound.release() // the time bound passes
+  await settle()
+  await ui.redraw()
+  expect(await text(ui, lineOf(notRemoved, noAnswer('the store')))).toBeDefined()
+  expect(await text(ui, /Waits until Claude/)).toBeUndefined()
+  w.onSet = undefined
+  await press(ui, 'task-delete-1')
+  expect(texts(w, K1)).toEqual([])
+  await ui.unmount()
+})
+
+test('K20 a draw right after a session end, before the engine moves to the new id, never loads the ended list', async ($, on) => {
+  const w = world(on, { [K1]: notes('alpha', 'bravo') })
+  const ui = await opened($)
+  expect(await label(ui)).toBe('tasks (2)')
+  await end($, S1) // the id is still S1 here
+  await ui.redraw()
+  await settle()
+  await ui.redraw()
+  expect(await label(ui)).toBe(TASKS_UNLOADED)
+  w.sid = S2
+  await press(ui, 'my-tasks')
+  expect(await label(ui)).toBe('tasks (0)')
   await ui.unmount()
 })
