@@ -15,6 +15,7 @@
   refusal, the other sessions counted on a full store, `$.session.id()`; the Opus re-review: presses carry the drawn key,
   `clearTasks` first and the queue wait beside the other clears, late writes guarded, a refused read clears another
   session's copy, the account row's label. Not reviewed: coai (skipped by the owner).)
+- 1.1 · 2026-11-29 · agent · approach — the build read unclear points one way: `tasks-store.ts` holds only the pure parts (the key, the stored value, the count of other lists), the store calls stay in `tasks.tsx` because only the file that writes an atom may read it (`tasks.tsx` 435 lines); a press while the list is not loaded does nothing and keeps the add text; a refused read that changes nothing on screen writes nothing (the 2 s tick would redraw each time); added K0 (the pure parts) and K18 (the session start loads); H7 counts two session id reads; the type baseline's one finding in `tests/answer-list.test.tsx` has new text (the `Tasks` type grew), same count
 
 ## Goal (the owner's words, 2026-11-29, translated from Russian)
 
