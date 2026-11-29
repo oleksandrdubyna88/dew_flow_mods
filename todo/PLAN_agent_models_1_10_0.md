@@ -1,8 +1,20 @@
 # PLAN — agent-models mod 1.10.0: the tasks notes are kept on disk, per session, until the owner removes them
 
-> Status: **DRAFT 2026-11-29, for review.** Scope: `plugins/agent-models/` (where the tasks list keeps its notes, version
+> Status: **APPROVED 2026-11-29 (epoch 1, by reviewers: the Opus plan review and the Opus re-review; coai skipped by the
+> owner, "skip coai", because its data drive V: was not mounted); build next.** Scope: `plugins/agent-models/` (where the tasks list keeps its notes, version
 > 1.10.0, the mod's tests), `todo/README.md`, `research/module_tests.md`. The release goes the normal way of this repository
 > (the promotion with the owner's approval click). Parent: the mod at `8483e44` (1.9.0; plan `todo/PLAN_agent_models_1_9_0.md`).
+
+## Plan changes
+
+> Epoch 1 · approved 2026-11-29 · by reviewers · state: open
+
+  (Accepted in the plan round — the Opus review: the store is the only source (each change reads it before its set), the key
+  fixed per change and taken at the press for apply and to prompt, `key: null` vs absent for the move, the id compared at
+  every tick, notes-only atom writes, `nextId` kept on an empty list, `tasks (…)` before a load, the typed text kept on a
+  refusal, the other sessions counted on a full store, `$.session.id()`; the Opus re-review: presses carry the drawn key,
+  `clearTasks` first and the queue wait beside the other clears, late writes guarded, a refused read clears another
+  session's copy, the account row's label. Not reviewed: coai (skipped by the owner).)
 
 ## Goal (the owner's words, 2026-11-29, translated from Russian)
 
@@ -88,12 +100,17 @@ store holds.
   - The atom's `key` stays as it was, and the next tick tries again.
   - The view shows `Notes could not be read: <reason>`.
   - Every change is refused with the same line until a read works. An unread list is never treated as empty.
+  - When the atom holds ANOTHER session's key (or the id itself is refused), the read refusal also clears the copy's notes
+    and sets `key: null`, so another session's notes are never shown as this one's.
 - **When it runs:**
   - at `session.start`;
   - at each 2 s tick: one `$.session.id()` call, compared with the atom's `key`. The store is read only when they differ.
     This also catches a session switch that happened after a load;
   - first in every action of the list (add, save, apply, to prompt, edit, move, delete, open). An action waits for the load.
     If the load fails, the action is refused with the line above.
+- **A press acts only on the list it was drawn from.** Every row button, the add field and the edit field carry the `key` of
+  the drawn copy. When the loaded key differs (an in-process `/resume` before the redraw), the press does nothing: ids are
+  counted per session, so the same id in another session is another note.
 - **One load at a time** (a module promise). A second caller waits for the same promise.
 
 ### C. Writing (the change queue)
@@ -133,8 +150,12 @@ store holds.
 ### D. Session end and switch
 
 - **`session.end`, before `next(e)`:**
-  1. It waits for the queue, bounded by `next.budget`, so a change pressed just before an exit reaches the disk.
-  2. Then `clearTasks` writes the atom as `NO_TASKS` with `key: null`. The store is not touched.
+  1. `clearTasks` writes the atom as `NO_TASKS` with `key: null` at once. The store is not touched. This is safe while
+     changes are still queued: each has its own key, and its atom write is guarded by that key.
+  2. The queue is waited for beside the other clears (one `Promise.all`), bounded by `next.budget.remainingMs` minus a margin
+     for the end step, so a change pressed just before an exit reaches the disk and the other clears are never starved.
+- **Every write of a late change is guarded** by `t.key === key` (or, before a key is known, by the session-end count): its
+  refusal line and the text it gives back to the add field never reach the next session's view.
 - **After that**, the next tick loads the list of the session that is current then:
   - the same session after an exit and a resume;
   - a new, empty one after `/clear`;
@@ -164,16 +185,16 @@ store holds.
 |---|---|
 | `plugins/agent-models/hooks/tasks.tsx` | `loadTasks`, the change queue, the refusal lines, the `tasks (…)` label, `clearTasks` at session end |
 | `plugins/agent-models/hooks/tasks-store.ts` (new, if `tasks.tsx` grows over 400 lines) | the store read and write, and the session key |
-| `plugins/agent-models/hooks/register.tsx` | `loadTasks` at `session.start` and in the tick; the queue wait and `clearTasks` in `session.end` |
+| `plugins/agent-models/hooks/register.tsx` | `loadTasks` at `session.start`, in the tick and (one try) on a draw; `clearTasks` and the queue wait in `session.end`; the account row measured with the same `tasks (…)` label |
 | `plugins/agent-models/types/index.d.ts` | `Tasks.key`, `StoredTasks`, the doc |
 | `plugins/agent-models/.claude-plugin/plugin.json` | 1.10.0, the description |
-| `plugins/agent-models/tests/tasks-kept.test.tsx` (new), `tests/tasks-fixtures.tsx` | tests K1–K15 and their store and session hooks |
+| `plugins/agent-models/tests/tasks-kept.test.tsx` (new), `tests/tasks-fixtures.tsx` | tests K1–K17 and their store and session hooks |
 | `research/module_tests.md` | the new cases |
 | `todo/README.md` | this plan's row; the follow-up row (E) |
 
 ## Build order
 
-1. Tests K1–K15 written first, RED against 1.9.0.
+1. Tests K1–K17 written first, RED against 1.9.0.
 2. The code. The new tests and the whole mod suite GREEN. The existing tasks tests get a store and a session id in their
    fixtures.
 3. The CI set: `plugin validate .`, `validate --json` + `tools/type-baseline.mjs`, `npm test`, `copy-proof`, `mods-gate`,
@@ -216,6 +237,10 @@ store holds.
 - **K13** The last note deleted: `tasks/S1` is `{ items: [], nextId: n }`. The next add gets id n.
 - **K14** Close pressed while an add's set is held: the view stays closed after the set resolves. An open edit row stays
   open.
+- **K16** An in-process `/resume` from S1 to S3 (S3 has a note with id 2), and delete pressed on the drawn S1 row 2 before
+  the redraw: nothing is deleted in S3 or S1.
+- **K17** A load refused while the atom still holds S1's notes and the id is now S2: the copy is cleared (`tasks (…)`), and the
+  refusal line shows.
 - **K15** An action pressed before the first load: it waits for the load and applies to the loaded list. The store's notes
   are not replaced. Another session's key is never read or written.
 
