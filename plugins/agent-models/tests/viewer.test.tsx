@@ -458,7 +458,7 @@ test('H7 the viewer passes the session id', async ($, on) => {
   const seen = logRoad(on, two)
   const ui = await open($)
   expect(seen.argvs).toEqual([['node', '-e', EXTRACT, '--', SID]])
-  expect(seen.ids).toBe(1)
+  expect(seen.ids).toBe(2) // the viewer's own read, and since 1.10.0 the tasks list's one load on the first draw
   expect((await text(ui, 'Message 1 / 2'))?.text).toBe('Message 1 / 2')
   expect(await text(ui, LOG_NOTE)).toBeDefined()
   expect(seen.messages).toBe(0)
