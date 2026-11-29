@@ -45,16 +45,27 @@ export type Login = { attempt?: number; startedAt?: number; reason?: string }
 export type Task = { id: number; text: string }
 
 /**
- * The session's tasks list (one per session: `$.state`, survives a hot reload, not a new session). `nextId` is the id the
- * next note gets; `draft` what the add field draws (the refused text, the text kept when the view closes; '' after an add;
- * typing alone writes nothing, the text typed so far lives in memory); `editing` the note whose row is an edit field and
- * the text that field draws; `note` the one dim line (a refusal), cleared by the next action (typing does not clear it);
- * `isSending` while an Apply's submit has not settled, `sendingId` the note it is sending (only Apply writes either).
+ * What `$.store` keeps for one session's tasks list (1.10.0), under the key `tasks/<session id>`: the notes and the id the next
+ * note gets. Kept also when the list is empty, so an id is never reused in the session. Only the person's own press (delete,
+ * apply, to prompt) removes a note.
+ */
+export type StoredTasks = { items: Task[]; nextId: number }
+
+/**
+ * The band's copy of the session's tasks list (`$.state`). Since 1.10.0 the notes live in `$.store` (StoredTasks); `items` and
+ * `nextId` here are the copy loaded from the store key `key`, written only after the store took a change. `key`: a string,
+ * the store key the copy belongs to; null, not loaded (a new atom, or one cleared at a session end); absent, an atom that 1.9.0
+ * stored (its notes are moved to the store once). `draft` what the add field draws (the refused text, the text kept when the
+ * view closes; '' after an add; typing alone writes nothing, the text typed so far lives in memory); `editing` the note whose
+ * row is an edit field and the text that field draws; `note` the one dim line (a refusal), cleared by the next action (typing
+ * does not clear it); `isSending` while an Apply's submit has not settled, `sendingId` the note it is sending (only Apply
+ * writes either).
  */
 export type Tasks = {
   isOpen: boolean
   items: Task[]
   nextId: number
+  key?: string | null
   draft: string
   editing?: { id: number; draft: string }
   note?: string

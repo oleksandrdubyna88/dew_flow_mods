@@ -3,7 +3,7 @@ import type { Engine, Mounted } from 'claude-code/testing'
 import type { On, ProcessRunResult } from 'claude-code'
 
 import { ok, SID } from './transcript-fixtures'
-import { add, addField, draw, type } from './tasks-fixtures'
+import { add, addField, draw, type, kept } from './tasks-fixtures'
 
 import { NOTE_EMPTY, NOTE_FULL, noteTooLong, SENDING, TASK_CHARS, TASK_LIMIT } from '../hooks/tasks'
 
@@ -22,7 +22,10 @@ type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 const text = (ui: Ui, t: string | RegExp) => ui.find({ type: 'Text', text: t })
 const button = (ui: Ui, key: string) => ui.find({ type: 'Button', key })
 const label = async (ui: Ui) => (await button(ui, 'my-tasks'))?.props.label
-const quiet = (on: On) => on('agent.list', () => ({ value: [] }))
+const quiet = (on: On, sid?: string) => {
+  on('agent.list', () => ({ value: [] }))
+  kept(on, {}, sid) // 1.10.0: the notes live in the store, under the session's key
+}
 const spin = async () => {
   for (let i = 0; i < 100; i += 1) await Promise.resolve()
 }
@@ -279,8 +282,7 @@ test('F5 typing writes no state per key; an add by button and by Enter draws a n
 const heldLog = (on: On, late: () => ProcessRunResult | { deny: string }) => {
   const { held, release } = hold()
   const seen = { runs: 0, messages: 0, release }
-  quiet(on)
-  on('session.id', () => ({ value: SID }))
+  quiet(on, SID) // the store's session id is the log road's own
   on('process.run', async (_, e) => {
     if (e.argv[0] !== 'node') return { value: ok(JSON.stringify({ loggedIn: false })) } // the band's own account read
     seen.runs += 1

@@ -8,7 +8,7 @@ import {
   readAccountOnDraw, reasonLine, refusalNote, retryAccount, settledLogin, textRows, toRow, VIEWER_NOTE, viewerFixedRows,
 } from './prompts'
 import { accountButton, currentLimits, emailOf, isLimitsShown, limitsClock, limitsRow, limitsText, tickLimits, watchLimitsMinute } from './limits'
-import { closeTasks, currentTasks, tasksButton, tasksLabel, tasksView } from './tasks'
+import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settleTasks, taskButtonLabel, tasksButton, tasksView } from './tasks'
 import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
@@ -19,6 +19,7 @@ const rows = atom({ plugin: 'agent-models', key: 'rows' } as const, [] as AgentR
 const login = atom({ plugin: 'agent-models', key: 'login' } as const, {} as Login)
 const REFRESH_MS = 2000
 const MAX_MODELS = 200
+const TASKS_END_MARGIN_MS = 500 // of the session end's one short bound, kept for the clears and the end step after the queue wait
 
 // Never rejects: a failure anywhere in the body (the list, a state read, a state write) leaves the rows as they
 // were and the next tick tries again. The timer and a spawn both call it without anyone to handle a rejection.
@@ -37,9 +38,10 @@ const refresh = async ($: EngineInterface): Promise<void> => {
 }
 
 // The 2 s timer's work: the agent rows, the limits line (its minute, a passed reset's fetch), the account retry (an unread or
-// stale unknown account is read again without a draw or a turn), the wake (hooks/wake.tsx) and the transcript file's look (hooks/asked.ts). Each never rejects.
+// stale unknown account is read again without a draw or a turn), the wake (hooks/wake.tsx), the transcript file's look (hooks/asked.ts)
+// and the tasks list's session (hooks/tasks.tsx: the store is read only when the session id is not the loaded one). Each never rejects.
 const tick = async ($: EngineInterface): Promise<void> => {
-  await Promise.all([refresh($), tickLimits($), retryAccount($), wakeTick($), tickAnswer($)])
+  await Promise.all([refresh($), tickLimits($), retryAccount($), wakeTick($), tickAnswer($), loadTasks($)])
 }
 
 // Reads when the last read is 60 s old; also repairs a login left pending past its ceiling.
@@ -219,7 +221,7 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const prompt = texts[index] ?? ''
   const note = view.isFromLog ? LOG_NOTE : VIEWER_NOTE
   const { text, isKnown } = accountLabel(page.account)
-  const accountCells = accountRowCells({ account: text, isKnown, isLoginPending: page.isLoginPending, tasks: tasksLabel(page.tasks.items.length), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton })
+  const accountCells = accountRowCells({ account: text, isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton })
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsText(page.limits, emailOf(page.account), page.limitsNow), note, accountCells)
   const used = agentCount + fixed + textRows(prompt, props.bodyColumns)
   const more = used > props.maxRows ? ' (scroll for more)' : ''
@@ -309,6 +311,7 @@ export const register: Register = on => {
       void readAccount($) // not awaited: the session starts as fast as before; a read already running (the draw's) is not queued twice
     }
     void refreshRecent($) // not awaited either: the questions of the transcript file (a resume, a reload)
+    void loadTasks($) // the session's notes from the store (hooks/tasks.tsx); never rejects
     return result
   })
 
@@ -330,7 +333,11 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
-    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($)]) // before the end step: the exit shares one short bound
+    // The tasks copy is cleared first and at once (queued changes keep their own key); the queue is waited for beside the other
+    // clears, leaving a margin of the one short exit bound for the end step.
+    await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
+    const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
+    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($), settleTasks($, wait)]) // before the end step: the exit shares one short bound
     return next(e)
   })
 
@@ -387,6 +394,7 @@ export const register: Register = on => {
     ])
     const texts = view.isOpen ? await currentPrompts($) : [] // the prompts of a whole session are read only while they are shown
     void readAccountOnDraw($, acc) // not awaited: a draw is never delayed; it reads only an unread or a stale unknown account
+    void loadTasksOnDraw($, taskList) // not awaited either: a list not read yet (a resume) is read once, without waiting for a tick
     // The open limits line draws a time that runs down: it reads `limitsMinute`, so the tick's write of a new minute draws the band
     // again. A closed line does not. One clock read serves every need, a pending login, the shown line and an armed wake; an idle frame asks none.
     const isShown = isLimitsShown(limitsView, emailOf(acc))

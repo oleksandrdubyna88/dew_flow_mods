@@ -9,7 +9,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
 At this writing: 153 tools tests (agent-models-extract 18, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 441 mod cases in 19 test files. The commands print the current numbers; do not trust this line over them.
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 466 mod cases in 21 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,14 +42,14 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 443 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 466 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
 Since 1.7.0 the mod is developed in this repository, so cases are added with each version. A change under
 `plugins/agent-models/` still needs a higher `plugin.json` version.
 
-Two flows were added here. The 1.7.0 wake: W1-W14, in `tests/wake.test.tsx` (its helpers are in `tests/wake-fixtures.tsx`).
+Three flows were added here. The 1.7.0 wake: W1-W14, in `tests/wake.test.tsx` (its helpers are in `tests/wake-fixtures.tsx`).
 The 1.9.0 flow, the questions of the `last answer` list read from the transcript file (plan `todo/PLAN_agent_models_1_9_0.md`;
 it replaced the 1.5.0-1.8.1 question cases, which tested code that 1.9.0 removed: the lookup of a submit, `lastQuestion`,
 `earlierQuestions`, the settle and its races, the repair of a wake value): A1-A21 with their sub-cases, in
@@ -60,6 +60,15 @@ points and the tick, the guard, refusals, the session end, a reload, the expiry 
 are in `tests/asked-fixtures.tsx` (a transcript file the test owns, built from invented text in the shapes of the engine's
 own lines, and the engine calls that reach it). `tests/answer.test.tsx` and `tests/answer-list.test.tsx` keep the button, the
 list's rows, the pins in the list and the views closing each other (T1, T2, T10-T12b, T14, L1-L11, Q1-Q2, P9).
+The 1.10.0 flow, the tasks notes kept in `$.store` per session (plan `todo/PLAN_agent_models_1_10_0.md`): K0-K22, in
+`tests/tasks-kept.test.tsx` (a new process, a session switch and its tick, the move of a 1.9.0 list, refused reads and saves,
+fast adds, a save or an Apply held over a session end, ids kept on an empty list, a press drawn for another session, a store
+call that never answers, a draw right after a session end, a hung load at a session end, the draft at Close). Their
+helper `kept` in `tests/tasks-fixtures.tsx` answers the store and the session id; each call can be held or refused. A new
+process is a fresh test with the store seeded (a remount keeps the module variables); a hot reload cannot be modelled. The
+older tasks tests (`tests/tasks*.test.tsx`) get the store through the same helper; H7 in `tests/viewer.test.tsx` counts
+two session id reads (the viewer's and the tasks list's first load).
+
 The harness cannot see where a transcript scroll goes (no `on('ui.scroll')` hook is reached by a press): a press is seen by
 the toast of the engine's rejection, and the target of a row is tested on `questionPress` and `pinPress` with a fake scroll.
 

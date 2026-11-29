@@ -4,7 +4,7 @@ import type { On, ProcessRunResult } from 'claude-code'
 
 import { ACCOUNT_COLOR } from '../hooks/prompts'
 import { NOTE_EMPTY, SENDING } from '../hooks/tasks'
-import { add, addField } from './tasks-fixtures'
+import { add, addField, kept } from './tasks-fixtures'
 
 // Apply and To prompt: what they send, what they remove, what they say. The list itself is tests/tasks.test.tsx.
 
@@ -19,7 +19,10 @@ type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 
 const text = (ui: Ui, t: string | RegExp) => ui.find({ type: 'Text', text: t })
 const button = (ui: Ui, key: string) => ui.find({ type: 'Button', key })
-const quiet = (on: On) => on('agent.list', () => ({ value: [] }))
+const quiet = (on: On) => {
+  on('agent.list', () => ({ value: [] }))
+  kept(on) // 1.10.0: the notes live in the store, under the session's key
+}
 const spin = async () => {
   for (let i = 0; i < 50; i += 1) await Promise.resolve()
 }

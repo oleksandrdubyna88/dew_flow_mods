@@ -12,7 +12,8 @@ claude plugin install agent-models@dew-flow-mods
 ## agent-models
 
 A row above the prompt: each running subagent with its model, the signed-in account with its limits (the 5-hour and the
-weekly reset times), a login button, the session's tasks list, a pin under each text answer of Claude, a `last answer`
+weekly reset times), a login button, the session's tasks list (kept on disk for each session, so a resume after a PC restart shows it; a
+note goes away only when you delete, apply or put it in the prompt box), a pin under each text answer of Claude, a `last answer`
 button whose list holds the last three questions (newest first) and then the pinned answers, and a `wake` button that
 sends `продолжай автономно` every 2 hours while the session is open.
 

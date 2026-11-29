@@ -7,7 +7,7 @@ import {
   appendedText, fillRefusal, moveTask, noteRefusal, NO_NOTES, NOTE_EMPTY, NOTE_FULL, noteTooLong, submitRefusal, TASK_CHARS,
   TASK_LIMIT, tasksHeader, tasksLabel,
 } from '../hooks/tasks'
-import { add, addField, draw, type } from './tasks-fixtures'
+import { add, addField, draw, type, kept } from './tasks-fixtures'
 
 const BAND = {
   plugin: 'agent-models',
@@ -22,7 +22,10 @@ const text = (ui: Ui, t: string | RegExp) => ui.find({ type: 'Text', text: t })
 const button = (ui: Ui, key: string) => ui.find({ type: 'Button', key })
 const field = (ui: Ui, key: string) => ui.find({ type: 'Input', key })
 const label = async (ui: Ui) => (await button(ui, 'my-tasks'))?.props.label
-const quiet = (on: On) => on('agent.list', () => ({ value: [] }))
+const quiet = (on: On) => {
+  on('agent.list', () => ({ value: [] }))
+  kept(on) // 1.10.0: the notes live in the store, under the session's key
+}
 
 // --- pure ---
 
