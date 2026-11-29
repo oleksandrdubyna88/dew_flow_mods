@@ -93,7 +93,7 @@ let endedTries = 0
 const ENDED_TRIES = 5 // about 10 s of 2 s ticks
 
 export const CALL_MS = 5000 // a store or session id call that does not answer in this time is a refusal
-export const noAnswer = (what: string): string => `${what} did not answer in ${CALL_MS / 1000} s`
+export const noAnswer = (what: string): string => `${what} did not answer in ${CALL_MS / 1000} s; a change may still land later`
 
 // A `$` call bounded in time: a store call that never settles (a lock a crashed process left) must not block the load and every
 // later change forever. Where the clock refuses (no timer), the call is not bounded.
@@ -156,9 +156,10 @@ async function loadOnce($: EngineInterface): Promise<string | undefined> {
 /** The key of the session's list, read from the store first when the atom holds another one; undefined when refused. */
 export async function loadTasks($: EngineInterface): Promise<string | undefined> {
   if (loading === undefined) {
-    loading = loadOnce($).finally(() => {
-      loading = undefined
+    const mine: Promise<string | undefined> = loadOnce($).finally(() => {
+      if (loading === mine) loading = undefined // a late, dropped load never clears the newer one
     })
+    loading = mine
   }
   return loading
 }
@@ -259,6 +260,7 @@ export async function openTasks($: EngineInterface, closeViewer: () => Promise<u
 // something needs it later: a refusal (the refused text stays), Close (the draft is kept), a remount. `undefined`: nothing typed
 // since the last add, Close or reload, and the stored draft stands. A module variable is lost by a hot reload; the draft is not.
 let typed: string | undefined
+let closes = 0 // Close presses that kept a draft: an add clears the draft only when none came after its own press
 
 function keepTyped(text: string): void {
   typed = text
@@ -267,6 +269,7 @@ function keepTyped(text: string): void {
 export async function closeTasks($: EngineInterface): Promise<void> {
   const text = typed
   typed = undefined
+  if (text !== undefined) closes += 1
   await changeTasks($, t => ({ ...t, isOpen: false, editing: undefined, ...(text === undefined ? {} : { draft: text }) })) // the add field's draft is kept
 }
 
@@ -277,6 +280,7 @@ async function addTask($: EngineInterface, drawn: string | null | undefined, tex
   const given = text ?? typed
   typed = undefined
   const mine = epoch
+  const closed = closes
   const keep = (draft: string): Partial<Tasks> => ({ draft })
   try {
     const textToAdd = given ?? (await read($, tasks)).draft
@@ -291,7 +295,7 @@ async function addTask($: EngineInterface, drawn: string | null | undefined, tex
       s => {
         const note = noteRefusal(textToAdd, s.items.length, true)
         if (note !== undefined) return { note, view: keep(textToAdd) }
-        return { next: { items: [...s.items, { id: s.nextId, text: textToAdd }], nextId: s.nextId + 1 }, view: t => (t.draft === textToAdd ? { draft: '' } : {}) } // a draft Close kept meanwhile stays
+        return { next: { items: [...s.items, { id: s.nextId, text: textToAdd }], nextId: s.nextId + 1 }, view: () => (closes === closed ? { draft: '' } : {}) } // a draft Close kept meanwhile stays
       },
       reason => ({ note: notSaved(reason), ...keep(textToAdd) }),
     )

@@ -395,7 +395,10 @@ test('K18 session start loads the list', async ($, on) => {
 test('K19 a store call that never answers is a refusal after the time bound: no Apply stays sending, the list reads again', async ($, on) => {
   const w = world(on, { [K1]: notes('send me') })
   const bound = hold()
+  let isPassed = false
   on('clock.sleep', async () => {
+    // the bounds asked before the test lets time pass end then; the ones asked after never end (they race a call that answers)
+    if (isPassed) await new Promise<void>(() => undefined)
     await bound.held
     return { value: undefined }
   })
@@ -404,7 +407,8 @@ test('K19 a store call that never answers is a refusal after the time bound: no 
   w.onSet = () => new Promise<void>(() => undefined) // a lock nobody releases
   await ui.press({ key: 'task-apply-1' })
   await settle()
-  bound.release() // the time bound passes
+  isPassed = true
+  bound.release() // the time bound passes for the calls in flight: the hung save
   await settle()
   await ui.redraw()
   expect(await text(ui, lineOf(notRemoved, noAnswer('the store')))).toBeDefined()
@@ -427,5 +431,44 @@ test('K20 a draw right after a session end, before the engine moves to the new i
   w.sid = S2
   await press(ui, 'my-tasks')
   expect(await label(ui)).toBe('tasks (0)')
+  await ui.unmount()
+})
+
+test('K21 a session end drops a load that hangs: the next session reads its own list', async ($, on) => {
+  const w = world(on, { [K2]: notes('new session') })
+  w.onGet = () => new Promise<void>(() => undefined) // the first read never answers (no time bound: the clock is refused)
+  const ui = await opened($)
+  expect(await label(ui)).toBe(TASKS_UNLOADED)
+  await end($, S1)
+  w.sid = S2
+  w.onGet = undefined
+  await press(ui, 'my-tasks')
+  expect(await label(ui)).toBe('tasks (1)')
+  await ui.unmount()
+})
+
+test('K22 Close during a slow add keeps the text it kept; a refused, then shortened add leaves an empty field', async ($, on) => {
+  const w = world(on)
+  const ui = await opened($)
+  const gate = hold()
+  w.onSet = () => gate.held
+  await add(ui, 'slow')
+  await settle()
+  await ui.input({ key: (await addField(ui))?.key ?? '', text: 'kept by close', kind: 'change' })
+  await press(ui, 'tasks-close')
+  gate.release()
+  await settle()
+  w.onSet = undefined
+  await press(ui, 'my-tasks')
+  expect((await addField(ui))?.props.value, 'the text Close kept').toBe('kept by close')
+  await add(ui, 'x'.repeat(4001))
+  await settle()
+  await ui.redraw()
+  expect((await addField(ui))?.props.value).toBe('x'.repeat(4001))
+  await add(ui, 'short')
+  await settle()
+  await ui.redraw()
+  expect((await addField(ui))?.props.value, 'the refused text is gone after a good add').toBe('')
+  expect(texts(w, K1)).toEqual(['slow', 'short'])
   await ui.unmount()
 })
