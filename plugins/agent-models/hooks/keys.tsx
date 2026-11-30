@@ -87,8 +87,16 @@ async function readingOf($: EngineInterface, label: string): Promise<Reading | u
 async function modeFor($: EngineInterface, sid: string): Promise<KeyMode> {
   const stored = await $.store.get(KEY_STORE.mode + sid)
   if (stored !== undefined) return modeOf(stored)
+  if (!isKeysInteractive) return NORMAL // a `-p` run keeps the normal login unless a choice was saved
   const file = await loadKeys($)
   return 'keys' in file && file.keys.length > 1 ? { pick: null, auto: true } : NORMAL
+}
+
+let isKeysInteractive = true
+
+/** From session.start: a `-p` run gets no default auto. */
+export function setKeysInteractive(value: boolean): void {
+  isKeysInteractive = value
 }
 
 let self: { pid: number; pidStart: string } | undefined
@@ -222,8 +230,8 @@ let carried: { from: string; mode: KeyMode } | undefined
 export async function endKeysSession($: EngineInterface, sid: string, reason: string): Promise<void> {
   try {
     await $.store.delete(KEY_STORE.session + sid)
-    const mode = await modeFor($, sid)
-    carried = reason === 'clear' && !isNormal(mode) ? { from: sid, mode } : undefined
+    const stored = await $.store.get(KEY_STORE.mode + sid)
+    carried = reason === 'clear' && stored !== undefined ? { from: sid, mode: modeOf(stored) } : undefined // a saved choice, the normal login too
     await update($, keysView, v => ({ ...v, current: undefined }))
   } catch {
     // the store or the state refused: the dead entry is swept by the next count
@@ -381,6 +389,7 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
     isFileToldOf = false
     isKeyed = true
     const chosen = await keyForRequest($, sid, mode, file.keys)
+    if ('deny' in chosen && (await $.store.get(KEY_STORE.mode + sid)) === undefined) return await send(e) // only a saved choice refuses; the default falls back to the normal login
     if ('deny' in chosen) {
       const at = await $.clock.now()
       if (chosen.deny !== lastDeny.text || at - lastDeny.at > DENY_TOAST_MS) $.ui.toast(chosen.deny) // side requests and subagents too: once per half minute

@@ -32,6 +32,12 @@ const wake = atom({ plugin: 'agent-models', key: 'wake' } as const, null as Wake
 const wakeOff = atom({ plugin: 'agent-models', key: 'wakeOff' } as const, false)
 
 let isInteractive = true // a `-p` run (session.start with isInteractive false) never arms the wake by default
+let isBusy = false // a main-loop turn runs: a long turn is not an hour of quiet, so no wake is claimed meanwhile
+
+/** From the main loop's turn.start (true) and turn.complete (false). */
+export function setWakeBusy(value: boolean): void {
+  isBusy = value
+}
 let checked: { sid: string; isOff: boolean } | undefined // the store mark, read once per session id
 
 /** From session.start: whether a person is at the prompt (a `-p` run is not). */
@@ -132,7 +138,8 @@ async function armByDefault($: EngineInterface): Promise<void> {
 export async function noteWakeActivity($: EngineInterface): Promise<void> {
   try {
     if ((await read($, wake)) === null) return
-    const now = await $.clock.now()
+    const now = await limitsClock($)
+    if (now === null) return
     await update($, wake, w => (w === null ? null : { nextAt: now + WAKE_MS, minute: FULL_MINUTES }))
   } catch {
     // a refused clock or state call: the wake keeps its due time
@@ -149,9 +156,11 @@ export function wakeButton($: EngineInterface, e: Parameters<EngineInterface['ui
   )
 }
 
-/** At a session end (a `/clear` and a resume end the session too): the wake is off; the person's choice (`wakeOff`) stays. Never rejects. */
-export async function clearWake($: EngineInterface): Promise<void> {
+/** At a session end (a `/clear` and a resume end the session too): the wake is off; the person's choice (`wakeOff`) stays only for a `/clear` (an in-process resume of another session reads that session's own mark). Never rejects. */
+export async function clearWake($: EngineInterface, reason = 'clear'): Promise<void> {
   checked = undefined // the next session id is checked again
+  isBusy = false
+  if (reason !== 'clear') await update($, wakeOff, () => false).catch(() => undefined)
   try {
     await update($, wake, () => null)
   } catch {
@@ -206,7 +215,8 @@ export async function wakeTick($: EngineInterface): Promise<void> {
     const now = await limitsClock($)
     if (now === null) return
     const left = Math.floor((w.nextAt - now) / MINUTE_MS) // the minutes the label says: it turns when this does
-    if (now < w.nextAt) {
+    if (now < w.nextAt || isBusy) {
+      if (now >= w.nextAt) return // a turn runs: the wake waits for its end (which counts the hour again)
       if (left !== w.minute) await update($, wake, cur => (cur === null ? null : { ...cur, minute: left }))
       return
     }

@@ -55,3 +55,19 @@ test('E6 a finished turn moves the armed due time to now + 1 h; an hour of quiet
   expect(w.sent.map(s => s.text)).toEqual([WAKE_TEXT])
   await ui.unmount()
 })
+
+test('E8 a turn longer than the hour is not quiet: no wake is claimed while it runs; its end counts the hour again', async ($, on) => {
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: 'ok' }))
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await mountBand($)
+  await advance(w, 2_000)
+  await $.turn.start({ text: 'long work', turnId: 't9' })
+  await spin()
+  await advance(w, H + 60_000) // past the due time, the turn still runs
+  expect(w.sent).toHaveLength(0)
+  await $.turn.complete({ ...TURN, turnId: 't9' })
+  await spin()
+  expect(lastWake(w)?.nextAt).toBe(w.clk.now + H)
+  await ui.unmount()
+})

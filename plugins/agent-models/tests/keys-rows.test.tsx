@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { keyAccountText, keysFetch, readingParts, readingView } from '../hooks/keys'
+import { endKeysSession, keyAccountText, keysFetch, readingParts, readingView, setKeysInteractive } from '../hooks/keys'
 import { isWorthWriting, mergeOther, otherName, otherWindowsOf, parseKeys, tokenHash } from '../hooks/keys-rules'
 import { apiAnswer, engineRequest, entry, keysWorld, mode, MODEL_URL, modOf, reading, spin } from './keys-fixtures'
 
@@ -107,4 +107,38 @@ test('N5 (1.12.0) with more than one key and no choice saved, auto is on by defa
   w.keysMtime += 1000
   await send()
   expect(sent.at(-1)).toBe('[redacted]') // one key: the normal login by default
+})
+
+test('N6 the default auto with no free key falls back to the normal login; a saved auto refuses', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  for (const k of ['k1', 'k2', 'k3']) w.store.set(`keys/reading/${k}`, { at: w.now, out: { reason: 'rate_limit', until: w.now + 60_000, tokenHash: tokenHash(`tok-${k === 'k1' ? 'one' : k === 'k2' ? 'two' : 'three'}`) } })
+  const r = (await keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))) as { value?: unknown; deny?: string }
+  expect(r.deny).toBeUndefined()
+  expect(w.sent.filter(s => !s.isProbe).at(-1)?.token).toBe('[redacted]') // the normal login
+  mode(w, null, true) // a saved auto
+  const r2 = (await keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))) as { deny?: string }
+  expect(r2.deny).toBeDefined()
+})
+
+test('N7 a -p run gets no default auto', async ($, on) => {
+  const w = keysWorld(on)
+  setKeysInteractive(false)
+  try {
+    await keysFetch(modOf($, w), { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
+    expect(w.sent.at(-1)?.token).toBe('[redacted]')
+  } finally {
+    setKeysInteractive(true)
+  }
+})
+
+test('K11b a /clear carries a saved normal login too: the new session does not fall into the default auto', async ($, on) => {
+  const w = keysWorld(on)
+  mode(w, null, false) // the person pressed normal login
+  const m = modOf($, w)
+  await endKeysSession(m, 'sess-1', 'clear')
+  w.sid = 'sess-2'
+  await keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
+  expect(w.store.get('keys/mode/sess-2')).toEqual({ pick: null, auto: false })
+  expect(w.sent.at(-1)?.token).toBe('[redacted]')
 })
