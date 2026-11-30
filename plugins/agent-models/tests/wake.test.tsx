@@ -11,24 +11,24 @@ import {
 // The clock is steered by hand (`w.clk`): a tick moves it and runs one period of the 2 s timer.
 
 const SURFACES = ['terminal', 'desktop'] as const
-const ARMED = { nextAt: START + 2 * H, minute: 120 } // what a press at START stores: the due time and the minutes left (1.7.0: the label's own minute)
+const ARMED = { nextAt: START + H, minute: 60 } // what a press at START stores: the due time and the minutes left (1.7.0: the label's own minute)
 const SKIP = 'wake: skipped — the last wake still waits for its turn'
 
 // --- the button ---
 
 for (const surface of SURFACES) {
-  test(`W1 off: the row draws wake 2h; a press writes nextAt = now + 2h, toasts, and the colour changes (${surface})`, async ($, on) => {
+  test(`W1 off: the row draws wake 1h; a press writes nextAt = now + 1h, toasts, and the colour changes (${surface})`, async ($, on) => {
     const w = await wakeWorld($, on)
     const ui = await mountBand($, surface)
-    expect(await labelOf(ui)).toBe('wake 2h')
+    expect(await labelOf(ui)).toBe('wake 1h')
     const off = await wakeText(ui)
-    expect(off?.text).toBe('wake 2h')
+    expect(off?.text).toBe('wake 1h')
     expect(off?.props.color).toBeDefined()
     expect(w.writes).toHaveLength(0)
     await pressWake(ui)
     expect(w.writes).toEqual([ARMED])
     expect(wakeToasts(w)).toEqual([ON_TOAST])
-    expect(await labelOf(ui)).toBe('wake in 2h 0m')
+    expect(await labelOf(ui)).toBe('wake in 1h 0m')
     const armed = await wakeText(ui)
     expect(armed?.props.color).toBeDefined()
     expect(armed?.props.color, 'the on label has another colour than the off one').not.toBe(off?.props.color)
@@ -66,7 +66,7 @@ test('W3 a press when on writes null and toasts wake: off', async ($, on) => {
   await pressWake(ui)
   expect(lastWake(w)).toBeNull()
   expect(wakeToasts(w)).toEqual(['wake: off'])
-  expect(await labelOf(ui)).toBe('wake 2h')
+  expect(await labelOf(ui)).toBe('wake 1h')
   await ui.unmount()
 })
 
@@ -77,7 +77,7 @@ test('W3b a refused state write toasts wake: <reason> and changes nothing', asyn
   await pressWake(ui)
   expect(wakeToasts(w)).toHaveLength(1)
   expect(wakeToasts(w)[0]).toMatch(/^wake: .*the store said no/)
-  expect(await labelOf(ui)).toBe('wake 2h')
+  expect(await labelOf(ui)).toBe('wake 1h')
   await ui.unmount()
 })
 
@@ -100,13 +100,13 @@ test('W4 a tick before nextAt sends nothing; the tick at nextAt sends once and m
   w.holds[0] = held.wait
   const ui = await mountBand($)
   await pressWake(ui)
-  await advance(w, 2 * H - 4_000)
+  await advance(w, H - 4_000)
   expect(w.sent).toHaveLength(0)
   await advance(w, 4_000) // now = nextAt
   expect(w.sent).toHaveLength(1)
   expect(w.sent[0]?.text).toBe(TEXT)
   expect(w.sent[0]?.origin).toMatchObject({ kind: 'plugin', name: 'agent-models', asUser: true })
-  expect(lastWake(w)?.nextAt, 'the claim moved the next due time while the prompt still waits').toBe(w.clk.now + 2 * H)
+  expect(lastWake(w)?.nextAt, 'the claim moved the next due time while the prompt still waits').toBe(w.clk.now + H)
   await advance(w, 2_000)
   expect(w.sent, 'a tick before the next due time sends nothing').toHaveLength(1)
   held.release()
@@ -134,7 +134,7 @@ test('W5 two ticks at the same due time, the first still holding the state it re
   await first
   await spin()
   expect(w.sent).toHaveLength(1)
-  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + 2 * H)
+  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + H)
   await ui.unmount()
 })
 
@@ -151,13 +151,13 @@ test('W5c a tick whose due state was claimed or re-armed by someone else before 
   const ticking = tick(w, 0)
   await spin()
   await pressWake(ui) // off
-  await pressWake(ui) // on again: the due time is now + 2h, as if another scope had claimed this one
-  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + 2 * H)
+  await pressWake(ui) // on again: the due time is now + 1h, as if another scope had claimed this one
+  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + H)
   g.release()
   await ticking
   await spin()
   expect(w.sent).toHaveLength(0)
-  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + 2 * H)
+  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + H)
   await ui.unmount()
 })
 
@@ -191,25 +191,25 @@ test('W6 a due time while the last wake prompt has not settled moves nextAt and 
   w.holds[0] = held.wait
   const ui = await mountBand($)
   await pressWake(ui)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(1)
-  await advance(w, 2 * H) // the next due time: the first prompt still waits behind a long turn
+  await advance(w, H) // the next due time: the first prompt still waits behind a long turn
   expect(w.sent, 'nothing piles up behind the unsettled prompt').toHaveLength(1)
-  expect(lastWake(w)?.nextAt, 'the due time was claimed').toBe(w.clk.now + 2 * H)
+  expect(lastWake(w)?.nextAt, 'the due time was claimed').toBe(w.clk.now + H)
   held.release()
   await spin()
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(2)
   await ui.unmount()
 })
 
-test('W7 a tick long after nextAt (a sleep over three slots) sends once; nextAt = now + 2h', async ($, on) => {
+test('W7 a tick long after nextAt (a sleep over three slots) sends once; nextAt = now + 1h', async ($, on) => {
   const w = await wakeWorld($, on)
   const ui = await mountBand($)
   await pressWake(ui)
   await advance(w, 7 * H)
   expect(w.sent).toHaveLength(1)
-  expect(lastWake(w)?.nextAt).toBe(w.clk.now + 2 * H)
+  expect(lastWake(w)?.nextAt).toBe(w.clk.now + H)
   await advance(w, 2_000)
   expect(w.sent).toHaveLength(1)
   await ui.unmount()
@@ -223,11 +223,11 @@ test('W8 a rejected prompt toasts the reason, the wake stays on, and the next du
   }
   const ui = await mountBand($)
   await pressWake(ui)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(1)
   expect(wakeToasts(w).at(-1)).toMatch(/^wake: .*no implementation for prompt\.submit/)
   expect(lastWake(w)).not.toBeNull()
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(2)
   expect(wakeToasts(w).filter(t => /no implementation for prompt\.submit/.test(t))).toHaveLength(2)
   await ui.unmount()
@@ -238,23 +238,23 @@ test('W8b a dropped prompt toasts the reason, the wake stays on, and the next du
   w.behave = () => ({ drop: 'a hook said no' })
   const ui = await mountBand($)
   await pressWake(ui)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(1)
   expect(wakeToasts(w).at(-1)).toMatch(/^wake: .*a hook said no/)
   expect(lastWake(w)).not.toBeNull()
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(2)
   await ui.unmount()
 })
 
 // --- state, the end of a session, the minute ---
 
-test('W9 a state from before 1.7.0 (no wake) draws wake 2h and a tick writes nothing', async ($, on) => {
+test('W9 a state from before 1.7.0 (no wake) draws wake 1h and a tick writes nothing', async ($, on) => {
   const w = await wakeWorld($, on)
   const ui = await mountBand($)
-  expect(await labelOf(ui)).toBe('wake 2h')
+  expect(await labelOf(ui)).toBe('wake 1h')
   await advance(w, 2_000)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.writes).toHaveLength(0)
   expect(w.sent).toHaveLength(0)
   await ui.unmount()
@@ -273,14 +273,14 @@ test('W9c the minutes left are written only when they change, at the moment the 
   const ui = await mountBand($)
   await pressWake(ui)
   expect(w.writes).toEqual([ARMED])
-  await advance(w, 2_000) // 1h 59m 58s left: the label says 1h 59m
-  const turned = { nextAt: ARMED.nextAt, minute: 119 }
+  await advance(w, 2_000) // 59m 58s left: the label says 59m
+  const turned = { nextAt: ARMED.nextAt, minute: 59 }
   expect(w.writes, 'the label turned at the first tick, not at a clock minute').toEqual([ARMED, turned])
-  for (let i = 0; i < 4; i += 1) await advance(w, 2_000) // 10 s in: still 1h 59m
+  for (let i = 0; i < 4; i += 1) await advance(w, 2_000) // 10 s in: still 59m
   expect(w.writes, 'no write for the ticks inside one label minute').toEqual([ARMED, turned])
-  await advance(w, 60_000) // 1h 58m 50s left
-  expect(w.writes).toEqual([ARMED, turned, { nextAt: ARMED.nextAt, minute: 118 }])
-  expect(await labelOf(ui)).toBe('wake in 1h 58m')
+  await advance(w, 60_000) // 58m 50s left
+  expect(w.writes).toEqual([ARMED, turned, { nextAt: ARMED.nextAt, minute: 58 }])
+  expect(await labelOf(ui)).toBe('wake in 58m')
   await ui.unmount()
 })
 
@@ -305,7 +305,7 @@ test('W10 an armed state met by a fresh module scope (a hot reload) fires once a
   expect(w.sent[0]?.text).toBe(TEXT)
   await advance(w, 2_000)
   expect(w.sent).toHaveLength(1)
-  expect(lastWake(w)?.nextAt).toBe(START + 20_000 + 2 * H)
+  expect(lastWake(w)?.nextAt).toBe(START + 20_000 + H)
 })
 
 test('W11 the wake prompt (origin plugin) is not recorded as a pending question', async ($, on) => {
@@ -314,7 +314,7 @@ test('W11 the wake prompt (origin plugin) is not recorded as a pending question'
   const w = await wakeWorld($, on)
   const ui = await mountBand($)
   await pressWake(ui)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(1)
   expect(w.sent[0]?.origin).toMatchObject({ kind: 'plugin' })
   expect(w.keys, 'noteSubmit wrote no pending entry').not.toContain('pending')
@@ -331,13 +331,13 @@ test('W13 a wake prompt that never settles: the next due time skips with a toast
   w.holds[0] = new Promise<void>(() => undefined) // the person removed it from the queue: it never settles
   const ui = await mountBand($)
   await pressWake(ui)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent).toHaveLength(1)
-  await advance(w, 2 * H)
+  await advance(w, H)
   expect(w.sent, 'the first prompt still counts as waiting').toHaveLength(1)
   expect(wakeToasts(w).at(-1)).toBe(SKIP)
-  expect(lastWake(w)?.nextAt, 'the due time was claimed').toBe(w.clk.now + 2 * H)
-  await advance(w, 2 * H)
+  expect(lastWake(w)?.nextAt, 'the due time was claimed').toBe(w.clk.now + H)
+  await advance(w, H)
   expect(w.sent, 'a marker two intervals old is lost: send again').toHaveLength(2)
   expect(wakeToasts(w).filter(t => t === SKIP)).toHaveLength(1)
   await ui.unmount()
@@ -357,6 +357,6 @@ test('W14 a tick that holds the guard for 30 more ticks is lost: the next one go
   expect(w.sent, 'the guard turned away 29 ticks').toHaveLength(0)
   await advance(w, 0) // the 30th turned away: it goes on
   expect(w.sent).toHaveLength(1)
-  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + 2 * H)
+  expect(lastWake(w)?.nextAt).toBe(ARMED.nextAt + H)
   await ui.unmount()
 })

@@ -12,18 +12,38 @@ import { limitsClock, MINUTE_MS, minutesLeft, resetText } from './limits'
 import { LOGIN_COLOR, reasonLine } from './prompts'
 import { submitRefusal } from './tasks'
 
-export const WAKE_MS = 2 * 60 * MINUTE_MS
+export const WAKE_MS = 60 * MINUTE_MS // 1.12.0: every hour, counted from the last activity
 export const WAKE_LOST_MS = 2 * WAKE_MS // a wake prompt that has not settled after two intervals counts as lost (the person may have removed it from the queue)
 export const WAKE_GUARD_TICKS = 30 // ticks (2 s each: 60 s) that a tick may hold the guard before it counts as lost
 const FULL_MINUTES = WAKE_MS / MINUTE_MS // the minutes left right after a press or a claim
 const SKIP_TOAST = 'wake: skipped — the last wake still waits for its turn'
-export const WAKE_TEXT = 'продолжай автономно'
-export const WAKE_OFF_LABEL = 'wake 2h'
+// 1.12.0: the owner's new wake text; the 1.7.0 one stays a wake text for older transcripts
+export const WAKE_TEXT = 'проверь, что все начатое делается как нужно и продолжай автономно все что можешь'
+export const OLD_WAKE_TEXT = 'продолжай автономно'
+export const WAKE_TEXTS: readonly string[] = [WAKE_TEXT, OLD_WAKE_TEXT]
+export const WAKE_OFF_LABEL = 'wake 1h'
 export const WAKE_OFF_COLOR = '#06b6d4' // cyan
 export const WAKE_ON_COLOR = LOGIN_COLOR
-const ON_TOAST = 'wake: on — every 2 h, the first at +2h; press again to stop'
+const ON_TOAST = 'wake: on — every 1 h of quiet, the first at +1h; press again to stop'
+const OFF_MARK = 'wake/off/' // the shared store: this session was turned off by a press (a resume in a new process keeps it off)
 
 const wake = atom({ plugin: 'agent-models', key: 'wake' } as const, null as Wake)
+// 1.12.0: the person turned the wake off in this session (it is on by default). Written before the wake goes off; a /clear keeps it.
+const wakeOff = atom({ plugin: 'agent-models', key: 'wakeOff' } as const, false)
+
+let isInteractive = true // a `-p` run (session.start with isInteractive false) never arms the wake by default
+let isBusy = false // a main-loop turn runs: a long turn is not an hour of quiet, so no wake is claimed meanwhile
+
+/** From the main loop's turn.start (true) and turn.complete (false). */
+export function setWakeBusy(value: boolean): void {
+  isBusy = value
+}
+let checked: { sid: string; isOff: boolean } | undefined // the store mark, read once per session id
+
+/** From session.start: whether a person is at the prompt (a `-p` run is not). */
+export function setWakeInteractive(value: boolean): void {
+  isInteractive = value
+}
 
 /** The wake now; null (off) when the read is refused or the state was stored before 1.7.0. */
 export async function currentWake($: EngineInterface): Promise<Wake> {
@@ -53,20 +73,76 @@ function say($: EngineInterface, text: string): void {
   }
 }
 
-// The press: off arms the next fire at now + 2 h; on turns it off. A refused clock or state write toasts the reason and changes nothing.
-// A press off does not take back a wake prompt the engine already holds.
+// The press: off arms the next fire at now + 1 h and clears the off mark; on turns it off, writing the off mark FIRST (the atom, then the
+// store), so a tick in between cannot arm it again; a refused mark write keeps the wake on and says why. A refused clock or state write
+// toasts the reason and changes nothing. A press off does not take back a wake prompt the engine already holds.
 async function pressWake($: EngineInterface): Promise<void> {
   try {
     const now = await $.clock.now()
     if (!Number.isFinite(now)) throw new Error('no clock')
-    const press = { isOn: false }
-    await update($, wake, w => {
-      press.isOn = w === null // the change runs again on a version miss: it sets this each time
-      return w === null ? { nextAt: now + WAKE_MS, minute: FULL_MINUTES } : null
-    })
-    say($, press.isOn ? ON_TOAST : 'wake: off')
+    const sid = await $.session.id()
+    if ((await read($, wake)) === null) {
+      await update($, wakeOff, () => false)
+      checked = { sid, isOff: false }
+      await $.store.delete(OFF_MARK + sid).catch(() => undefined)
+      await update($, wake, w => w ?? { nextAt: now + WAKE_MS, minute: FULL_MINUTES })
+      say($, ON_TOAST)
+      return
+    }
+    await update($, wakeOff, () => true)
+    try {
+      await $.store.set(OFF_MARK + sid, true)
+    } catch (error) {
+      await update($, wakeOff, () => false).catch(() => undefined)
+      say($, `wake: stays on — the choice could not be saved: ${reasonLine(error)}`)
+      return
+    }
+    checked = { sid, isOff: true }
+    await update($, wake, () => null)
+    say($, 'wake: off')
   } catch (error) {
     say($, `wake: ${reasonLine(error)}`)
+  }
+}
+
+/**
+ * The default (1.12.0): a wake that is off and was not turned off by a press is armed at now + 1 h, in an interactive session. The
+ * off mark is read once per session id; after a /clear (a new id) the kept choice is written for the new id. Anything refused arms
+ * nothing. Never rejects.
+ */
+async function armByDefault($: EngineInterface): Promise<void> {
+  if (!isInteractive) return
+  try {
+    const sid = await $.session.id()
+    if (await read($, wakeOff)) {
+      if (checked?.sid !== sid) {
+        await $.store.set(OFF_MARK + sid, true) // a /clear: the choice follows the session
+        checked = { sid, isOff: true }
+      }
+      return
+    }
+    if (checked?.sid !== sid) checked = { sid, isOff: (await $.store.get(OFF_MARK + sid)) === true }
+    if (checked.isOff) {
+      await update($, wakeOff, () => true)
+      return
+    }
+    const now = await limitsClock($) // the clock is asked only when the wake is about to be armed
+    if (now === null) return
+    await update($, wake, w => w ?? { nextAt: now + WAKE_MS, minute: FULL_MINUTES })
+  } catch {
+    // a refused id, store or state call: nothing is armed; the next tick tries again
+  }
+}
+
+/** A prompt of the person or a finished main-loop turn: an armed wake counts its hour from now. Never rejects. */
+export async function noteWakeActivity($: EngineInterface): Promise<void> {
+  try {
+    if ((await read($, wake)) === null) return
+    const now = await limitsClock($)
+    if (now === null) return
+    await update($, wake, w => (w === null ? null : { nextAt: now + WAKE_MS, minute: FULL_MINUTES }))
+  } catch {
+    // a refused clock or state call: the wake keeps its due time
   }
 }
 
@@ -80,8 +156,11 @@ export function wakeButton($: EngineInterface, e: Parameters<EngineInterface['ui
   )
 }
 
-/** At a session end (a `/clear` and a resume end the session too): the wake is off. Never rejects. */
-export async function clearWake($: EngineInterface): Promise<void> {
+/** At a session end (a `/clear` and a resume end the session too): the wake is off; the person's choice (`wakeOff`) stays only for a `/clear` (an in-process resume of another session reads that session's own mark). Never rejects. */
+export async function clearWake($: EngineInterface, reason = 'clear'): Promise<void> {
+  checked = undefined // the next session id is checked again
+  isBusy = false
+  if (reason !== 'clear') await update($, wakeOff, () => false).catch(() => undefined)
   try {
     await update($, wake, () => null)
   } catch {
@@ -129,11 +208,15 @@ export async function wakeTick($: EngineInterface): Promise<void> {
   const mine = tickId
   try {
     const w = (await read($, wake)) ?? null
-    if (w === null) return
+    if (w === null) {
+      await armByDefault($) // 1.12.0: on by default
+      return
+    }
     const now = await limitsClock($)
     if (now === null) return
     const left = Math.floor((w.nextAt - now) / MINUTE_MS) // the minutes the label says: it turns when this does
-    if (now < w.nextAt) {
+    if (now < w.nextAt || isBusy) {
+      if (now >= w.nextAt) return // a turn runs: the wake waits for its end (which counts the hour again)
       if (left !== w.minute) await update($, wake, cur => (cur === null ? null : { ...cur, minute: left }))
       return
     }

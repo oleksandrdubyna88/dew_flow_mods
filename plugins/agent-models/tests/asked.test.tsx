@@ -5,6 +5,7 @@ import * as answerMod from '../hooks/answer'
 import type { ScrollPress } from '../hooks/pins'
 import { runPress } from '../hooks/pins'
 import { WAKE_TEXT } from '../hooks/wake'
+import { questionText } from '../hooks/questions'
 import {
   band, endSession, gate, ids, labels, listKeys, opened, PATH, pendingOf, recentOf, script, settle, start, stored, tickOnce, turnComplete, turnStart, typedIn, world, writesOf,
 } from './asked-fixtures'
@@ -272,7 +273,9 @@ test('A8 the wake text, typed, sent by the wake or found in the file, is never l
   const ui = await opened($)
   expect(await labels(ui)).toEqual(['› alpha'])
   await typedIn($, `please ${WAKE_TEXT} when you can`)
-  expect(pendingOf(w).map(p => p.text)).toEqual([`please ${WAKE_TEXT} when you can`])
+  expect(pendingOf(w).map(p => p.text)).toEqual([questionText(`please ${WAKE_TEXT} when you can`)]) // 1.12.0: the list cuts the long line
+  await typedIn($, `${WAKE_TEXT} — and also this`) // a line that only STARTS like the wake text is a question
+  expect(pendingOf(w)).toHaveLength(2)
   await ui.unmount()
 })
 

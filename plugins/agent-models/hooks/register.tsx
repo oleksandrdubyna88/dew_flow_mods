@@ -12,11 +12,11 @@ import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settl
 import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
-import { clearWake, currentWake, wakeButton, wakeLabel, wakeTick } from './wake'
+import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, isKeyClockShown, readingParts, refreshKeys, sawEngineRequest, startKeysTurn,
+  coloredReading, isKeyClockShown, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn,
 } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
@@ -263,8 +263,8 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   )
 }
 
-// The account row: [ messages ]  <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 2h ] while the viewer is closed (`lead` is the
-// messages button), <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 2h ] above an open viewer.
+// The account row: [ messages ]  <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 1h ] while the viewer is closed (`lead` is the
+// messages button), <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 1h ] above an open viewer.
 // The wake button (hooks/wake.tsx) arms a send of `продолжай автономно` every 2 hours; its label counts down. `last answer` (hooks/answer.tsx) is
 // left out on the terminal's main screen, where no transcript scroll works; its list (the last three questions, then the pins) opens under
 // the row. The signed-in <account> is a button: a press opens the limits line under the row (its numbers coloured by what is left,
@@ -326,6 +326,8 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     refreshNow = () => tick($)
+    setWakeInteractive(e.isInteractive) // 1.12.0: a `-p` run never arms the wake by default
+    setKeysInteractive(e.isInteractive) // nor gets the default auto
     const result = await next(e)
     if (ticking === undefined) {
       drawTicking?.cancel()
@@ -361,6 +363,8 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.agentId === undefined) {
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
+      setWakeBusy(false)
+      void noteWakeActivity($) // 1.12.0: the wake's hour counts from the last finished turn
       void refreshAccountIfStale($) // a subagent's end never reads
       void refreshRecent($, { isTurnEnd: true }) // a question typed during this turn is in the file now; the pending entries that did not settle count a turn
     }
@@ -368,7 +372,10 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) startKeysTurn(e.turnId) // 1.11.1, before the turn's first request: the guard check counts them
+    if (e.agentId === undefined) {
+      startKeysTurn(e.turnId) // 1.11.1, before the turn's first request: the guard check counts them
+      setWakeBusy(true) // 1.12.0: a running turn is not quiet
+    }
     const result = await next(e)
     if (e.agentId === undefined) {
       void refreshRecent($) // the queued question's own turn begins: its line is in the file now
@@ -381,7 +388,7 @@ export const register: Register = on => {
     // clears, leaving a margin of the one short exit bound for the end step.
     await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
     const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
-    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($), settleTasks($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
+    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($, e.reason), settleTasks($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
     return next(e)
   })
 
@@ -389,6 +396,7 @@ export const register: Register = on => {
     const at = submitSize($) // the file's length BEFORE the engine stores an idle prompt's line
     const result = await next(e)
     void noteSubmit($, e, result, at) // not awaited: a slow transcript read never delays the prompt; it never rejects
+    if (result.drop === undefined && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void noteWakeActivity($) // 1.12.0: a prompt of the person
     return result
   })
 

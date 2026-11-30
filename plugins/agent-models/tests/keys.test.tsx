@@ -142,7 +142,7 @@ test('K15 a 401 the probe confirms marks out: auth and auto moves on; a new toke
   expect(outOf(w, 'k1')).toMatchObject({ reason: 'auth' })
   expect(sessionKey(w, 'sess-1')).toBe('k2')
   w.keysText = JSON.stringify([{ ...KEYS[0], token: 'tok-one-new' }, KEYS[1], KEYS[2]])
-  w.keysMtime = 2
+  w.keysMtime += 1000 // the file changed
   mode(w, 'k1', false)
   w.api = () => ({ status: 200, headers: reading(0.1, 0.1) })
   await send($)
@@ -264,18 +264,18 @@ test('K10 the list: normal, the keys with readings and counts, auto; a full key 
   await ui.redraw()
   const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('keys-')).map(b => `${b.props.label}${b.props.dimColor === true ? ' [dim]' : ''}`)
   expect(labels).toEqual([
-    '● normal login',
+    '  normal login', // 1.12.0: three keys, so auto is on by default
     '  k1 · one@example.com · 5h 60% left · resets in — · week 14% left · resets — · 0/3', // 1.11.1: the limits line's text
     '  k2 · two@example.com · week 90% left · resets — · 0/3',
     `  k3 · three@example.com · week 90% left · resets — · 3/3 (${FULL}) [dim]`,
-    '  auto: off',
+    '● auto: on',
   ])
   await ui.press({ key: 'keys-k2' })
   await spin()
-  expect(w.store.get('keys/mode/sess-1')).toEqual({ pick: 'k2', auto: false })
+  expect(w.store.get('keys/mode/sess-1')).toEqual({ pick: 'k2', auto: true }) // the pick, with the default auto on
   await ui.press({ key: 'keys-auto' })
   await spin()
-  expect(w.store.get('keys/mode/sess-1')).toEqual({ pick: 'k2', auto: true }) // auto keeps the pick
+  expect(w.store.get('keys/mode/sess-1')).toEqual({ pick: 'k2', auto: false }) // auto off keeps the key in use
   w.keysText = undefined
   await ui.press({ key: 'login' })
   await ui.press({ key: 'login' })
