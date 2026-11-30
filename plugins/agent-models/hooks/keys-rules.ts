@@ -16,7 +16,10 @@ export const OAUTH_BETA = 'oauth-2025-04-20'
 export type Key = { label: string; account: string; token: string }
 export type Window = { used: number; resetsAt?: number } // used 0..100; resetsAt epoch ms
 export type Out = { reason: 'rate_limit' | 'auth'; until?: number; tokenHash: string; since?: number } // since: when it was written
-export type Reading = { at: number; fiveHour?: Window; sevenDay?: Window; out?: Out }
+/** Another window an answer carried (1.11.2: a model window, `7d_fable`), with the time an answer last carried it. */
+export type OtherWindow = Window & { at: number }
+export type Reading = { at: number; fiveHour?: Window; sevenDay?: Window; other?: Record<string, OtherWindow>; out?: Out }
+export const OTHER_KEEP_MS = 7 * 24 * 60 * 60_000 // another window no answer carried for this long is dropped
 export type KeyMode = { pick: string | null; auto: boolean }
 export type SessionEntry = { pid: number; pidStart: string; key: string; at: number }
 
@@ -53,7 +56,8 @@ export const parseKeys = (text: string): { keys: Key[] } | { error: string } => 
     const token = String(x.token).trim()
     if (label === '' || token === '' || seen.has(label)) continue
     seen.add(label)
-    keys.push({ label, account: typeof x.account === 'string' ? x.account : '', token })
+    const account = typeof x.account === 'string' ? x.account.trim() : ''
+    keys.push({ label, account: account.toLowerCase() === label.toLowerCase() ? '' : account, token }) // one name when they are the same
   }
   return keys.length === 0 ? { error: 'the keys file holds no key' } : { keys }
 }
@@ -119,6 +123,36 @@ const windowOf = (headers: Readonly<Record<string, string>> | undefined, tag: '5
 }
 
 /** The windows an answer's headers report (either may be missing). */
+const OTHER_TAG = /^anthropic-ratelimit-unified-([^-]+)-utilization$/
+
+/** The windows besides 5h and 7d an answer reports (`7d_fable` …): a number from 0 to 2, stamped `at`. */
+export const otherWindowsOf = (headers: Readonly<Record<string, string>> | undefined, at: number): Record<string, OtherWindow> => {
+  const out: Record<string, OtherWindow> = {}
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const tag = OTHER_TAG.exec(name.toLowerCase())?.[1]
+    const u = Number(value)
+    if (tag === undefined || tag === '5h' || tag === '7d' || !Number.isFinite(u) || u < 0 || u > 2) continue
+    const resetsAt = epochMs(header(headers, `${UNIFIED}${tag}-reset`))
+    out[tag] = { used: Math.min(100, Math.round(u * 1000) / 10), at, ...(resetsAt === undefined ? {} : { resetsAt }) }
+  }
+  return out
+}
+
+/** The other windows after an answer: the previous ones per tag, the new ones over them; a passed reset or one no answer carried for OTHER_KEEP_MS is dropped. */
+export const mergeOther = (prev: Record<string, OtherWindow> | undefined, next: Record<string, OtherWindow>, now: number): Record<string, OtherWindow> | undefined => {
+  const all: Record<string, OtherWindow> = { ...(prev ?? {}), ...next }
+  const kept = Object.entries(all).filter(([, w]) => (w.resetsAt === undefined || w.resetsAt > now) && now - w.at < OTHER_KEEP_MS)
+  return kept.length === 0 ? undefined : Object.fromEntries(kept)
+}
+
+/** The name of another window as the limits line names its model window: `7d_fable` Fable, `5h_fable` Fable 5h; another tag as it is. */
+export const otherName = (tag: string): string => {
+  const m = /^(5h|7d)_(.+)$/.exec(tag)
+  if (m === null) return tag
+  const model = (m[2] ?? '').charAt(0).toUpperCase() + (m[2] ?? '').slice(1)
+  return m[1] === '5h' ? `${model} 5h` : model
+}
+
 export const windowsOf = (headers: Readonly<Record<string, string>> | undefined): { fiveHour?: Window; sevenDay?: Window } => {
   const fiveHour = windowOf(headers, '5h')
   const sevenDay = windowOf(headers, '7d')
@@ -181,7 +215,9 @@ export const isWorthWriting = (prev: Reading | undefined, next: Reading): boolea
   if (prev === undefined) return true
   if (next.at - prev.at >= READING_EVERY_MS) return true
   const moved = (a?: Window, b?: Window) => (a === undefined) !== (b === undefined) || (a !== undefined && b !== undefined && Math.abs(a.used - b.used) >= 1)
-  return moved(prev.fiveHour, next.fiveHour) || moved(prev.sevenDay, next.sevenDay) || (prev.out === undefined) !== (next.out === undefined)
+  const tags = new Set([...Object.keys(prev.other ?? {}), ...Object.keys(next.other ?? {})])
+  const otherMoved = [...tags].some(t => moved(prev.other?.[t], next.other?.[t]))
+  return moved(prev.fiveHour, next.fiveHour) || moved(prev.sevenDay, next.sevenDay) || otherMoved || (prev.out === undefined) !== (next.out === undefined)
 }
 
 // --- sessions ---

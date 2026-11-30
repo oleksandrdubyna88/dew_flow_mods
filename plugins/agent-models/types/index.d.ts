@@ -146,7 +146,7 @@ export type Wake = { nextAt: number; minute: number } | null
 /** One row of the `login ▾` list (1.11.0): a key with its reading and live session count; never its token. */
 export type KeyWindow = { left: number; resetsAt?: number }
 /** A key's reading as numbers (1.11.1), drawn in the limits line's colors: the two windows' `left` and resets, or an out. */
-export type KeyReadingView = { fiveHour?: KeyWindow; week?: KeyWindow; out?: { reason: 'rate_limit' | 'auth'; until?: number } }
+export type KeyReadingView = { fiveHour?: KeyWindow; week?: KeyWindow; others?: { name: string; left: number }[]; out?: { reason: 'rate_limit' | 'auth'; until?: number } }
 export type KeyRowView = { label: string; account: string; text: string; reading?: KeyReadingView; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean }
 
 /**
