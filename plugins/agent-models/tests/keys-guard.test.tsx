@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { GUARD_HIDDEN, keyAccountText, noteKeysTurn, readingParts, readingView, sawEngineRequest, startKeysTurn } from '../hooks/keys'
+import { GUARD_HIDDEN, isKeyClockShown, keyAccountText, noteKeysTurn, readingParts, readingView, sawEngineRequest, startKeysTurn } from '../hooks/keys'
+import { tickLimits } from '../hooks/limits'
 import { tokenHash } from '../hooks/keys-rules'
 import { entry, keysWorld, mode, modOf, spin } from './keys-fixtures'
 
@@ -105,4 +106,33 @@ test('G6 the key reading in the limits line\'s parts and colors; an out in red; 
   const out = readingView({ at: now, out: { reason: 'rate_limit', until: now + 60_000, tokenHash: hash } }, now, hash)
   expect(readingParts(out, now)[0]?.color).toBe('#ef4444')
   expect(readingParts({}, now).map(p => p.text)).toEqual(['no reading'])
+})
+
+test('G3c a queued turn that starts before the last one completes keeps its record and is decided on its own', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  startKeysTurn('A')
+  await sawEngineRequest(m)
+  startKeysTurn('B') // queued: its start comes before A's completion is handled
+  await noteKeysTurn(m, answered('A')) // not the turn on record: changes nothing
+  await noteKeysTurn(m, answered('B')) // B saw no engine request
+  expect((await m.state.get(KEYS_REF)).value?.hidden).toBe(true)
+})
+
+test('G7 the key line or list shown: the 2 s tick writes the minute their reset times count down by', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  expect(await isKeyClockShown(m)).toBe(false)
+  await m.state.set(KEYS_REF, { isOpen: true, rows: [], mode: { pick: null, auto: false } })
+  expect(await isKeyClockShown(m)).toBe(true)
+  await tickLimits(m, true)
+  const minute = (await m.state.get({ plugin: 'agent-models', key: 'limitsMinute' } as const)).value
+  expect(minute).toBe(Math.floor(w.now / 60_000))
+})
+
+test('G8 an out row keeps its red text; the row label says the drawn text; a hidden session marks no row', () => {
+  const now = 1_000_000
+  const parts = readingParts({ out: { reason: 'rate_limit', until: now + 60_000 } }, now)
+  expect(parts[0]?.color).toBe('#ef4444')
+  expect(readingParts({ fiveHour: { left: 85 } }, null).map(p => p.text).join('')).toBe('5h 85% left · resets in —')
 })

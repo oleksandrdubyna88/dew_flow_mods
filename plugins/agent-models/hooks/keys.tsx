@@ -326,8 +326,9 @@ export async function sawEngineRequest($: EngineInterface): Promise<void> {
  */
 export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reason: string; usage?: unknown }): Promise<void> {
   const heard = turn
+  if (heard === undefined || heard.id !== e.turnId) return // a turn this module did not hear start (or a newer one already started)
   turn = undefined
-  if (heard === undefined || heard.id !== e.turnId || e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
+  if (e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
   try {
     await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))
     await $.store.delete(KEY_STORE.session + (await $.session.id()))
@@ -531,6 +532,12 @@ async function toggleAuto($: EngineInterface): Promise<void> {
 }
 
 /** A key row: this session uses that key from its next request (a full key is refused under the count, not only dimmed). */
+/** Whether the key line or the key list is shown, so the 2 s tick writes the minute their reset times count down by. Never rejects. */
+export async function isKeyClockShown($: EngineInterface): Promise<boolean> {
+  const v = await read($, keysView).catch(() => undefined)
+  return v !== undefined && (v.isOpen || keyAccountText(v) !== undefined)
+}
+
 /** Whether the guard hides the requests (the state, never a module variable); a press then only says why. */
 async function isHiddenNow($: EngineInterface): Promise<boolean> {
   const hidden = (await read($, keysView).catch(() => undefined))?.hidden === true
@@ -613,19 +620,21 @@ export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startL
       {v.fileNote !== undefined && <Text dimColor>{v.fileNote}</Text>}
       {v.rows.map(r => {
         const isDim = r.isDim || isHidden
-        const reason = isHidden ? undefined : r.isDim ? r.reason : undefined
-        const head = `${mark(r.isCurrent)}${r.label}${r.account === '' ? '' : ` · ${r.account}`} · `
+        const isOutRow = r.reading?.out !== undefined && !isHidden // an out row is dim to press, its `out until …` stays red
+        const reason = isHidden ? undefined : r.isDim && !isOutRow ? r.reason : undefined
+        const readingLine = r.isProbing ? 'reading…' : readingParts(r.reading, now).map(p => p.text).join('')
+        const head = `${mark(r.isCurrent && !isHidden)}${r.label}${r.account === '' ? '' : ` · ${r.account}`} · `
         const tail = ` · ${r.count}/${MAX_PER_KEY}${reason === undefined ? '' : ` (${reason})`}`
         return (
           <Button
             key={`keys-${r.label}`}
-            label={`${head}${r.isProbing ? 'reading…' : r.text}${tail}`}
+            label={`${head}${readingLine}${tail}`}
             dimColor={isDim}
             onPress={() => void (isDim ? undefined : pickKey($, r.label))}
           >
             <Text dimColor={isDim}>
               {head}
-              {r.isProbing ? <Text dimColor>reading…</Text> : coloredReading($, e, r.reading, now, isDim)}
+              {r.isProbing ? <Text dimColor>reading…</Text> : coloredReading($, e, r.reading, now, isDim && !isOutRow)}
               {tail}
             </Text>
           </Button>

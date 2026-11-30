@@ -265,9 +265,9 @@ test('K10 the list: normal, the keys with readings and counts, auto; a full key 
   const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('keys-')).map(b => `${b.props.label}${b.props.dimColor === true ? ' [dim]' : ''}`)
   expect(labels).toEqual([
     '● normal login',
-    '  k1 · one@example.com · 5h 40% · week 86% · 0/3',
-    '  k2 · two@example.com · week 10% · 0/3',
-    `  k3 · three@example.com · week 10% · 3/3 (${FULL}) [dim]`,
+    '  k1 · one@example.com · 5h 60% left · resets in — · week 14% left · resets — · 0/3', // 1.11.1: the limits line's text
+    '  k2 · two@example.com · week 90% left · resets — · 0/3',
+    `  k3 · three@example.com · week 90% left · resets — · 3/3 (${FULL}) [dim]`,
     '  auto: off',
   ])
   await ui.press({ key: 'keys-k2' })

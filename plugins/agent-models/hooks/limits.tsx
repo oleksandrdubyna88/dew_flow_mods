@@ -235,8 +235,14 @@ export async function watchLimitsMinute($: EngineInterface): Promise<void> {
 // writes nothing): writes the clock minute when it changed, so every time of the line counts down (1.5.0: not the 5-hour minutes left,
 // which stay still when that reset is unknown or has passed, and the week text counts down too); and when a reset has come, the 5-hour
 // one or the weekly one, fetches again, which `needsFetch` holds to one a minute. Never rejects.
-export async function tickLimits($: EngineInterface): Promise<void> {
+export async function tickLimits($: EngineInterface, isKeyClockShown = false): Promise<void> {
   try {
+    if (isKeyClockShown) {
+      // 1.11.1: the key line or the key list is shown; their reset times count down with the same minute
+      const at = await limitsClock($)
+      const m = at === null ? null : Math.floor(at / MINUTE_MS)
+      if ((await read($, limitsMinute)) !== m) await update($, limitsMinute, () => m)
+    }
     const view = await read($, limits)
     if (!view.isOpen) return // a closed line costs one state read, not an account read every 2 s
     const email = emailOf(await currentAccount($))

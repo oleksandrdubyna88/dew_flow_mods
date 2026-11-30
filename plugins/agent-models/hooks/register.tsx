@@ -14,8 +14,8 @@ import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, s
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { clearWake, currentWake, wakeButton, wakeLabel, wakeTick } from './wake'
 import {
-  closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, refreshKeys, sawEngineRequest, startKeysTurn,
+  closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
+  coloredReading, isKeyClockShown, readingParts, refreshKeys, sawEngineRequest, startKeysTurn,
 } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
@@ -45,7 +45,8 @@ const refresh = async ($: EngineInterface): Promise<void> => {
 // stale unknown account is read again without a draw or a turn), the wake (hooks/wake.tsx), the transcript file's look (hooks/asked.ts)
 // and the tasks list's session (hooks/tasks.tsx: the store is read only when the session id is not the loaded one). Each never rejects.
 const tick = async ($: EngineInterface): Promise<void> => {
-  await Promise.all([refresh($), tickLimits($), retryAccount($), wakeTick($), tickAnswer($), loadTasks($)])
+  const isKeyClock = await isKeyClockShown($)
+  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($)])
 }
 
 // Reads when the last read is 60 s old; also repairs a login left pending past its ceiling.
@@ -245,7 +246,8 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const { text, isKnown } = accountLabel(page.account)
   const keyText = keyAccountText(page.keys)
   const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton })
-  const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : keyReadingLine(page.keys)
+  // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
+  const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(page.keys.current?.reading, page.keysNow).map(p => p.text).join('')
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
   const used = agentCount + fixed + textRows(prompt, props.bodyColumns)
   const more = used > props.maxRows ? ' (scroll for more)' : ''
@@ -365,9 +367,9 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) startKeysTurn(e.turnId) // 1.11.1, before the turn's first request: the guard check counts them
     const result = await next(e)
     if (e.agentId === undefined) {
-      startKeysTurn(e.turnId) // 1.11.1: the guard check counts the engine requests of this turn
       void refreshRecent($) // the queued question's own turn begins: its line is in the file now
     }
     return result
@@ -440,8 +442,8 @@ export const register: Register = on => {
     // The open limits line draws a time that runs down: it reads `limitsMinute`, so the tick's write of a new minute draws the band
     // again. A closed line does not. One clock read serves every need, a pending login, the shown line and an armed wake; an idle frame asks none.
     const isShown = isLimitsShown(limitsView, emailOf(acc))
-    if (isShown) await watchLimitsMinute($)
     const isKeyLineShown = keysNow.isOpen || keyAccountText(keysNow) !== undefined // 1.11.1: the key rows and the key line count their resets down
+    if (isShown || isKeyLineShown) await watchLimitsMinute($)
     const clock = isShown || state.startedAt !== undefined || wake !== null || isKeyLineShown ? await limitsClock($) : null // null: not asked, or refused
     const now = state.startedAt === undefined ? 0 : (clock ?? 0) // the login's check: a refused clock reads 0 (as `nowOrZero`)
     const limitsNow = isShown ? clock : null // the line's own rule: a refused clock is a dash, never a time from 0

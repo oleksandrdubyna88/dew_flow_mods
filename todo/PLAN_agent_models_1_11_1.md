@@ -11,6 +11,7 @@
   (Accepted from the Opus review: the check tied to one turn by `turnId`, `hidden` cleared when an engine request is seen,
   the presses reading the state only, `usage` required, `noteTurn` not blocking the turn. Added in the same round at the
   owner's request: the key rows in the colors of the limits line (C). Not reviewed: coai, unavailable.)
+- 1.1 · 2026-11-30 · agent · approach — the Opus code review (all five accepted): the key line and list count their resets down (the 2 s tick writes the minute and the draw watches it while they show); the viewer counts the key line as drawn; a turn record is cleared only by its own completion, and the turn starts before its first request; an out row keeps its red text, a row's label says the drawn text, and a hidden session marks no row. Tests G3c, G7, G8; K10 and K12 updated to the drawn text
 
 ## Goal (the owner, 2026-11-30)
 
