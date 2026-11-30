@@ -54,3 +54,13 @@ is written here.
 
 - The kit's engine `$` has no `store`, `session`, `fs` or `http` nouns. A test cannot raise an engine `http.fetch` through it.
 - The 1.11.0 tests call the hook's body (`keysFetch`) directly, on a small fake `$` over the same test world.
+
+## Under the organization's login (measured after the 1.11.0 release, 2026-11-30)
+
+- In the owner's session logged in to the organization's Claude Team account, an observe-only dev mod saw **no** engine request
+  over two requests (deleted after). Under the personal login, the same probe had seen them.
+- The engine's types: "Where the organization's guard loads, only its own mods see engine requests." The guard is the built-in
+  `cc-plugin-sec-default@builtin` (its name is in the Claude Code binary, beside the signed remote settings and policy limits),
+  most likely turned on by the organization's policy.
+- The mod's own requests (the probes) still go out: every key got a reading.
+- So under the organization's login no key can be used. 1.11.1 finds this out after one answered turn and says so in the list.

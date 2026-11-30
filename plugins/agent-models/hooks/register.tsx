@@ -14,7 +14,8 @@ import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, s
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { clearWake, currentWake, wakeButton, wakeLabel, wakeTick } from './wake'
 import {
-  closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysButton, keysFetch, keysList, refreshKeys,
+  closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysButton, keysFetch, keysList, noteKeysTurn,
+  coloredReading, refreshKeys, sawEngineRequest, startKeysTurn,
 } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
@@ -231,6 +232,7 @@ type Page = {
   wakeLabel: string // the wake button's label of this draw (the viewer counts what is drawn)
   isWakeOn: boolean
   keys: KeysView // the `login ▾` list and this session's key (1.11.0)
+  keysNow: number | null // the draw's clock read for the key rows' reset times (1.11.1); null when none was asked or it was refused
 }
 
 // The prompt is drawn whole; the band scrolls a taller tree itself, so the header only says so.
@@ -285,11 +287,11 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
         <Text>{'  '}</Text>
         {wakeButton($, e, page.wakeLabel, page.isWakeOn)}
       </Box>
-      {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : <Text dimColor>{keyReadingLine(page.keys)}</Text>}
+      {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, page.keys.current?.reading, page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
-      {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($)) : null}
+      {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($), page.keysNow) : null}
     </Box>
   )
 }
@@ -341,7 +343,11 @@ export const register: Register = on => {
 
   // 1.11.0: the long-lived keys. A model request of the engine goes out with this session's key (hooks/keys.tsx); a normal session's
   // requests and every other request pass untouched. The failure rule is keysFetch's own: refuse before a keyed send, never after.
-  on('http.fetch', ($, e, next) => (next.origin?.plugin === 'engine' ? (keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>) as ReturnType<typeof next>) : next(e)))
+  on('http.fetch', ($, e, next) => {
+    if (next.origin?.plugin !== 'engine') return next(e)
+    void sawEngineRequest($) // 1.11.1: this turn saw an engine request (the organization's guard did not hide it)
+    return keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>) as ReturnType<typeof next>
+  })
 
   // The model's tools never read the keys folder (the tokens and the vault's key).
   on('tool.call', ($, e, next) => (isGuardedCall(e.tool, e) ? { deny: GUARD } : next(e)))
@@ -351,6 +357,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) {
+      void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
       void refreshAccountIfStale($) // a subagent's end never reads
       void refreshRecent($, { isTurnEnd: true }) // a question typed during this turn is in the file now; the pending entries that did not settle count a turn
     }
@@ -360,6 +367,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) {
+      startKeysTurn(e.turnId) // 1.11.1: the guard check counts the engine requests of this turn
       void refreshRecent($) // the queued question's own turn begins: its line is in the file now
     }
     return result
@@ -433,7 +441,8 @@ export const register: Register = on => {
     // again. A closed line does not. One clock read serves every need, a pending login, the shown line and an armed wake; an idle frame asks none.
     const isShown = isLimitsShown(limitsView, emailOf(acc))
     if (isShown) await watchLimitsMinute($)
-    const clock = isShown || state.startedAt !== undefined || wake !== null ? await limitsClock($) : null // null: not asked, or refused
+    const isKeyLineShown = keysNow.isOpen || keyAccountText(keysNow) !== undefined // 1.11.1: the key rows and the key line count their resets down
+    const clock = isShown || state.startedAt !== undefined || wake !== null || isKeyLineShown ? await limitsClock($) : null // null: not asked, or refused
     const now = state.startedAt === undefined ? 0 : (clock ?? 0) // the login's check: a refused clock reads 0 (as `nowOrZero`)
     const limitsNow = isShown ? clock : null // the line's own rule: a refused clock is a dash, never a time from 0
     const page = {
@@ -455,6 +464,7 @@ export const register: Register = on => {
       wakeLabel: wakeLabel(wake, clock), // the wake's own time runs down through its minute in state, which the tick writes
       isWakeOn: wake !== null,
       keys: keysNow,
+      keysNow: isKeyLineShown ? clock : null,
     }
     const { Box } = $.ui.resolve(e)
     return (
