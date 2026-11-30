@@ -15,6 +15,7 @@
   `/clear`), deny only before the send, probes measured and never marking `out` except to confirm a 401, the token hash that
   clears an `out`, the tool guard and the remaining risk, `auto` as a switch beside the pick, parallel 429s, the exact host and
   path, `/proc` and store reads measured, the reading write rate, the kit notes. Not reviewed: coai, unavailable.)
+- 1.1 · 2026-11-30 · agent · approach — the build read unclear points one way: the pinned kit's engine `$` has no `store`, `session`, `fs` or `http` nouns, so the hook body `keysFetch` is tested directly on a small fake `$` (the one-line wiring in `register.tsx` is not raised by a test); the old login tests open the `login ▾` list and press `normal login`; `auto` with no usable key probes the unread keys first, so a request is tried once when all are out (K7); the sync is the mod's `/keys-sync` running `bin/claude-keys-sync.sh`; the account line is set by the hook after an answer and drawn from the state; L5 and L1 are timing tests that fail under load on this machine, on 1.10.0 too
 
 ## Goal (the owner's words, 2026-11-30, translated from Russian)
 

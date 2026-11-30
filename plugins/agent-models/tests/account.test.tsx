@@ -13,6 +13,14 @@ import {
   reasonLine,
 } from '../hooks/prompts'
 
+// 1.11.0: `login ▾` opens the list; its `normal login` row runs /login while the session is on the normal login.
+const openLogin = async <S extends 'terminal' | 'desktop'>(ui: Mounted<S, 'AbovePrompt'>) => {
+  await ui.redraw()
+  if ((await ui.find({ type: 'Button', key: 'keys-normal' })) !== undefined) return
+  await ui.press({ key: 'login' })
+  await ui.redraw()
+}
+
 const BAND = {
   plugin: 'agent-models',
   component: 'AbovePrompt',
@@ -156,7 +164,7 @@ test('B1 the status email is drawn in orange and the login button in green', asy
     const ui = await $.ui.mount({ ...BAND, surface })
     expect((await text(ui, 'dev@example.com'))?.props.color).toBe('#f97316')
     expect((await loginButton(ui))?.children).toMatchObject([
-      { type: 'Text', props: { color: '#22c55e' }, children: ['login'] },
+      { type: 'Text', props: { color: '#22c55e' }, children: ['login ▾'] },
     ])
     expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.children).toMatchObject([
       { type: 'Text', props: { color: '#a855f7' } },
@@ -292,7 +300,8 @@ test('L1 a press runs /login once', async ($, on) => {
   status(on, () => ok(statusJson({})))
   const login = loginRuns(on, () => ({ text: '' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  await ui.press({ key: 'keys-normal' })
   expect(login.calls()).toBe(1)
   expect(login.origins).toEqual(['plugin'])
   await ui.unmount()
@@ -308,11 +317,12 @@ test('L2 two presses while pending run /login once and the button is dim', async
   })
   const login = loginRuns(on, () => held)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const pressing = ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  const pressing = ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect((await loginButton(ui))?.props.dimColor).toBe(true)
-  await ui.press({ key: 'login' })
+  await ui.press({ key: 'keys-normal' })
   expect(login.calls()).toBe(1)
   release({ text: '' })
   await pressing
@@ -334,8 +344,9 @@ test('L3 a settle reads the account once more', async ($, on) => {
   await start($)
   expect(argvs.length).toBe(1)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
   expect(await text(ui, 'old@example.com')).toBeDefined()
-  await ui.press({ key: 'login' })
+  await ui.press({ key: 'keys-normal' })
   await spin()
   expect(argvs.length).toBe(2)
   await ui.redraw()
@@ -357,13 +368,14 @@ test('L4 a rejection draws the reason, dim, and the next press clears it', async
     return held
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  await ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect((await text(ui, 'login could not start: no implementation for command.run'))?.props.dimColor).toBe(true)
   expect((await loginButton(ui))?.props.dimColor).toBeFalsy()
   fail = false
-  const pressing = ui.press({ key: 'login' })
+  const pressing = ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect(await text(ui, /login could not start/)).toBeUndefined()
@@ -383,8 +395,10 @@ test('L5 the 10-minute ceiling settles a login that never answered', { timeoutMs
   })
   loginRuns(on, () => held)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const pressing = ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  const pressing = ui.press({ key: 'keys-normal' })
   await spin()
+  await ui.press({ key: 'login' }) // the list closed again: 300 ticks of draws stay as small as before 1.11.0
   expect(argvs.length).toBe(1) // the draw's own read of an unread account (1.3.2)
   await clock.advance(600_000)
   await spin()
@@ -413,8 +427,9 @@ test('L7 two presses started together run /login once', async ($, on) => {
   })
   const login = loginRuns(on, () => held)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const first = ui.press({ key: 'login' })
-  const second = ui.press({ key: 'login' }) // no await between: both handlers start before either wrote state
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  const first = ui.press({ key: 'keys-normal' })
+  const second = ui.press({ key: 'keys-normal' }) // no await between: both handlers start before either wrote state
   await spin()
   expect(login.calls()).toBe(1)
   release({ text: '' })
@@ -440,7 +455,8 @@ test('L8 a settle cancels the 10-minute ceiling timer', async ($, on) => {
   })
   loginRuns(on, () => ({ text: '' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  await ui.press({ key: 'keys-normal' })
   await spin()
   expect(ceilings.map(c => c.ms)).toEqual([600_000])
   expect(ceilings[0]?.cancelled).toBe(true)
@@ -457,7 +473,8 @@ test('L9 a late settle after the ceiling reads once and changes no state', { tim
   })
   loginRuns(on, () => held)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const pressing = ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  const pressing = ui.press({ key: 'keys-normal' })
   await spin()
   await clock.advance(600_000)
   await spin()
@@ -509,7 +526,8 @@ test('L11 a login left pending past its ceiling is cleared by the next main-loop
   })
   loginRuns(on, () => held)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const pressing = ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  const pressing = ui.press({ key: 'keys-normal' })
   await spin()
   expect(loginWrites).toHaveLength(1) // { startedAt }
   nowMs = 600_000
@@ -528,7 +546,8 @@ test('L6 the result text is never drawn', async ($, on) => {
   status(on, () => ok(statusJson({})))
   loginRuns(on, () => ({ text: 'Logged in as somebody@example.com' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  await ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect(await text(ui, /somebody@example\.com/)).toBeUndefined()
@@ -631,13 +650,14 @@ test('L12 an old attempt settling late never clears a new attempt that started i
     return new Promise<CommandRunResult>(resolve => releases.push(resolve))
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const first = ui.press({ key: 'login' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
+  const first = ui.press({ key: 'keys-normal' })
   await spin()
   fires[0]?.() // attempt 1's ceiling settles it; its command is still in flight
   await spin()
   await ui.redraw()
   expect((await loginButton(ui))?.props.dimColor).toBeFalsy()
-  const second = ui.press({ key: 'login' })
+  const second = ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect(calls).toBe(2)
@@ -680,8 +700,9 @@ test('L13 a pending login this module has no live attempt for is stale: a press 
   })
   const login = loginRuns(on, () => ({ text: '' }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
   expect(await text(ui, /logging in…/)).toBeDefined() // the state says pending, so the band says so
-  await ui.press({ key: 'login' })
+  await ui.press({ key: 'keys-normal' })
   await spin()
   expect(login.calls()).toBe(1)
   expect(JSON.parse(writes[0] ?? '{}').value).toEqual({ attempt: 8, startedAt: 0 }) // the counter goes on from the stale one
@@ -699,8 +720,9 @@ test('L14 `logging in…` is drawn beside the button while pending and gone afte
   })
   loginRuns(on, () => held)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
   expect(await text(ui, /logging in…/)).toBeUndefined()
-  const pressing = ui.press({ key: 'login' })
+  const pressing = ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect((await text(ui, /logging in…/))?.props.dimColor).toBe(true)

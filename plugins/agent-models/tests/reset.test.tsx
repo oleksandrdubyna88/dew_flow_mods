@@ -1,8 +1,17 @@
+import type { Mounted } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 
 import { limitsFromBody, limitsLine, limitsText } from '../hooks/limits'
 import { viewerFixedRows } from '../hooks/prompts'
 import { answerWith, BAND, CLOCK_START, l1At, L1, measured, MEASURED, ownClock, pressLimits, RESETS_AT, spin, SURFACES, text, WEEK_RESETS_AT, window, world } from './limits-fixtures'
+
+// 1.11.0: `login ▾` opens the list; its `normal login` row runs /login while the session is on the normal login.
+const openLogin = async <S extends 'terminal' | 'desktop'>(ui: Mounted<S, 'AbovePrompt'>) => {
+  await ui.redraw()
+  if ((await ui.find({ type: 'Button', key: 'keys-normal' })) !== undefined) return
+  await ui.press({ key: 'login' })
+  await ui.redraw()
+}
 
 // The 5-hour reset time of the limits line (1.4.0): the parser keeps one more value, the line says `resets in 1h 23m`, the value is
 // coloured by the whole minutes left, it counts down while the line is open and a passed reset fetches again.
@@ -217,8 +226,9 @@ test('A13 a pending login and an open limits line ask the clock once per draw; a
   const clk = ownClock(on, CLOCK_START)
   await world($, on, answerWith(200, MEASURED), undefined, { isClockOwn: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await openLogin(ui) // 1.11.0: the `login ▾` list, whose `normal login` row is the old button
   await pressLimits(ui)
-  await ui.press({ key: 'login' })
+  await ui.press({ key: 'keys-normal' })
   await spin()
   await ui.redraw()
   expect((await ui.find({ type: 'Button', key: 'login' }))?.props.dimColor, 'the login is pending').toBe(true)
