@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import {
-  AFTER_TURN, NO_STARTER, agentsRunning, currentRestart, detectStarter, isNewer, parentPid, pressRestart, restartTick,
+  AFTER_SETUP, AFTER_TURN, MARKETPLACE_BIN, NO_STARTER, WINDOWS_ROW, agentsRunning, pressCopy, pressSetup, shellWord, currentRestart, detectStarter, isNewer, parentPid, pressRestart, restartTick,
   setRestartBusy, setRestartInteractive,
 } from '../hooks/restart'
 import { mountBand, wakeWorld } from './wake-fixtures'
@@ -174,12 +174,11 @@ test('B3b a -p run: a press does nothing', async () => {
   expect(w.writes).toEqual([])
 })
 
-test('B3c in the band without a starter the button is drawn dim after the wake', async ($, on) => {
+test('B3c in the band without a starter the button reads restart ▾ after the wake (1.13.1: it opens the set-up list)', async ($, on) => {
   await wakeWorld($, on)
   const ui = await mountBand($)
   const button = await ui.find({ type: 'Button', key: 'restart' })
-  expect(button?.props.label).toBe('restart')
-  expect(button?.props.dimColor).toBe(true)
+  expect(button?.props.label).toBe('restart ▾')
   await ui.unmount()
 })
 
@@ -234,4 +233,72 @@ test('B3d a starter whose check cannot read /proc says that, not "needs claude-r
   await detectStarter($)
   await pressRestart($)
   expect(w.toasts.at(-1)).toContain('the starter could not be checked')
+})
+
+// 1.13.1: the set-up list (todo/PLAN_agent_models_1_13_1.md)
+test('U1 without the starter a press opens the set-up list (three rows); opening the login list closes it', async ($, on) => {
+  await wakeWorld($, on)
+  const ui = await mountBand($)
+  await ui.press({ key: 'restart' })
+  await ui.redraw()
+  expect((await ui.find({ type: 'Button', key: 'restart' }))?.props.label).toBe('restart ▴')
+  expect(await ui.find({ type: 'Button', key: 'restart-setup' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'restart-copy' })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text' })).some(t => t.text === WINDOWS_ROW)).toBe(true)
+  await ui.press({ key: 'login' })
+  await ui.redraw()
+  expect(await ui.find({ type: 'Button', key: 'restart-setup' })).toBeUndefined()
+  await ui.unmount()
+})
+
+const setupWorld = (extra: Partial<World> = {}) => {
+  const w = worldOf(extra)
+  const runs: string[][] = []
+  const copies: string[] = []
+  let answer: { exitCode: number; stdout: string; stderr: string } | Error = { exitCode: 0, stdout: 'added\n', stderr: '' }
+  let copied: { isCopied: true } | { isCopied: false; reason: string } = { isCopied: true }
+  const base = modOf(w) as unknown as Record<string, Record<string, unknown>>
+  const $ = {
+    ...base,
+    process: { ...base.process, run: async (argv: string[]) => (runs.push(argv), answer instanceof Error ? Promise.reject(answer) : answer) },
+    fs: { ...base.fs, exists: async (path: string) => w.files.has(path) },
+    ui: { ...base.ui, copy: async ({ text }: { text: string }) => (copies.push(text), copied) },
+  } as unknown as EngineInterface
+  return { w, $, runs, copies, answer: (a: typeof answer) => void (answer = a), copied: (c: typeof copied) => void (copied = c) }
+}
+
+test('U2 set up runs the setup script with real arguments (the marketplace bin when it is there); zsh names ~/.zshrc', async () => {
+  const s = setupWorld()
+  s.w.files.set(`${HOME}/${MARKETPLACE_BIN}/claude-run.sh`, '#!')
+  await pressSetup(s.$)
+  expect(s.runs.at(-1)).toEqual(['bash', `${HOME}/${MARKETPLACE_BIN}/claude-run-setup.sh`, `${HOME}/.bashrc`, `${HOME}/${MARKETPLACE_BIN}/claude-run.sh`])
+  expect(s.w.toasts.at(-1)).toBe(`added in ~/.bashrc — ${AFTER_SETUP}`)
+  s.w.files.delete(`${HOME}/${MARKETPLACE_BIN}/claude-run.sh`)
+  s.w.env.set('SHELL', '/usr/bin/zsh')
+  s.answer({ exitCode: 0, stdout: 'already\n', stderr: '' })
+  await pressSetup(s.$)
+  expect(s.runs.at(-1)).toEqual(['bash', '/plugin/bin/claude-run-setup.sh', `${HOME}/.zshrc`, '/plugin/bin/claude-run.sh'])
+  expect(s.w.toasts.at(-1)).toBe(`already set up in ~/.zshrc — ${AFTER_SETUP}`)
+})
+
+test('U3 copy puts the same call on the clipboard as one quoted line, with what to do; a refused copy says why', async () => {
+  const s = setupWorld()
+  s.w.env.set('HOME', "/home/o'neil")
+  await pressCopy(s.$)
+  expect(s.copies.at(-1)).toBe(`bash '/plugin/bin/claude-run-setup.sh' '/home/o'\\''neil/.bashrc' '/plugin/bin/claude-run.sh'`)
+  expect(s.w.toasts.at(-1)).toBe(`copied — paste into a terminal, press Enter, then ${AFTER_SETUP}`)
+  s.copied({ isCopied: false, reason: 'no-clipboard' })
+  await pressCopy(s.$)
+  expect(s.w.toasts.at(-1)).toBe('restart: not copied (no-clipboard)')
+})
+
+test('U4 a failed setup says why (its first error line) and claims nothing', async () => {
+  const s = setupWorld()
+  s.answer({ exitCode: 1, stdout: '', stderr: 'claude-run-setup: no starter at /x\nmore' })
+  await pressSetup(s.$)
+  expect(s.w.toasts.at(-1)).toBe('restart: set up failed: claude-run-setup: no starter at /x')
+  s.answer(new Error('timeout'))
+  await pressSetup(s.$)
+  expect(s.w.toasts.at(-1)).toContain('set up failed: timeout')
+  expect(shellWord("a'b")).toBe(`'a'\\''b'`)
 })

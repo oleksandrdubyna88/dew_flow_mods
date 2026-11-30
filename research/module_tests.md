@@ -8,8 +8,8 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Tools | `npm ci --ignore-scripts`, then `npm test` (`node --test "tools/*.test.mjs"`) | the repository's own tools in `tools/`, against real git repositories and files in a temp folder, removed in teardown | job `mods · tools` |
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
-At this writing: 167 tools tests (agent-models-extract 18, claude-keys-sync 3, claude-run 10, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 528 mod cases in 26 test files. The commands print the current numbers; do not trust this line over them.
+At this writing: 172 tools tests (agent-models-extract 18, claude-keys-sync 3, claude-run 10, claude-run-setup 5, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 532 mod cases in 26 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 528 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 532 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -87,7 +87,7 @@ answer), every limit window the headers carry (`Fable 70% left`), merged per tag
 unseen, and one name per row.
 
 1.12.0 adds E1-E7 in `tests/wake-default.test.tsx` (the wake on by default, every hour of quiet, a press turns it off and it
-stays off, never in a `-p` run, the new text) and N5-N7, K11b (auto on by default with more than one key, never refusing and never in a `-p` run; a /clear keeps a saved normal login), and the 1.13.0 restart tests B0-B3c (B2c-B2e, B3d: a failed agent list, a marker that cannot be emptied, an empty runtime folder variable, a starter check that cannot read /proc) and C1 (`tests/restart.test.tsx`: the starter check against the parent pid, the marker and `exit`, a refused exit, a running turn, running agents, the mark of a newer Claude or mod) with the starter's S1 cases in `tools/claude-run.test.mjs`. The 1.7.0 wake tests run with
+stays off, never in a `-p` run, the new text) and N5-N7, K11b (auto on by default with more than one key, never refusing and never in a `-p` run; a /clear keeps a saved normal login), and the 1.13.0 restart tests B0-B3c (B2c-B2e, B3d: a failed agent list, a marker that cannot be emptied, an empty runtime folder variable, a starter check that cannot read /proc) and C1, and the 1.13.1 set-up list U1-U4 (`tests/restart.test.tsx`: the starter check against the parent pid, the marker and `exit`, a refused exit, a running turn, running agents, the mark of a newer Claude or mod) with the starter's S1 cases in `tools/claude-run.test.mjs`. The 1.7.0 wake tests run with
 the 1-hour period; their world starts from a session the person turned off.
 
 The harness cannot see where a transcript scroll goes (no `on('ui.scroll')` hook is reached by a press): a press is seen by

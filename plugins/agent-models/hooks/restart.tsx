@@ -183,15 +183,102 @@ export async function pressRestart($: EngineInterface): Promise<void> {
 
 type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
 
-/** The button's label for this draw: `restart`, or `restart ↑ <version>` when a newer version is installed. */
-export const restartLabel = (view: RestartView): string => view.needs ?? RESTART_LABEL
+// 1.13.1: without the starter, `restart ▾` opens a list that sets it up: one press adds the aliases to the shell's rc file through
+// bin/claude-run-setup.sh (run with real arguments: no shell text is built), or the same call is copied as one line to paste.
+export const SETUP_ROW = (rc: string) => `set up: add claude-run to ${rc}`
+export const COPY_ROW = 'copy the lines (to run in a terminal)'
+export const WINDOWS_ROW = 'Windows (PowerShell): not yet — restart runs on Linux and WSL'
+export const AFTER_SETUP = 'open a new terminal and start claude; restart works there'
+export const MARKETPLACE_BIN = '.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin'
 
-export function restartButton($: EngineInterface, e: RenderEvent, run: RestartRun, view: RestartView) {
-  const { Button, Text } = $.ui.resolve(e)
-  const label = restartLabel(view)
+/** A shell word in single quotes, safe for any character. */
+export const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** The rc file (zsh: ~/.zshrc, else ~/.bashrc), its short name, and the bin folder: the marketplace clone (it follows updates) or this mod's own. */
+async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; bin: string }> {
+  const home = await homeOf($)
+  const isZsh = /zsh$/.test((await $.env.get('SHELL')) ?? '')
+  const short = isZsh ? '~/.zshrc' : '~/.bashrc'
+  const market = `${home}/${MARKETPLACE_BIN}`
+  const bin = (await $.fs.exists(`${market}/claude-run.sh`).catch(() => false)) ? market : `${$.plugin.root.replace(/\/$/, '')}/bin`
+  return { rc: `${home}/${short.slice(2)}`, short, bin }
+}
+
+/** The one line that `copy` puts on the clipboard: the same call as `set up`. */
+export const setupLine = (p: { rc: string; bin: string }): string =>
+  `bash ${shellWord(`${p.bin}/claude-run-setup.sh`)} ${shellWord(p.rc)} ${shellWord(`${p.bin}/claude-run.sh`)}`
+
+export async function toggleRestartList($: EngineInterface, closeOthers: () => Promise<unknown>): Promise<void> {
+  try {
+    const isOpen = (await read($, restartView)).isOpen === true
+    if (!isOpen) await closeOthers().catch(() => undefined)
+    await update($, restartView, v => ({ ...v, isOpen: !isOpen }))
+  } catch {
+    // a refused read or write: the list stays as it was
+  }
+}
+
+export async function closeRestartList($: EngineInterface): Promise<void> {
+  await update($, restartView, v => (v.isOpen === true ? { ...v, isOpen: false } : v)).catch(() => undefined)
+}
+
+/** `set up`: runs the setup script; says added, updated or already, or why not. Never rejects. */
+export async function pressSetup($: EngineInterface): Promise<void> {
+  try {
+    if (!isInteractive) return
+    const p = await setupPaths($)
+    const r = await $.process.run(['bash', `${p.bin}/claude-run-setup.sh`, p.rc, `${p.bin}/claude-run.sh`], { timeoutMs: 10_000 })
+    const word = r.stdout.trim()
+    if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) {
+      say($, `restart: set up failed: ${(r.stderr.trim() || `exit ${r.exitCode}`).split('\n')[0]}`)
+      return
+    }
+    say($, `${word === 'already' ? `already set up in ${p.short}` : `${word} in ${p.short}`} — ${AFTER_SETUP}`)
+  } catch (error) {
+    say($, `restart: set up failed: ${reasonLine(error)}`)
+  }
+}
+
+/** `copy`: the setup call as one line on the clipboard, with what to do. Never rejects. */
+export async function pressCopy($: EngineInterface, surface?: RenderEvent['surface']): Promise<void> {
+  try {
+    const r = await $.ui.copy({ text: setupLine(await setupPaths($)), surface })
+    say($, r.isCopied ? `copied — paste into a terminal, press Enter, then ${AFTER_SETUP}` : `restart: not copied (${r.reason})`)
+  } catch (error) {
+    say($, `restart: not copied: ${reasonLine(error)}`)
+  }
+}
+
+export function restartList($: EngineInterface, e: RenderEvent, short: string) {
+  const { Box, Button, Text } = $.ui.resolve(e)
   return (
-    <Button key="restart" label={label} dimColor={run === null} onPress={() => void pressRestart($)}>
-      <Text color={view.needs !== undefined ? ACCOUNT_COLOR : undefined} dimColor={run === null}>{label}</Text>
+    <Box flexDirection="column">
+      <Button key="restart-setup" label={SETUP_ROW(short)} onPress={() => void pressSetup($)}>
+        <Text color={ACCOUNT_COLOR}>{SETUP_ROW(short)}</Text>
+      </Button>
+      <Button key="restart-copy" label={COPY_ROW} onPress={() => void pressCopy($, e.surface)}>
+        <Text>{COPY_ROW}</Text>
+      </Button>
+      <Text dimColor>{WINDOWS_ROW}</Text>
+    </Box>
+  )
+}
+
+/** The rc file's short name for the list's first row, from the shell of this session. */
+export async function restartRc($: EngineInterface): Promise<string> {
+  return /zsh$/.test((await $.env.get('SHELL').catch(() => undefined)) ?? '') ? '~/.zshrc' : '~/.bashrc'
+}
+
+/** The button's label for this draw: `restart`, or `restart ↑ <version>` when a newer version is installed; without the starter, with ▾ (▴ open). */
+export const restartLabel = (view: RestartView, run: RestartRun = { run: '' }): string =>
+  `${view.needs ?? RESTART_LABEL}${run === null ? (view.isOpen === true ? ' ▴' : ' ▾') : ''}`
+
+export function restartButton($: EngineInterface, e: RenderEvent, run: RestartRun, view: RestartView, closeOthers: () => Promise<unknown>) {
+  const { Button, Text } = $.ui.resolve(e)
+  const label = restartLabel(view, run)
+  return (
+    <Button key="restart" label={label} onPress={() => void (run === null ? toggleRestartList($, closeOthers) : pressRestart($))}>
+      <Text color={view.needs !== undefined ? ACCOUNT_COLOR : undefined}>{label}</Text>
     </Button>
   )
 }
