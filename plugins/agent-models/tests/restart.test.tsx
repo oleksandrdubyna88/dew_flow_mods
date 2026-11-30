@@ -1,5 +1,5 @@
 // B1-B3, C1 (1.13.0, todo/PLAN_agent_models_1_13_0.md): the restart button with a fake `$` (the test kit's engine `$` has no fs,
-// session or env-write nouns), and its draw in the real band.
+// session or env-write nouns, so the fake is cast to EngineInterface as in keys-fixtures.tsx), and its draw in the real band.
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
@@ -19,7 +19,8 @@ type World = {
   writes: { path: string; text: string }[]
   toasts: string[]
   commands: string[]
-  agents: { status: string }[]
+  agents: { status: string }[] | Error
+  failWrite?: (path: string, text: string) => boolean
   link: string | Error
   now: number
   exitRefused?: string
@@ -58,7 +59,7 @@ const modOf = (w: World): EngineInterface => {
     },
     clock: { now: async () => w.now },
     ui: { toast: (text: string) => void w.toasts.push(text) },
-    agent: { list: async () => w.agents },
+    agent: { list: async () => (w.agents instanceof Error ? Promise.reject(w.agents) : w.agents) },
     command: {
       run: async ({ command }: { command: string }) => {
         if (w.exitRefused !== undefined) throw new Error(w.exitRefused)
@@ -71,6 +72,7 @@ const modOf = (w: World): EngineInterface => {
         return text === undefined ? Promise.reject(new Error('ENOENT')) : text
       },
       write: async (path: string, text: string) => {
+        if (w.failWrite?.(path, text) === true) throw new Error('EIO')
         w.writes.push({ path, text })
         w.files.set(path, text)
       },
@@ -196,4 +198,22 @@ test('C1 a newer linked Claude or a newer installed mod marks the button; an unr
   w.files.delete(`${HOME}/.claude/plugins/installed_plugins.json`)
   await tickMinute($)
   expect((await currentRestart($)).view.needs).toBeUndefined()
+})
+
+test('B2c a failed agent list is never taken as none: no marker, no exit, the reason', async () => {
+  const w = worldOf({ agents: new Error('busy') })
+  const $ = modOf(w)
+  await detectStarter($)
+  await pressRestart($)
+  expect(w.commands).toEqual([])
+  expect(w.writes).toEqual([])
+  expect(w.toasts.at(-1)).toContain('busy')
+})
+
+test('B2d a refused exit whose marker cannot be emptied says that an exit now restarts', async () => {
+  const w = worldOf({ exitRefused: 'queued', failWrite: (_p, text) => text === '{}' })
+  const $ = modOf(w)
+  await detectStarter($)
+  await pressRestart($)
+  expect(w.toasts.at(-1)).toContain('an exit now restarts')
 })

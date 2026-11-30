@@ -136,7 +136,14 @@ export async function pressRestart($: EngineInterface): Promise<void> {
       return
     }
     const now = await $.clock.now()
-    const agents = (await $.agent.list().catch(() => [])).filter(a => a.status === 'pending' || a.status === 'running' || a.status === 'waiting').length
+    let list: Awaited<ReturnType<EngineInterface['agent']['list']>>
+    try {
+      list = await $.agent.list()
+    } catch (error) {
+      say($, `restart: the running agents are not known (${reasonLine(error)}) — press again`) // never taken as none
+      return
+    }
+    const agents = list.filter(a => a.status === 'pending' || a.status === 'running' || a.status === 'waiting').length
     const view = await read($, restartView)
     if (agents > 0 && !(view.confirmUntil !== undefined && view.confirmUntil > now)) {
       await update($, restartView, v => ({ ...v, confirmUntil: now + CONFIRM_MS }))
@@ -156,8 +163,8 @@ export async function pressRestart($: EngineInterface): Promise<void> {
     try {
       await $.command.run({ command: 'exit' })
     } catch (error) {
-      await $.fs.write(path, '{}').catch(() => undefined) // the starter takes an emptied marker for none
-      say($, `restart: the exit was refused: ${reasonLine(error)}`)
+      const cleared = await $.fs.write(path, '{}').then(() => true, () => false) // the starter takes an emptied marker for none
+      say($, `restart: the exit was refused: ${reasonLine(error)}${cleared ? '' : ` — the restart marker stays for 2 minutes: an exit now restarts (${path})`}`)
     }
   } catch (error) {
     say($, `restart: ${reasonLine(error)}`)
