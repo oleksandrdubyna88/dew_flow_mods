@@ -9,7 +9,10 @@
 
 > Epoch 1 · approved 2026-12-01 · by reviewers · state: open
 
-  (The automatic restart moves to 1.13.3. This version is the owner's ask of 2026-12-01.)
+  (The automatic restart moves to 1.13.3. This version is the owner's ask of 2026-12-01. The coai plan round (proceed): the
+  seen version is recorded only after the message was shown. During the build the owner confirmed that the restart works and
+  asked for one more message: after a restart, that the session was restored (design 5, test R1). The version is a constant
+  `MOD_VERSION` (no file read at the start), held equal to `plugin.json` by `tools/mod-version.test.mjs`.)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
@@ -22,10 +25,10 @@ All messages are `$.ui.toast` (a box over the transcript's top right corner, und
 (`NOTE_MS`; a click takes one off). Never in a `-p` run. A refused toast changes nothing.
 
 1. **The mod was updated.** At the first session start of this process, the loaded version (`plugin.json`) is compared with the
-   last version this OS user was shown (`$.store` `notes/seenVersion`). Newer (or none recorded): one message
+   last version this OS user was shown (`$.store` `notes/seenVersion`); the loaded version is `MOD_VERSION`. Newer (or none recorded): one message
    `agent-models updated 1.11.2 → 1.13.2` and one short line per version between them, from a table in `hooks/notes.ts`
-   (at most 4 lines, newest first), then the store holds the loaded version. So every update is told once, in the first
-   interactive session that loads it.
+   (at most 4 lines, newest first), then, only when the message was shown, the store holds the loaded version. So every
+   update is told once, in the first interactive session that loads it.
 2. **A newer version is installed but not loaded.** When the restart mark (1.13.0) changes from none to `restart ↑ …`:
    `agent-models: Claude <v> (or the mod <v>) is installed — press restart to load it`. Once per new version per process.
 3. **The hourly wake.**
@@ -36,6 +39,9 @@ All messages are `$.ui.toast` (a box over the transcript's top right corner, und
    manual pick, an automatic switch at a limit, the normal login when no key is free): `key: <label>` for the first,
    `key: <old> → <new>` after that; at a limit the 1.11.0 text `<old> is out until … → <new>`. Told once per change, for model
    requests of the main session and of its subagents alike (they share the session's key). The token is never in a message.
+5. **A restored session.** On a resumed launch the starter also passes `AGENT_MODELS_RESUMED=<session id>`; when the starter
+   check passes and the id is this session's: `restart: session <first 8 of the id> restored in <folder>`. The variable leaves
+   the process like the other two.
 
 ## Tests
 
@@ -43,6 +49,8 @@ All messages are `$.ui.toast` (a box over the transcript's top right corner, und
   start tells nothing; nothing recorded → the loaded version's line; a `-p` run tells and records nothing.
 - **M2** the restart mark appearing tells once; the same mark again tells nothing.
 - **M3** the wake on by default tells once at the start; a send tells the text and the next hour.
+- **R1** a resumed launch of this session tells it was restored; another id tells nothing; the starter passes the id only on a
+  resumed launch (S1).
 - **M4** the first key, a manual pick, a switch at a limit and the fall back to the normal login each tell once; two requests
   on the same key tell nothing new.
 

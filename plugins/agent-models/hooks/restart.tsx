@@ -9,6 +9,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { RestartRun, RestartView } from '../types'
+import { isNewer, note } from './notes'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 
 const restartRun = atom({ plugin: 'agent-models', key: 'restartRun' } as const, null as RestartRun)
@@ -29,6 +30,7 @@ let isDetecting = false
 let ticks = CHECK_TICKS - 1 // the first check comes at the first tick
 let loaded: { claude?: string; mod?: string } | undefined
 let starterProblem: string | undefined
+let toldNeeds: string | undefined // 1.13.2: the installed version last told
 let isSettingUp = false // a second press while the setup runs does nothing
 
 export function setRestartInteractive(value: boolean): void {
@@ -45,18 +47,7 @@ export async function currentRestart($: EngineInterface): Promise<{ run: Restart
   return { run: run ?? null, view: view ?? {} }
 }
 
-/** `a.b.c` newer than `x.y.z`, by numbers; anything not a version is not newer. */
-export const isNewer = (a: string | undefined, b: string | undefined): boolean => {
-  const parse = (v: string | undefined) => (v !== undefined && /^\d+(\.\d+)*/.test(v) ? v.match(/^\d+(\.\d+)*/)![0].split('.').map(Number) : undefined)
-  const x = parse(a)
-  const y = parse(b)
-  if (x === undefined || y === undefined) return false
-  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-    const d = (x[i] ?? 0) - (y[i] ?? 0)
-    if (d !== 0) return d > 0
-  }
-  return false
-}
+export { isNewer } // 1.13.2: it lives in notes.ts
 
 /** The parent pid of a process from its `/proc/<pid>/stat` text (field 4, after the last `)`). */
 export const parentPid = (stat: string): string | undefined => stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)[1]
@@ -71,13 +62,18 @@ export async function detectStarter($: EngineInterface): Promise<void> {
   try {
     const run = await $.env.get('AGENT_MODELS_RUN')
     const runPid = await $.env.get('AGENT_MODELS_RUN_PID')
+    const resumed = await $.env.get('AGENT_MODELS_RESUMED') // 1.13.2: set by the starter on a resumed launch
     if (run === undefined || runPid === undefined) return
     await $.env.set('AGENT_MODELS_RUN', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RUN_PID', undefined).catch(() => undefined)
+    await $.env.set('AGENT_MODELS_RESUMED', undefined).catch(() => undefined)
     try {
       const pid = (await $.process.hookEnv()).CLAUDE_PID
       const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
-      if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) await update($, restartRun, () => ({ run }))
+      if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) {
+        await update($, restartRun, () => ({ run }))
+        if (resumed !== undefined && resumed !== '' && isInteractive && resumed === (await $.session.id())) note($, await restoredText($, resumed))
+      }
     } catch (error) {
       starterProblem = `restart: the starter could not be checked (${reasonLine(error)})` // a starter is there: say why it is not used
     }
@@ -86,6 +82,14 @@ export async function detectStarter($: EngineInterface): Promise<void> {
   } finally {
     isDetecting = false
   }
+}
+
+/** 1.13.2: the message after a restart: the session's short id and its folder. */
+export const restoredNote = (sid: string, root: string): string =>
+  `restart: session ${sid.slice(0, 8)} restored in ${root.replace(/\/$/, '').split('/').pop() || root}`
+
+async function restoredText($: EngineInterface, sid: string): Promise<string> {
+  return restoredNote(sid, await $.session.root().catch(() => ''))
 }
 
 async function homeOf($: EngineInterface): Promise<string> {
@@ -106,16 +110,24 @@ export async function restartTick($: EngineInterface): Promise<void> {
       loaded = { claude: (await $.session.version()).version, mod: manifest.version }
     }
     let needs: string | undefined
+    let what: string | undefined // 1.13.2: the message's name for it
     const link = await $.process.run(['readlink', '-f', `${home}/.local/bin/claude`], { timeoutMs: 5000 }).catch(() => undefined)
     const linked = link?.exitCode === 0 ? /\/versions\/(\d[^/\s]*)\s*$/.exec(link.stdout)?.[1] : undefined
-    if (isNewer(linked, loaded.claude)) needs = `${RESTART_LABEL} ↑ ${linked}`
+    if (isNewer(linked, loaded.claude)) {
+      needs = `${RESTART_LABEL} ↑ ${linked}`
+      what = `Claude Code ${linked}`
+    }
     if (needs === undefined) {
       const record = JSON.parse(String(await $.fs.read(`${home}/.claude/plugins/installed_plugins.json`).catch(() => '{}'))) as { plugins?: Record<string, { version?: string }[]> }
       const installed = record.plugins?.[PLUGIN_ID]?.[0]?.version
-      if (isNewer(installed, loaded.mod)) needs = `${RESTART_LABEL} ↑ mod ${installed}`
+      if (isNewer(installed, loaded.mod)) {
+        needs = `${RESTART_LABEL} ↑ mod ${installed}`
+        what = `agent-models ${installed}`
+      }
     }
     const cur = await read($, restartView)
     if (cur.needs !== needs) await update($, restartView, v => ({ ...v, needs }))
+    if (needs !== undefined && needs !== toldNeeds && isInteractive && note($, `agent-models: ${what} is installed — press restart to load it`)) toldNeeds = needs // once per new version
   } catch {
     // an unreadable link or record decides nothing
   }

@@ -21,6 +21,7 @@ import {
 } from './keys-rules'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
 import { BUTTON_COLOR, CLOSE_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
+import { note } from './notes'
 import { windowParts } from './limits'
 import type { Part } from './limits'
 
@@ -43,6 +44,7 @@ export const switchFailed = (reason: string): string => `agent-models: the key s
 export const movedText = (from: string, until: number | undefined, to: string): string =>
   `${from} is out${until === undefined ? '' : ` until ${new Date(until).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`} → ${to}`
 export const NO_KEY_LEFT = 'no key left: every key is out or has 3 sessions'
+export const NORMAL_FALLBACK = 'normal login (no key has room)'
 
 const KEY_STORE = { mode: 'keys/mode/', session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/' } as const
 const PROBE_MODEL = 'claude-haiku-4-5'
@@ -204,6 +206,18 @@ async function markAuthOut($: EngineInterface, key: Key): Promise<void> {
 }
 
 /** The next key for this session in `auto`: probes the stale candidates first (once across sessions), then takes one. */
+/**
+ * 1.13.2: tells this session's key once per change (a message at the top right): `key: <label>` first, then `key: <old> → <new>`,
+ * or the given text (a limit's `<old> is out until … → <new>`). Never in a `-p` run; never a token.
+ */
+function tellKey($: EngineInterface, sid: string, label: string, text?: string): void {
+  if (!isKeysInteractive) return
+  const last = toldKey.get(sid)
+  if (last === label) return
+  toldKey.set(sid, label)
+  note($, text ?? (last === undefined ? `key: ${label}` : `key: ${last} → ${label}`))
+}
+
 async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>): Promise<Key | undefined> {
   const now = await $.clock.now()
   for (const k of keys) {
@@ -228,6 +242,7 @@ let carried: { from: string; mode: KeyMode } | undefined
 
 /** At a session end: this session's key entry goes (the mode stays for a resume); a `/clear` carries the mode to the next id. */
 export async function endKeysSession($: EngineInterface, sid: string, reason: string): Promise<void> {
+  toldKey.delete(sid)
   try {
     await $.store.delete(KEY_STORE.session + sid)
     const stored = await $.store.get(KEY_STORE.mode + sid)
@@ -248,6 +263,7 @@ async function carryClear($: EngineInterface, sid: string): Promise<void> {
 // --- the hook ---
 
 let isFileToldOf = false // the toast of a broken keys file, once until the file is good again
+const toldKey = new Map<string, string>() // 1.13.2: per session id, the key (or normal login) last told
 let lastDeny = { text: '', at: 0 } // the last refusal's toast: the same one at most every DENY_TOAST_MS
 const DENY_TOAST_MS = 30_000
 
@@ -389,7 +405,10 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
     isFileToldOf = false
     isKeyed = true
     const chosen = await keyForRequest($, sid, mode, file.keys)
-    if ('deny' in chosen && (await $.store.get(KEY_STORE.mode + sid)) === undefined) return await send(e) // only a saved choice refuses; the default falls back to the normal login
+    if ('deny' in chosen && (await $.store.get(KEY_STORE.mode + sid)) === undefined) {
+      tellKey($, sid, NORMAL_FALLBACK)
+      return await send(e) // only a saved choice refuses; the default falls back to the normal login
+    }
     if ('deny' in chosen) {
       const at = await $.clock.now()
       if (chosen.deny !== lastDeny.text || at - lastDeny.at > DENY_TOAST_MS) $.ui.toast(chosen.deny) // side requests and subagents too: once per half minute
@@ -397,6 +416,7 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
       return chosen
     }
     let key = chosen
+    tellKey($, sid, key.label) // 1.13.2: the first key, a pick, or a key another request of this session moved to
     const tried = new Set<string>()
     for (;;) {
       tried.add(key.label)
@@ -416,7 +436,7 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
       }
       if (!isRefused) return last
       if (!mode.auto) {
-        $.ui.toast(`agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, 'no switch (auto is off)')}`)
+        note($, `agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, 'no switch (auto is off)')}`)
         return last
       }
       const entry = await $.store.get(KEY_STORE.session + sid)
@@ -427,11 +447,11 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
         : await nextKey($, sid, file.keys, tried)
       if (nextUp === undefined) {
         const line = noKeyLeft(await soonestReset($, file.keys).catch(() => undefined))
-        $.ui.toast(`agent-models: ${line}`)
+        note($, `agent-models: ${line}`)
         await update($, keysView, v => ({ ...v, note: line })).catch(() => undefined)
         return last
       }
-      $.ui.toast(`agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, nextUp.label)}`)
+      tellKey($, sid, nextUp.label, `agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, nextUp.label)}`)
       await update($, keysView, v => ({ ...v, note: movedText(sent.label, limit.isLimit ? limit.until : undefined, nextUp.label) })).catch(() => undefined)
       key = nextUp
     }

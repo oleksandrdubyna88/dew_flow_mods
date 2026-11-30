@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { WAKE_MS, WAKE_TEXT } from '../hooks/wake'
+import { WAKE_MS, WAKE_ON_NOTE, WAKE_SENT_NOTE, WAKE_TEXT } from '../hooks/wake'
 import { TURN } from './account-fixtures'
-import { advance, H, labelOf, lastWake, mountBand, pressWake, spin, START, wakeWorld } from './wake-fixtures'
+import { advance, H, labelOf, lastWake, mountBand, pressWake, spin, START, wakeToasts, wakeWorld } from './wake-fixtures'
 
 // 1.12.0 (todo/PLAN_agent_models_1_12_0.md, E1-E7): the wake every hour of quiet, on by default; a press turns it off and it stays off.
 
@@ -69,5 +69,16 @@ test('E8 a turn longer than the hour is not quiet: no wake is claimed while it r
   await $.turn.complete({ ...TURN, turnId: 't9' })
   await spin()
   expect(lastWake(w)?.nextAt).toBe(w.clk.now + H)
+  await ui.unmount()
+})
+
+test('M3 the wake turning itself on is told once at the top right; a send tells the text and the next hour', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await mountBand($)
+  await advance(w, 2_000)
+  await advance(w, 2_000)
+  expect(wakeToasts(w).filter(t => t === WAKE_ON_NOTE)).toHaveLength(1)
+  expect(WAKE_ON_NOTE).toContain('after 1 hour of quiet')
+  expect(WAKE_SENT_NOTE).toMatch(/^wake: sent «проверь, что все начатое .*…» — the next after 1 hour of quiet$/)
   await ui.unmount()
 })

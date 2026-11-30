@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import {
-  AFTER_SETUP, AFTER_TURN, MARKETPLACE_BIN, NO_MARKETPLACE, NO_STARTER, WINDOWS_ROW, agentsRunning, pressCopy, pressSetup, shellWord, currentRestart, detectStarter, isNewer, parentPid, pressRestart, restartTick,
+  restoredNote, AFTER_SETUP, AFTER_TURN, MARKETPLACE_BIN, NO_MARKETPLACE, NO_STARTER, WINDOWS_ROW, agentsRunning, pressCopy, pressSetup, shellWord, currentRestart, detectStarter, isNewer, parentPid, pressRestart, restartTick,
   setRestartBusy, setRestartInteractive,
 } from '../hooks/restart'
 import { mountBand, wakeWorld } from './wake-fixtures'
@@ -320,4 +320,30 @@ test('U4 a failed setup says why (its first error line) and claims nothing', asy
   await pressSetup(s.$)
   expect(s.w.toasts.at(-1)).toContain('set up failed: timeout')
   expect(shellWord("a'b")).toBe(`'a'\\''b'`)
+})
+
+
+// 1.13.2: the restored session and the installed version told at the top right
+test("R1 a resumed launch of this session tells it was restored (short id, folder); another id tells nothing; the variable leaves", async () => {
+  const w = worldOf()
+  w.env.set("AGENT_MODELS_RESUMED", "sess-r")
+  const $ = modOf(w)
+  await detectStarter($)
+  expect(w.toasts).toContain(restoredNote("sess-r", "/work/repo"))
+  expect(restoredNote("0123456789abcdef", "/work/repo/")).toBe("restart: session 01234567 restored in repo")
+  expect(w.env.has("AGENT_MODELS_RESUMED")).toBe(false)
+  const w2 = worldOf()
+  w2.env.set("AGENT_MODELS_RESUMED", "other-session")
+  await detectStarter(modOf(w2))
+  expect(w2.toasts.filter(t => t.includes("restored"))).toEqual([])
+})
+
+test("M2 a newer installed version is told once: restart to load it", async () => {
+  const w = worldOf()
+  const $ = modOf(w)
+  await tickMinute($)
+  w.link = `${HOME}/.local/share/claude/versions/2.1.334\n`
+  await tickMinute($)
+  await tickMinute($)
+  expect(w.toasts.filter(t => t.includes("is installed"))).toEqual(["agent-models: Claude Code 2.1.334 is installed — press restart to load it"])
 })
