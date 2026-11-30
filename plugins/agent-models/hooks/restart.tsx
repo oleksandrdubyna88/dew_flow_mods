@@ -190,7 +190,8 @@ export const SETUP_ROW = (rc: string) => `set up: add claude-run to ${rc}`
 export const COPY_ROW = 'copy the lines (to run in a terminal)'
 export const WINDOWS_ROW = 'Windows (PowerShell): not yet — restart runs on Linux and WSL'
 export const AFTER_SETUP = 'open a new terminal and start claude; restart works there'
-export const MARKETPLACE_BIN = '.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin'
+const MARKETPLACE_SUB = 'plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin'
+export const MARKETPLACE_BIN = `.claude/${MARKETPLACE_SUB}` // under HOME; under $CLAUDE_CONFIG_DIR when that is set
 
 /** A shell word in single quotes, safe for any character. */
 export const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -204,11 +205,18 @@ export const NO_MARKETPLACE = `restart: set up needs the dew-flow-mods marketpla
  */
 async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string }> {
   const home = await homeOf($)
-  const isZsh = /zsh$/.test((await $.env.get('SHELL')) ?? '')
-  const short = isZsh ? '~/.zshrc' : '~/.bashrc'
-  const starter = `${home}/${MARKETPLACE_BIN}/claude-run.sh`
+  const { rc, short } = await rcOf($, home)
+  const config = ((await $.env.get('CLAUDE_CONFIG_DIR')) || undefined)?.replace(/\/$/, '') ?? `${home}/.claude`
+  const starter = `${config}/${MARKETPLACE_SUB}/claude-run.sh`
   const isThere = await $.fs.exists(starter).catch(() => false)
-  return { rc: `${home}/${short.slice(2)}`, short, setup: `${$.plugin.root.replace(/\/$/, '')}/bin/claude-run-setup.sh`, starter: isThere ? starter : undefined }
+  return { rc, short, setup: `${$.plugin.root.replace(/\/$/, '')}/bin/claude-run-setup.sh`, starter: isThere ? starter : undefined }
+}
+
+/** The rc file the shell reads: zsh's `$ZDOTDIR/.zshrc` (else `~/.zshrc`), else `~/.bashrc`; the short name names it in the list. */
+async function rcOf($: EngineInterface, home: string): Promise<{ rc: string; short: string }> {
+  if (!/zsh$/.test((await $.env.get('SHELL')) ?? '')) return { rc: `${home}/.bashrc`, short: '~/.bashrc' }
+  const zdot = ((await $.env.get('ZDOTDIR')) || undefined)?.replace(/\/$/, '')
+  return zdot === undefined ? { rc: `${home}/.zshrc`, short: '~/.zshrc' } : { rc: `${zdot}/.zshrc`, short: `${zdot}/.zshrc` }
 }
 
 /** The one line that `copy` puts on the clipboard: the same call as `set up`. */
@@ -286,7 +294,11 @@ export function restartList($: EngineInterface, e: RenderEvent, short: string) {
 
 /** The rc file's short name for the list's first row, from the shell of this session. */
 export async function restartRc($: EngineInterface): Promise<string> {
-  return /zsh$/.test((await $.env.get('SHELL').catch(() => undefined)) ?? '') ? '~/.zshrc' : '~/.bashrc'
+  try {
+    return (await rcOf($, await homeOf($))).short
+  } catch {
+    return '~/.bashrc'
+  }
 }
 
 /** The button's label for this draw: `restart`, or `restart ↑ <version>` when a newer version is installed; without the starter, with ▾ (▴ open). */

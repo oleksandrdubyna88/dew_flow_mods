@@ -79,3 +79,51 @@ test('U2 a missing starter or wrong arguments: no change', () => {
   assert.equal(fs.readFileSync(w.rc, 'utf8'), 'export X=1\n')
   assert.equal(spawnSync('bash', [SETUP, w.rc], { env: ENV }).status, 2)
 })
+
+const BEGIN = '# >>> agent-models claude-run (the restart button) >>>'
+
+test('U2 a block with no end line (missing, or with a trailing space) changes nothing and says so', () => {
+  for (const end of ['', '# <<< agent-models claude-run <<< \n']) {
+    const w = world()
+    const text = `export A=1\n${BEGIN}\nalias claude='bash /old'\n${end}export AFTER=1\nalias x=y\n`
+    fs.writeFileSync(w.rc, text)
+    const r = w.setup()
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /fix it by hand; nothing changed/)
+    assert.equal(fs.readFileSync(w.rc, 'utf8'), text)
+    assert.ok(!fs.existsSync(`${w.rc}.agent-models-backup`))
+  }
+})
+
+test('U2 a read-only rc file is refused before any change, on the add and the update path', () => {
+  const w = world()
+  const old = path.join(w.root, 'old.sh')
+  fs.writeFileSync(old, '#!/usr/bin/env bash\n', { mode: 0o755 })
+  for (const first of [false, true]) {
+    fs.chmodSync(w.root, 0o755)
+    if (fs.existsSync(w.rc)) fs.chmodSync(w.rc, 0o644)
+    fs.writeFileSync(w.rc, 'export A=1\n')
+    if (first) assert.equal(w.setup(w.rc, old).stdout.trim(), 'added')
+    const before = fs.readFileSync(w.rc, 'utf8')
+    fs.chmodSync(w.rc, 0o444)
+    const r = w.setup()
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /nothing changed/)
+    assert.equal(fs.readFileSync(w.rc, 'utf8'), before)
+  }
+})
+
+test('U2 a CRLF file finds its block (already, not a second block); the first backup is kept over later changes', () => {
+  const w = world()
+  fs.writeFileSync(w.rc, 'export A=1\r\n')
+  assert.equal(w.setup().stdout.trim(), 'added')
+  fs.writeFileSync(w.rc, fs.readFileSync(w.rc, 'utf8').replace(/\n/g, '\r\n').replace(/\r\r\n/g, '\r\n'))
+  assert.equal(w.setup().stdout.trim(), 'already')
+  const other = path.join(w.root, 'other.sh')
+  fs.writeFileSync(other, '#!/usr/bin/env bash\necho other\n', { mode: 0o755 })
+  assert.equal(w.setup(w.rc, other).stdout.trim(), 'updated')
+  assert.equal(w.setup().stdout.trim(), 'updated')
+  assert.equal(fs.readFileSync(`${w.rc}.agent-models-backup`, 'utf8'), 'export A=1\r\n', 'the file before any setup')
+  assert.equal(fs.readFileSync(w.rc, 'utf8').split(BEGIN).length, 2)
+  assert.equal((fs.statSync(w.rc).mode & 0o777).toString(8), (0o666 & ~process.umask()).toString(8))
+})

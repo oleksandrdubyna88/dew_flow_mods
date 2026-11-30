@@ -15,7 +15,10 @@
   are single-quoted shell words, a new block is only appended (never a rewrite), an old block with another path is replaced
   with `sed -i --follow-symlinks` after a backup; `copy` puts the same call on the clipboard as one command line. The coai
   code round: the setup script runs from this loaded mod; the starter path is the marketplace clone only (without it, the
-  setup refuses: the mod's own folder is a versioned cache); a second press while it runs does nothing.)
+  setup refuses: the mod's own folder is a versioned cache); a second press while it runs does nothing. The Opus code review:
+  every check before any change (a block with no end line, or a file that cannot be written, changes nothing); an old block
+  is replaced by one rename of a temp file beside the real file; the first backup is kept; CRLF ends are read; zsh's
+  `ZDOTDIR` and `CLAUDE_CONFIG_DIR` are followed.)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 

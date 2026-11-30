@@ -287,6 +287,17 @@ test('U2 set up runs this mod\'s setup script with the marketplace starter (a st
   expect(s.w.toasts.slice(-2)).toEqual([NO_MARKETPLACE, NO_MARKETPLACE])
 })
 
+test('U2b zsh with ZDOTDIR writes $ZDOTDIR/.zshrc; CLAUDE_CONFIG_DIR moves the marketplace copy', async () => {
+  const s = setupWorld()
+  s.w.env.set('SHELL', '/bin/zsh')
+  s.w.env.set('ZDOTDIR', '/cfg/zsh/')
+  s.w.env.set('CLAUDE_CONFIG_DIR', '/cfg/claude')
+  s.w.files.set('/cfg/claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh', '#!')
+  await pressSetup(s.$)
+  expect(s.runs.at(-1)).toEqual(['bash', '/plugin/bin/claude-run-setup.sh', '/cfg/zsh/.zshrc', '/cfg/claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'])
+  expect(s.w.toasts.at(-1)).toBe(`added in /cfg/zsh/.zshrc — ${AFTER_SETUP}`)
+})
+
 test('U3 copy puts the same call on the clipboard as one quoted line, with what to do; a refused copy says why', async () => {
   const s = setupWorld()
   s.w.env.set('HOME', "/home/o'neil")
