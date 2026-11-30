@@ -1,0 +1,95 @@
+// S1 (agent-models 1.13.0, todo/PLAN_agent_models_1_13_0.md): plugins/agent-models/bin/claude-run.sh with a fake `claude` that
+// records each start (its arguments and folder) and, as the mod's restart button would, writes the marker for its run id.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const SCRIPT = path.join(HERE, '..', 'plugins', 'agent-models', 'bin', 'claude-run.sh')
+
+// The fake claude: logs "<cwd>|<args joined by space>|<run pid ok>" per start; the plan file holds one line per start: a marker
+// JSON body to write (with AT replaced by now in ms), or "-" for none; then the exit code after a space.
+const world = () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-run-'))
+  const bin = path.join(root, 'bin')
+  const runtime = path.join(root, 'run')
+  const work = path.join(root, 'work')
+  fs.mkdirSync(bin)
+  fs.mkdirSync(runtime)
+  fs.mkdirSync(work)
+  const fake = `#!/usr/bin/env bash
+log="${root}/log"; plan="${root}/plan"
+echo "$(pwd)|$*|$([ "$AGENT_MODELS_RUN_PID" = "$PPID" ] && echo ok || echo bad)" >> "$log"
+line=$(head -n 1 "$plan"); sed -i '1d' "$plan"
+body=\${line% *}; code=\${line##* }
+if [ "$body" != "-" ]; then
+  now=$(($(date +%s) * 1000))
+  mkdir -p "${runtime}/agent-models/restart"
+  printf '%s' "\${body//AT/$now}" > "${runtime}/agent-models/restart/$AGENT_MODELS_RUN.json"
+fi
+exit "$code"
+`
+  fs.writeFileSync(path.join(bin, 'claude'), fake, { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'claude-as'), fake.replace('|$*|', '|as $*|'), { mode: 0o755 })
+  const run = (args, plan) => {
+    fs.writeFileSync(path.join(root, 'plan'), plan.join('\n') + '\n')
+    const r = spawnSync('bash', [SCRIPT, ...args], { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, XDG_RUNTIME_DIR: runtime }, encoding: 'utf8' })
+    const log = fs.existsSync(path.join(root, 'log')) ? fs.readFileSync(path.join(root, 'log'), 'utf8').trim().split('\n') : []
+    return { status: r.status, stderr: r.stderr, log }
+  }
+  return { root, work, run }
+}
+const marker = (w, extra = {}) => JSON.stringify({ sessionId: 'abc-123', cwd: w.work, pid: 1, at: 'AT', turns: 4, ...extra }).replace('"AT"', 'AT')
+
+test('S1 no marker: one start, the child\'s code', () => {
+  const w = world()
+  const r = w.run(['--model', 'opus', 'hello'], ['- 7'])
+  assert.equal(r.status, 7)
+  assert.deepEqual(r.log, [`${w.root}|--model opus hello|ok`])
+})
+
+test('S1 a marker resumes the session in its folder with the allowed arguments; the prompt and -p/-c/-r are dropped', () => {
+  const w = world()
+  const r = w.run(['--model', 'opus', '-c', '--permission-mode', 'auto', 'do it'], [`${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(r.log, [
+    `${w.root}|--model opus -c --permission-mode auto do it|ok`,
+    `${w.work}|--resume abc-123 --model opus --permission-mode auto|ok`,
+  ])
+  assert.deepEqual(fs.readdirSync(path.join(w.root, 'run', 'agent-models', 'restart')), [], 'the marker was taken')
+})
+
+test('S1 an unknown argument keeps none; a session with no turn starts plain; a second restart drops the old --resume', () => {
+  const w = world()
+  const r = w.run(['--strange', 'x'], [`${marker(w)} 0`, `${marker(w, { turns: 0 })} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(r.log.map(l => l.split('|')[1]), ['--strange x', '--resume abc-123', ''])
+})
+
+test('S1 a stale or broken marker ends with the child\'s code', () => {
+  const w = world()
+  const stale = JSON.stringify({ sessionId: 'abc-123', cwd: w.work, pid: 1, at: 1000, turns: 4 })
+  assert.equal(w.run([], [`${stale} 3`]).status, 3)
+  const w2 = world()
+  assert.equal(w2.run([], ['{not json} 4']).status, 4)
+  assert.equal(w2.run([], ['{} 5']).status, 5) // an emptied marker (a refused exit)
+})
+
+test('S1 a resume that fails at once stops with the session id: no loop', () => {
+  const w = world()
+  const r = w.run([], [`${marker(w)} 0`, '- 1'])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /resume of session abc-123 failed/)
+  assert.equal(r.log.length, 2)
+})
+
+test('S1 claude-as stays in front; the run pid the child sees is the starter\'s', () => {
+  const w = world()
+  const r = w.run(['claude-as', '200usd', '--model', 'opus'], [`${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(r.log, [`${w.root}|as 200usd --model opus|ok`, `${w.work}|as 200usd --resume abc-123 --model opus|ok`])
+})

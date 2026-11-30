@@ -40,7 +40,7 @@ test('W1b the wake button follows the last answer button in the row', async ($, 
   await wakeWorld($, on)
   const ui = await mountBand($)
   const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key)
-  expect(keys.slice(-2)).toEqual(['last-answer', 'wake'])
+  expect(keys.slice(-3)).toEqual(['last-answer', 'wake', 'restart']) // 1.13.0: the restart button follows the wake
   await ui.unmount()
 })
 

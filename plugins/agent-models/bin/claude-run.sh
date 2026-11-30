@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# claude-run (agent-models 1.13.0): starts Claude Code, and when the agent-models `restart` button asks for it, starts it again
+# resumed on the same session. Make `claude` an alias of it once:  alias claude='bash <plugin>/bin/claude-run.sh'
+# `claude-run claude-as <label> [args]` runs the long-lived-key starter instead of plain `claude`.
+#
+# It passes AGENT_MODELS_RUN (a random id for this launch) and AGENT_MODELS_RUN_PID (its own pid) to the child. The mod checks
+# that it is this script's direct child, keeps the id, and removes both variables from its own environment. A press on `restart`
+# writes <runtime dir>/agent-models/restart/<run id>.json ({ sessionId, cwd, pid, at, turns }) and ends the session; this script
+# then resumes that session in that folder. No marker, a broken one, or one older than 2 minutes: it ends with Claude's code.
+set -u
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+dir="${XDG_RUNTIME_DIR:-$HOME/.cache}/agent-models/restart"
+mkdir -p "$dir" && chmod 700 "$dir"
+
+cmd=(claude)
+if [ "${1:-}" = "claude-as" ]; then
+  [ $# -ge 2 ] || { echo "claude-run: claude-as needs a label" >&2; exit 2; }
+  cmd=(claude-as "$2")
+  shift 2
+fi
+real=$(command -v "${cmd[0]}" || true)
+[ -n "$real" ] || { echo "claude-run: ${cmd[0]} is not on PATH" >&2; exit 127; }
+if [ "$(readlink -f "$real")" = "$self" ]; then
+  echo "claude-run: '${cmd[0]}' on PATH is this script itself; put the real claude first on PATH" >&2
+  exit 2
+fi
+
+# The arguments kept for a restart: the allow-list, with their values. A prompt, -p, -c, -r, --session-id, --fork-session and
+# anything else are dropped; an argument it does not know drops them all (a resume with no extra arguments is the safe one).
+safe_args() {
+  local out=() a
+  while [ $# -gt 0 ]; do
+    a=$1
+    shift
+    case "$a" in
+      --model | --permission-mode | --add-dir | --plugin-dir | --settings | --mcp-config)
+        [ $# -gt 0 ] || { printf '%s\0' "${out[@]+"${out[@]}"}"; return; }
+        out+=("$a" "$1")
+        shift
+        ;;
+      --model=* | --permission-mode=* | --add-dir=* | --plugin-dir=* | --settings=* | --mcp-config=*) out+=("$a") ;;
+      --dangerously-skip-permissions | --verbose | --debug) out+=("$a") ;;
+      -p | --print | -c | --continue | --fork-session) ;;
+      -r | --resume | --session-id)
+        [ $# -gt 0 ] && case "$1" in -*) ;; *) shift ;; esac
+        ;;
+      -*) return ;; # unknown: keep none
+      *) ;;         # a prompt
+    esac
+  done
+  [ ${#out[@]} -eq 0 ] || printf '%s\0' "${out[@]}"
+}
+
+args=("$@")
+while :; do
+  run=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+  started=$(date +%s)
+  AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ "${cmd[@]}" "${args[@]+"${args[@]}"}"
+  code=$?
+  marker="$dir/$run.json"
+  if [ "${resumed:-0}" = 1 ] && [ "$code" -ne 0 ] && [ $(($(date +%s) - started)) -lt 5 ]; then
+    echo "claude-run: the resume of session ${sid:-?} failed (code $code); start it by hand: claude --resume ${sid:-}" >&2
+    exit "$code"
+  fi
+  [ -s "$marker" ] || { rm -f "$marker"; exit "$code"; }
+  m=$(cat "$marker")
+  rm -f "$marker"
+  sid=$(printf '%s' "$m" | sed -n 's/.*"sessionId":"\([A-Za-z0-9-]*\)".*/\1/p')
+  cwd=$(printf '%s' "$m" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')
+  at=$(printf '%s' "$m" | sed -n 's/.*"at":\([0-9]*\).*/\1/p')
+  turns=$(printf '%s' "$m" | sed -n 's/.*"turns":\([0-9]*\).*/\1/p')
+  now=$(($(date +%s) * 1000))
+  [ -n "$sid" ] && [ -n "$at" ] && [ $((now - at)) -le 120000 ] || exit "$code"
+  [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
+  kept=()
+  while IFS= read -r -d '' x; do kept+=("$x"); done < <(safe_args "${args[@]+"${args[@]}"}")
+  if [ "${turns:-1}" = 0 ]; then
+    args=("${kept[@]+"${kept[@]}"}")
+  else
+    args=(--resume "$sid" "${kept[@]+"${kept[@]}"}")
+  fi
+  resumed=1
+  echo "claude-run: restarting session $sid" >&2
+done

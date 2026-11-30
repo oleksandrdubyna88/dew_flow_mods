@@ -166,6 +166,12 @@ export type KeysView = {
   note?: string
 }
 
+/** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. */
+export type RestartRun = { run: string } | null
+
+/** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents. */
+export type RestartView = { needs?: string; confirmUntil?: number }
+
 declare module 'claude-code' {
   interface PluginState {
     'agent-models': {
@@ -195,6 +201,10 @@ declare module 'claude-code' {
       wake: Wake
       /** 1.12.0: the person turned the wake off in this session (it is on by default); a /clear keeps it. Absent before 1.12.0: false. */
       wakeOff: boolean
+      /** 1.13.0: the starter's run id, kept after the variables are removed. */
+      restartRun: RestartRun
+      /** 1.13.0: the restart button's mark and its confirm time. */
+      restartView: RestartView
       /** The long-lived keys (1.11.0): the login list and the key line of a key session. Absent before 1.11.0: read it as closed and normal. */
       keys: KeysView
     }
