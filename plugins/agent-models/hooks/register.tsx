@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Account, AgentRow, AskedQuestion, LimitsView, Login, PendingQuestion, Pin, Tasks, Viewer } from '../types'
+import type { Account, AgentRow, AskedQuestion, KeysView, LimitsView, Login, PendingQuestion, Pin, Tasks, Viewer } from '../types'
 import {
   accountLabel, ACTIVE, BUTTON_COLOR, capNote, clampIndex, CLOSE_COLOR, closeViewer, currentAccount, currentPrompts, currentViewer,
   isAccountFresh, isAccountReading, isLoginPending, LOG_NOTE, LOGIN_CEILING_MS, LOGIN_COLOR, movePage, nowOrZero, openViewer, readAccount,
@@ -13,6 +13,9 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { clearWake, currentWake, wakeButton, wakeLabel, wakeTick } from './wake'
+import {
+  closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysButton, keysFetch, keysList, refreshKeys,
+} from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
 const rows = atom({ plugin: 'agent-models', key: 'rows' } as const, [] as AgentRow[])
@@ -136,17 +139,33 @@ const agentRows = ($: EngineInterface, list: readonly AgentRow[], e: RenderEvent
   ))
 }
 
-// The three openers (the message viewer, the tasks view, the `last answer` list) close the other two: never open together. Each closer
-// runs ALL its closes, whatever one of them does (a refused write of one view's state must not leave the other open); none rejects.
+// The four openers (the message viewer, the tasks view, the `last answer` list, the `login ▾` list) close the other three: never open
+// together. Each closer runs ALL its closes, whatever one of them does (a refused write of one view's state must not leave the other
+// open); none rejects.
 const settled = (closes: readonly Promise<unknown>[]): Promise<void> => Promise.allSettled(closes).then(() => undefined)
 async function closeForViewer($: EngineInterface): Promise<void> {
-  await settled([closeTasks($), closeAnswerList($)])
+  await settled([closeTasks($), closeAnswerList($), closeKeysList($)])
 }
 async function closeForTasks($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeAnswerList($)])
+  await settled([closeViewer($), closeAnswerList($), closeKeysList($)])
 }
 async function closeForList($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($)])
+  await settled([closeViewer($), closeTasks($), closeKeysList($)])
+}
+async function closeForKeys($: EngineInterface): Promise<void> {
+  await settled([closeViewer($), closeTasks($), closeAnswerList($)])
+}
+
+// /keys-sync: the vault's keys into ~/.config/claude-tokens/keys.json (bin/claude-keys-sync.sh). Its output names labels only.
+const SYNC_TIMEOUT_MS = 30_000
+async function runKeysSync($: EngineInterface): Promise<string> {
+  try {
+    const r = await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env: await $.process.hookEnv() })
+    await refreshKeys($)
+    return r.exitCode === 0 ? r.stdout.trim() : `keys-sync failed: ${reasonLine(r.stderr)}`
+  } catch (error) {
+    return `keys-sync failed: ${reasonLine(error)}`
+  }
 }
 
 const openButton = ($: EngineInterface, e: RenderEvent, isLoading = false) => {
@@ -211,6 +230,7 @@ type Page = {
   hasAnswerButton: boolean // false on the terminal's main screen, where no transcript scroll works
   wakeLabel: string // the wake button's label of this draw (the viewer counts what is drawn)
   isWakeOn: boolean
+  keys: KeysView // the `login ▾` list and this session's key (1.11.0)
 }
 
 // The prompt is drawn whole; the band scrolls a taller tree itself, so the header only says so.
@@ -221,8 +241,10 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const prompt = texts[index] ?? ''
   const note = view.isFromLog ? LOG_NOTE : VIEWER_NOTE
   const { text, isKnown } = accountLabel(page.account)
-  const accountCells = accountRowCells({ account: text, isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton })
-  const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsText(page.limits, emailOf(page.account), page.limitsNow), note, accountCells)
+  const keyText = keyAccountText(page.keys)
+  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton })
+  const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : keyReadingLine(page.keys)
+  const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
   const used = agentCount + fixed + textRows(prompt, props.bodyColumns)
   const more = used > props.maxRows ? ' (scroll for more)' : ''
   return (
@@ -246,16 +268,15 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
 const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: ReturnType<typeof openButton>) => {
   const { Box, Button, Text } = $.ui.resolve(e)
   const { text, isKnown } = accountLabel(page.account) // the whole email: the band wraps, it never cuts
+  const keyText = keyAccountText(page.keys) // a session on a long-lived key shows the key and its account, not the base login's email
   return (
     <Box flexDirection="column">
       <Box>
         {lead ?? null}
         {lead ? <Text>{'  '}</Text> : null}
-        {isKnown ? accountButton($, e, text) : <Text dimColor>{text}</Text>}
+        {keyText !== undefined ? <Text color={LOGIN_COLOR}>{keyText}</Text> : isKnown ? accountButton($, e, text) : <Text dimColor>{text}</Text>}
         <Text>{'  '}</Text>
-        <Button key="login" label="login" dimColor={page.isLoginPending} onPress={() => void startLogin($)}>
-          <Text color={LOGIN_COLOR}>login</Text>
-        </Button>
+        {keysButton($, e, page.isLoginPending, () => closeForKeys($))}
         {page.isLoginPending && <Text dimColor>{' logging in…'}</Text>}
         <Text>{'  '}</Text>
         {tasksButton($, e, page.tasks, () => closeForTasks($))}
@@ -264,10 +285,11 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
         <Text>{'  '}</Text>
         {wakeButton($, e, page.wakeLabel, page.isWakeOn)}
       </Box>
-      {limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow)}
+      {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : <Text dimColor>{keyReadingLine(page.keys)}</Text>}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
+      {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($)) : null}
     </Box>
   )
 }
@@ -312,8 +334,19 @@ export const register: Register = on => {
     }
     void refreshRecent($) // not awaited either: the questions of the transcript file (a resume, a reload)
     void loadTasks($) // the session's notes from the store (hooks/tasks.tsx); never rejects
+    void refreshKeys($) // this session's key mode (a resume comes back in it)
+    void $.command.register({ name: 'keys-sync', description: 'agent-models: copy the long-lived Claude keys from the vault into ~/.config/claude-tokens/keys.json' }).catch(() => undefined)
     return result
   })
+
+  // 1.11.0: the long-lived keys. A model request of the engine goes out with this session's key (hooks/keys.tsx); a normal session's
+  // requests and every other request pass untouched. The failure rule is keysFetch's own: refuse before a keyed send, never after.
+  on('http.fetch', ($, e, next) => (next.origin?.plugin === 'engine' ? (keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>) as ReturnType<typeof next>) : next(e)))
+
+  // The model's tools never read the keys folder (the tokens and the vault's key).
+  on('tool.call', ($, e, next) => (isGuardedCall(e.tool, e) ? { deny: GUARD } : next(e)))
+
+  on('command.run', { command: 'keys-sync' }, async $ => ({ text: await runKeysSync($) }))
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
@@ -337,7 +370,7 @@ export const register: Register = on => {
     // clears, leaving a margin of the one short exit bound for the end step.
     await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
     const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
-    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($), settleTasks($, wait)]) // before the end step: the exit shares one short bound
+    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($), settleTasks($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
     return next(e)
   })
 
@@ -379,7 +412,7 @@ export const register: Register = on => {
       return next(e)
     }
     const below = await next(e) // the rest of the chain draws under our band, never instead of it
-    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake] = await Promise.all([
+    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake, keysNow] = await Promise.all([
       read($, rows),
       currentViewer($),
       currentAccount($),
@@ -391,6 +424,7 @@ export const register: Register = on => {
       currentPins($),
       currentAnswerListOpen($),
       currentWake($),
+      currentKeys($),
     ])
     const texts = view.isOpen ? await currentPrompts($) : [] // the prompts of a whole session are read only while they are shown
     void readAccountOnDraw($, acc) // not awaited: a draw is never delayed; it reads only an unread or a stale unknown account
@@ -420,6 +454,7 @@ export const register: Register = on => {
       hasAnswerButton: isAnswerShown(e.viewport),
       wakeLabel: wakeLabel(wake, clock), // the wake's own time runs down through its minute in state, which the tick writes
       isWakeOn: wake !== null,
+      keys: keysNow,
     }
     const { Box } = $.ui.resolve(e)
     return (

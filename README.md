@@ -17,6 +17,29 @@ note goes away only when you delete, apply or put it in the prompt box), a pin u
 button whose list holds the last three questions (newest first) and then the pinned answers, and a `wake` button that
 sends `продолжай автономно` every 2 hours while the session is open.
 
+### Long-lived keys (1.11.0)
+
+The `login ▾` button opens a list:
+- `normal login`: your normal login (a press logs in again when the session already uses it);
+- one row per key, with its readings and how many sessions use it (`200usd · <account> · 5h 40% · week 86% · 2/3`);
+- `auto: on/off`.
+
+How it works:
+- A session on a key sends each model request with that key, in place, with no restart.
+- With `auto` on, a key at its limit is marked out until its reset, and the same request goes again with the next key: first
+  a key with no reading, then the one with the most left, at most 3 sessions per key.
+- Other sessions are never touched.
+
+Setup, once:
+1. In VS Code, right-click the vault entry "claude long tokens", choose **Enable Code Access…**, and save the key:
+   `read -rs k && umask 077 && mkdir -p ~/.config/claude-tokens && printf '%s' "$k" > ~/.config/claude-tokens/key && unset k`
+2. Run `/keys-sync` in Claude (VS Code open, vault unlocked). It writes `~/.config/claude-tokens/keys.json` (0600).
+3. Optional, so that no tool reads the keys: add to `permissions.deny` in `~/.claude/settings.json`:
+   `"Read(~/.config/claude-tokens/**)"`, `"Bash(*claude-tokens*)"`. The mod refuses such tool calls too.
+
+A session needs a base login (the normal one), because the engine sends nothing without one. The facts behind the design are in
+[research/claude_long_tokens.md](research/claude_long_tokens.md).
+
 The mod came from the folder `mods/agent-models` of
 [dew_flow_conventions](https://github.com/oleksandrdubyna88/dew_flow_conventions) at commit `69adc1e` (version 1.6.0),
 copied byte for byte; `node tools/copy-proof.mjs` proves that start against the tag `agent-models--v1.6.0`. It is

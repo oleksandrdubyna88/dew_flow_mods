@@ -1,0 +1,56 @@
+# Claude long-lived tokens in a mod: what was measured (2026-11-30)
+
+The facts behind agent-models 1.11.0 (`todo/PLAN_agent_models_1_11_0.md`). Claude Code 2.1.332 on WSL. The tokens are from
+`claude setup-token`. Every probe was throw-away and is deleted. A temp HOME was used unless the line says otherwise. No token
+is written here.
+
+## A token as the login
+
+| What | Result |
+|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN=<token> claude auth status` | `loggedIn: true`, `authMethod: oauth_token`, no email |
+| `claude -p` with it | answers |
+| `GET /api/oauth/usage`, `GET /api/oauth/profile` with it | 403: the token lacks the `user:profile` scope |
+| `POST /v1/messages` (Bearer, `anthropic-beta: oauth-2025-04-20`, `max_tokens: 1`) | 200, with `anthropic-ratelimit-unified-5h-utilization`, `-7d-utilization`, their `-reset`, `-status`, `-representative-claim`; also without the Claude Code system prompt |
+| the same with a bad token | 401 `authentication_error` |
+| the same token as `x-api-key` | 401 `invalid x-api-key` |
+| `POST /v1/messages/count_tokens` | 200, no rate-limit headers |
+
+## `apiKeyHelper` (not used by 1.11.0)
+
+- It accepts the token: `auth status` gives `api_key_helper`, and a prompt answers.
+- With `CLAUDE_CODE_API_KEY_HELPER_TTL_MS=1000`, one session called it before each of 4 requests, alternating two keys, and
+  finished its work.
+- The helper runs under `sh`, whose parent is `claude`. Its environment holds no session id.
+- An empty answer fails every request ("apiKeyHelper failed: did not return a value"). There is no fallback to the normal
+  login or to `CLAUDE_CODE_OAUTH_TOKEN`.
+- An interactive session asks no approval. Its header says "API Usage Billing", and `$.session.usage().rateLimits` stays
+  empty.
+
+## A mod's `http.fetch` hook (what 1.11.0 uses)
+
+- **The hook sees every engine model request** (`next.origin.plugin === 'engine'`), with `Authorization: [redacted]`.
+- **Replacing `Authorization`** with `Bearer <another token>`: 200, the session answers, and the answer's headers are the
+  other key's readings.
+- **A second `next()` in the same hook** works: a first try with a bad key got 401, a second try with another key got 200, and
+  the turn answered. The answer reaches the hook as `{ value: { status, headers, … } }`.
+- **With no login at all,** the engine sends nothing ("Not logged in · Please run /login").
+- **`$.process.hookEnv()`** holds `CLAUDE_CODE_SESSION_ID` (equal to `$.session.id()`) and `CLAUDE_PID`, and NOT `HOME`: the
+  engine builds it from its own names only (the code review read the 2.1.330 code; the probe had printed only the CLAUDE names).
+  `HOME` comes from `$.env.get('HOME')`.
+- **`$.fs.read('/proc/<pid>/stat')`** works. Field 22, read after the last `)`, is the start time; a dead pid fails with
+  ENOENT.
+- **A mod can end its session** with `$.command.run({ command: 'exit' })`. `$.prompt.submit` refuses a text that begins
+  with `/`.
+- **In a real session of the owner** (an observe-only dev mod, deleted after), the hook saw the engine's request: the
+  organization's guard does not hide them on this machine.
+
+## The engine's `$.store` (read in the 2.1.332 code)
+
+- `set` and `delete` take a lock file, read the file again, and change only their own key.
+- `get` and `keys` read the file on every call, so sessions see each other's writes.
+
+## The test kit (Claude Code 2.1.330, the pinned CLI)
+
+- The kit's engine `$` has no `store`, `session`, `fs` or `http` nouns. A test cannot raise an engine `http.fetch` through it.
+- The 1.11.0 tests call the hook's body (`keysFetch`) directly, on a small fake `$` over the same test world.

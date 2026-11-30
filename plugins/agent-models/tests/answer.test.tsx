@@ -113,16 +113,16 @@ const LONG = `${'long.nam.'.repeat(10)}@example.com` // 102 characters: with the
 
 test('T14 the viewer counts the account row wrapped at its width, not as one row', () => {
   const short = accountRowCells({ account: 'dev@example.com', isKnown: true, isLoginPending: false, tasks: tasksLabel(0), wake: 'wake 2h', isAnswerShown: true })
-  // [ dev@example.com ]  [ login ]  [ tasks (0) ]  [ last answer ▾ ]
-  expect(short).toBe(19 + 2 + 9 + 2 + 13 + 2 + 17 + 2 + 11) // 1.7.0: + the gap and `[ wake 2h ]`
+  // [ dev@example.com ]  [ login ▾ ]  [ tasks (0) ]  [ last answer ▾ ]
+  expect(short).toBe(19 + 2 + 11 + 2 + 13 + 2 + 17 + 2 + 11) // 1.7.0: + the gap and `[ wake 2h ]`
   expect(viewerFixedRows(80, false, undefined, undefined, VIEWER_NOTE, short)).toBe(viewerFixedRows(80, false, undefined))
   const long = accountRowCells({ account: LONG, isKnown: true, isLoginPending: false, tasks: tasksLabel(0), wake: 'wake 2h', isAnswerShown: true })
-  expect(long).toBe(LONG.length + 4 + 2 + 9 + 2 + 13 + 2 + 17 + 2 + 11)
-  expect(viewerFixedRows(80, false, undefined, undefined, VIEWER_NOTE, long)).toBe(viewerFixedRows(80, false, undefined) + 2) // 164 cells: three rows at 80
+  expect(long).toBe(LONG.length + 4 + 2 + 11 + 2 + 13 + 2 + 17 + 2 + 11)
+  expect(viewerFixedRows(80, false, undefined, undefined, VIEWER_NOTE, long)).toBe(viewerFixedRows(80, false, undefined) + 2) // 166 cells: three rows at 80
   const hidden = accountRowCells({ account: LONG, isKnown: true, isLoginPending: false, tasks: tasksLabel(0), wake: 'wake 2h', isAnswerShown: false })
   expect(hidden).toBe(long - 19) // no last answer button, no gap; the wake button stays
   expect(accountRowCells({ account: 'account ?', isKnown: false, isLoginPending: true, tasks: tasksLabel(3), wake: 'wake 2h', isAnswerShown: false }))
-    .toBe('account ?'.length + 2 + 9 + ' logging in…'.length + 2 + 13 + 2 + 11)
+    .toBe('account ?'.length + 2 + 11 + ' logging in…'.length + 2 + 13 + 2 + 11)
 })
 
 // agents 0 + fixed (2 + the account row 3: 1.7.0, with the wake button 164 cells) + the note (118 characters at 80: 2 rows) + `hello` 1 = 8; one row less would say 7

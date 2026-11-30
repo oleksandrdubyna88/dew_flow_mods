@@ -143,6 +143,24 @@ export type LimitsView = { isOpen: boolean; email?: string; fetchedAt?: number; 
  */
 export type Wake = { nextAt: number; minute: number } | null
 
+/** One row of the `login ▾` list (1.11.0): a key with its reading and live session count; never its token. */
+export type KeyRowView = { label: string; account: string; text: string; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean }
+
+/**
+ * The `login ▾` list and the key line (1.11.0). `mode` is this session's choice (`pick` a key label or null, `auto` on or off;
+ * both empty: the normal login); `current` the key this session uses now, with its reading; `fileNote` why there are no key
+ * rows (no keys file, or it cannot be read); `note` the last refusal or switch. Written by hooks/keys.tsx only, from the shared
+ * store; a draw reads it.
+ */
+export type KeysView = {
+  isOpen: boolean
+  rows: KeyRowView[]
+  mode: { pick: string | null; auto: boolean }
+  current?: { label: string; account: string; text: string; age: string }
+  fileNote?: string
+  note?: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'agent-models': {
@@ -170,6 +188,8 @@ declare module 'claude-code' {
       answerListOpen: boolean
       /** The wake (1.7.0): null is off. Absent in a state stored before 1.7.0: read it as null. */
       wake: Wake
+      /** The long-lived keys (1.11.0): the login list and the key line of a key session. Absent before 1.11.0: read it as closed and normal. */
+      keys: KeysView
     }
   }
 }

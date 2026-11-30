@@ -8,8 +8,8 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Tools | `npm ci --ignore-scripts`, then `npm test` (`node --test "tools/*.test.mjs"`) | the repository's own tools in `tools/`, against real git repositories and files in a temp folder, removed in teardown | job `mods · tools` |
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
-At this writing: 153 tools tests (agent-models-extract 18, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 466 mod cases in 21 test files. The commands print the current numbers; do not trust this line over them.
+At this writing: 157 tools tests (agent-models-extract 18, claude-keys-sync 3, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 492 mod cases in 22 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,14 +42,14 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 466 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 492 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
 Since 1.7.0 the mod is developed in this repository, so cases are added with each version. A change under
 `plugins/agent-models/` still needs a higher `plugin.json` version.
 
-Three flows were added here. The 1.7.0 wake: W1-W14, in `tests/wake.test.tsx` (its helpers are in `tests/wake-fixtures.tsx`).
+Four flows were added here. The 1.7.0 wake: W1-W14, in `tests/wake.test.tsx` (its helpers are in `tests/wake-fixtures.tsx`).
 The 1.9.0 flow, the questions of the `last answer` list read from the transcript file (plan `todo/PLAN_agent_models_1_9_0.md`;
 it replaced the 1.5.0-1.8.1 question cases, which tested code that 1.9.0 removed: the lookup of a submit, `lastQuestion`,
 `earlierQuestions`, the settle and its races, the repair of a wake value): A1-A21 with their sub-cases, in
@@ -68,6 +68,16 @@ helper `kept` in `tests/tasks-fixtures.tsx` answers the store and the session id
 process is a fresh test with the store seeded (a remount keeps the module variables); a hot reload cannot be modelled. The
 older tasks tests (`tests/tasks*.test.tsx`) get the store through the same helper; H7 in `tests/viewer.test.tsx` counts
 two session id reads (the viewer's and the tasks list's first load).
+
+The 1.11.0 flow, the long-lived keys (plan `todo/PLAN_agent_models_1_11_0.md`): K1-K24 in `tests/keys.test.tsx` (the order of
+the choice, the outs, the header swap and the host rule, the readings and the limit rule, a normal session untouched, a key
+session, `auto` at the limit with the retry inside the request, a throttle, a confirmed 401, no key left, a fixed key, parallel
+429s, the 3-session rule with dead and reused pids, the failure rule before and after the send, `/clear`, the list, the probes
+on open, the account line, the tool guard). Their world is `tests/keys-fixtures.tsx`. The pinned kit's engine `$` has no
+`store`, `session`, `fs` or `http` nouns, so the hook body `keysFetch` is called directly on a small fake `$` over the same
+world; the list and the account line are drawn through the real band. K13, the sync script, is `tools/claude-keys-sync.test.mjs`
+under `npm test`. The login tests of `tests/account.test.tsx` and `tests/reset.test.tsx` open the `login ▾` list first and
+press its `normal login` row, which is the old button.
 
 The harness cannot see where a transcript scroll goes (no `on('ui.scroll')` hook is reached by a press): a press is seen by
 the toast of the engine's rejection, and the target of a row is tested on `questionPress` and `pinPress` with a fake scroll.
