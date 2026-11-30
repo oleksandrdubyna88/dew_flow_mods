@@ -1,8 +1,17 @@
 # PLAN — agent-models mod 1.11.2: the picked key at once, every limit window, one name per row
 
-> Status: **DRAFT 2026-11-30, for review.** Scope: `plugins/agent-models/hooks/keys.tsx`, `hooks/keys-rules.ts`,
+> Status: **APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed); build next.** Scope: `plugins/agent-models/hooks/keys.tsx`, `hooks/keys-rules.ts`,
 > `hooks/limits.tsx`, `types/index.d.ts`, version 1.11.2, the mod's tests, `research/module_tests.md`. Parent: the mod at
 > `78a22dd` (1.11.1, `todo/PLAN_agent_models_1_11_1.md`).
+
+## Plan changes
+
+> Epoch 1 · approved 2026-11-30 · by reviewers · state: open
+
+  (Accepted from the Opus review: an answer writes `current` only for the key in this session's entry (an older answer must not
+  put the old key back); another window carries its own `at` and is dropped after its reset or when no answer carried it for 7
+  days; the merge is per tag; `isWorthWriting` sees other windows; the exact header match, a clamp, `Fable 5h` vs `Fable`;
+  `current` from `showCurrent` after the mode write; the duplicate name dropped in `parseKeys`.)
 
 ## Goal (the owner, 2026-11-30)
 
@@ -20,8 +29,10 @@ everything we discussed". What was discussed and is not in 1.11.1:
 
 ### A. The picked key at once (`hooks/keys.tsx`)
 
-- **A press on a key row** that the store took (`takeKey` true) writes `current` at once, from the key's stored reading:
-  `{ label, account, reading: readingView(stored, now) }`. The account row and the key line show the new key before any answer.
+- **A press on a key row** that the store took (`takeKey` true) writes `current` at once, after the mode write, from the key's
+  stored reading (`showCurrent(key, stored)`). The account row and the key line show the new key before any answer.
+- **An answer writes `current` only for the key in this session's entry:** an answer of an older request (a long stream, a
+  subagent) that comes back after the pick never puts the old key back.
 - **`auto` on** with no key in use yet keeps today's behaviour (the first request chooses); `normal login` clears `current` as
   today.
 
@@ -33,13 +44,17 @@ everything we discussed". What was discussed and is not in 1.11.1:
   names its model window (`Fable`, `Opus`, `Sonnet`); any other tag is shown as it is.
 - **The draw:** after the weekly part, each other window as `<Name> N% left`, colored by what is left, as the main line's model
   part (no reset time, as the main line).
-- **Stored readings** keep `other` like the two windows (merged with the previous reading, so a probe on a small model does not
-  drop a window a real answer reported).
+- **The header match** is exactly `anthropic-ratelimit-unified-<tag>-utilization` with a tag that has no `-` and is not `5h` or
+  `7d`; the value must be a number from 0 to 2, and what is left is clamped to 0–100. `7d_<model>` is `<Model>`, `5h_<model>` is
+  `<Model> 5h`. Other windows do not change the choice of a key.
+- **Stored readings** merge other windows per tag with the previous reading (a probe on a small model does not drop a window a
+  real answer reported). Each carries its own `at`; it is dropped once its reset has passed, or when no answer carried it for 7
+  days. `isWorthWriting` writes when a tag comes or goes, or one moves by 1 point.
 - When no answer carries another window, nothing changes: a key cannot read the usage endpoint.
 
 ### C. One name per row (`hooks/keys.tsx`)
 
-- The account part is drawn only when it differs from the label (rows, the account row, the button labels).
+- `parseKeys` sets `account` to empty when it equals the label (trimmed, any case), so every view shows the name once.
 
 ### D. Version
 
@@ -47,10 +62,12 @@ everything we discussed". What was discussed and is not in 1.11.1:
 
 ## Tests
 
-- **N1** A press on a key row writes `current` with the key's stored reading at once; the account row shows it before any answer.
+- **N1** A press on a key row writes `current` with the key's stored reading at once; the account row shows it before any answer;
+  an answer of the old key that comes back after the press does not put it back.
 - **N2** `windowsOf` keeps `7d_fable` as another window with its reset; the draw shows `Fable 70% left` in the left color after
   the weekly part; a tag that is not `<window>_<model>` is shown as it is.
-- **N3** A probe answer without another window keeps the one a previous reading had.
+- **N3** A probe answer without another window keeps the one a previous reading had; a window past its reset, or not carried for 7
+  days, is dropped; a new tag is written at once.
 - **N4** A row whose label equals its account shows the name once; a different account is still shown.
 
 ## Owner checks (after the release)
