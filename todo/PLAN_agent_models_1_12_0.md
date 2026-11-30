@@ -12,6 +12,7 @@
   it follows a `/clear`; the wake filter compares the full first line. Rejected, with the reason: stopping the wake after 3
   wakes with no prompt of the person — the owner asked for the wake on by default for long autonomous work, a cap would end
   that; the owner turns it off per session with a press.)
+- 1.1 · 2026-11-30 · owner · scope — the owner, during the build: `auto: on` by default when the keys file holds more than one key (a choice the person made always wins; a /clear carries a saved choice). The build read unclear points one way: the off tick asks the clock only when it is about to arm; the 1.7.0 wake tests start from a session the person turned off; the keys test world gives each world its own file time (the mod caches the keys file by it); the known baseline finding's text changed again (the state grew), same count
 
 ## Goal (the owner's words, 2026-11-30, translated from Russian)
 
@@ -32,7 +33,7 @@ merges and deploys."
 
 - **At the 2 s tick**, when the wake is off and this session has not been turned off by a press, the tick arms it:
   `nextAt = now + 1 h`. This also covers a resume that draws before any `session.start`, a hot reload, and a `/clear` (the
-  session end turns the wake off; the new session arms it again).
+  session end turns the wake off; the new session arms it again, unless the person turned it off: see below).
 - **"Turned off by a press"** is written FIRST, before the wake goes off: an atom `wakeOff` (this process, survives a hot reload)
   and the shared store `wake/off/<session id>` = true (a resume in a new process). A press that turns it on clears both. A failed
   mark write keeps the wake on and toasts why. The tick reads the store mark once per session id (cached), never every 2 s.
@@ -58,7 +59,7 @@ merges and deploys."
 
 - **E1** A tick with the wake off, no off mark, an interactive session: the wake is armed at now + 1 h, and the label counts down
   from `wake in 1h 0m`.
-- **E2** A press on: off. The off mark is written; later ticks do not arm it again; a new session id (a `/clear`) arms again.
+- **E2** A press on: off. The off mark is written; later ticks do not arm it again; a new session id (a `/clear`) stays off.
 - **E3** A press off then on: the mark is deleted, the wake is armed at now + 1 h.
 - **E4** A `-p` session (`isInteractive: false`) is never armed; a refused store read arms nothing.
 - **E6** A prompt of the person, or a turn end, moves an armed `nextAt` to now + 1 h; an hour with neither sends the wake.

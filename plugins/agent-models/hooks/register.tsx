@@ -12,7 +12,7 @@ import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settl
 import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
-import { clearWake, currentWake, wakeButton, wakeLabel, wakeTick } from './wake'
+import { clearWake, currentWake, noteWakeActivity, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
@@ -263,8 +263,8 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   )
 }
 
-// The account row: [ messages ]  <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 2h ] while the viewer is closed (`lead` is the
-// messages button), <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 2h ] above an open viewer.
+// The account row: [ messages ]  <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 1h ] while the viewer is closed (`lead` is the
+// messages button), <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 1h ] above an open viewer.
 // The wake button (hooks/wake.tsx) arms a send of `продолжай автономно` every 2 hours; its label counts down. `last answer` (hooks/answer.tsx) is
 // left out on the terminal's main screen, where no transcript scroll works; its list (the last three questions, then the pins) opens under
 // the row. The signed-in <account> is a button: a press opens the limits line under the row (its numbers coloured by what is left,
@@ -326,6 +326,7 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     refreshNow = () => tick($)
+    setWakeInteractive(e.isInteractive) // 1.12.0: a `-p` run never arms the wake by default
     const result = await next(e)
     if (ticking === undefined) {
       drawTicking?.cancel()
@@ -361,6 +362,7 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.agentId === undefined) {
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
+      void noteWakeActivity($) // 1.12.0: the wake's hour counts from the last finished turn
       void refreshAccountIfStale($) // a subagent's end never reads
       void refreshRecent($, { isTurnEnd: true }) // a question typed during this turn is in the file now; the pending entries that did not settle count a turn
     }
@@ -389,6 +391,7 @@ export const register: Register = on => {
     const at = submitSize($) // the file's length BEFORE the engine stores an idle prompt's line
     const result = await next(e)
     void noteSubmit($, e, result, at) // not awaited: a slow transcript read never delays the prompt; it never rejects
+    if (result.drop === undefined && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void noteWakeActivity($) // 1.12.0: a prompt of the person
     return result
   })
 

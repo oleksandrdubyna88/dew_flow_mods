@@ -9,7 +9,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
 At this writing: 157 tools tests (agent-models-extract 18, claude-keys-sync 3, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 507 mod cases in 24 test files. The commands print the current numbers; do not trust this line over them.
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 512 mod cases in 25 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 507 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 512 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -85,6 +85,10 @@ press its `normal login` row, which is the old button.
 1.11.2 adds N1-N4 in `tests/keys-rows.test.tsx`: the picked key in the account row at once (and never put back by an older
 answer), every limit window the headers carry (`Fable 70% left`), merged per tag and dropped after its reset or 7 days
 unseen, and one name per row.
+
+1.12.0 adds E1-E7 in `tests/wake-default.test.tsx` (the wake on by default, every hour of quiet, a press turns it off and it
+stays off, never in a `-p` run, the new text) and N5 (auto on by default with more than one key). The 1.7.0 wake tests run with
+the 1-hour period; their world starts from a session the person turned off.
 
 The harness cannot see where a transcript scroll goes (no `on('ui.scroll')` hook is reached by a press): a press is seen by
 the toast of the engine's rejection, and the target of a row is tested on `questionPress` and `pinPress` with a fake scroll.

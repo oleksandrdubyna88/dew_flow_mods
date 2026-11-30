@@ -6,7 +6,7 @@ import type { SessionMessage } from 'claude-code'
 import type { EarlierQuestion } from '../types'
 import { cutText } from './pins'
 import { cleanPrompts } from './prompts'
-import { WAKE_TEXT } from './wake'
+import { WAKE_TEXTS } from './wake'
 
 export const SUMMARY_PREFIX = 'This session is being continued from a previous conversation'
 const PEER_WRAPPER = /^<(?:teammate-message|agent-message)[\s>]/ // another agent's words: `cleanPrompts` drops only the engine's own tags
@@ -23,11 +23,18 @@ export function questionText(raw: string): string | undefined {
   return clean === undefined ? undefined : firstLine(clean)
 }
 
+// The whole first line, spaces collapsed, NOT cut (1.12.0): the new wake text is longer than the list's cut.
+const fullFirstLine = (clean: string): string => (clean.split('\n').find(line => line.trim() !== '') ?? '').replace(/\s+/g, ' ').trim()
+
 /**
- * Whether `raw` is the wake text as the list would DRAW it (1.8.1): its shown text (first line, spaces collapsed, cut) is `WAKE_TEXT`.
- * The wake is sent `asUser`, so its transcript row carries no origin and a typed copy cannot be told from it: both are the wake text.
+ * Whether `raw` is a wake text (1.8.1; 1.12.0 the new and the old one): its whole first line, spaces collapsed, is one of them, so a
+ * question that only starts like the long new text is still a question. The wake is sent `asUser`, so its transcript row carries no
+ * origin and a typed copy cannot be told from it: both are the wake text.
  */
-export const isWakeText = (raw: string): boolean => questionText(raw) === WAKE_TEXT
+export const isWakeText = (raw: string): boolean => {
+  const clean = cleanPrompts([raw])[0]
+  return clean !== undefined && WAKE_TEXTS.includes(fullFirstLine(clean))
+}
 
 /**
  * The text the list shows for a prompt the person typed, or undefined when it is no question: empty once clean, an engine wrapper, a
@@ -36,8 +43,7 @@ export const isWakeText = (raw: string): boolean => questionText(raw) === WAKE_T
 export function shownQuestion(raw: string): string | undefined {
   const clean = cleanPrompts([raw])[0]
   if (clean === undefined || clean.startsWith(SUMMARY_PREFIX) || PEER_WRAPPER.test(raw.trimStart())) return undefined
-  const shown = firstLine(clean)
-  return shown === WAKE_TEXT ? undefined : shown
+  return WAKE_TEXTS.includes(fullFirstLine(clean)) ? undefined : firstLine(clean)
 }
 
 /**

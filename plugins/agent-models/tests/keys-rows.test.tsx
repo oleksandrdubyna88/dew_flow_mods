@@ -86,3 +86,25 @@ test('N4 a key whose account is its label shows the name once; another account i
   expect(keyAccountText(v('a@x.com', ''))).toBe('a@x.com')
   expect(keyAccountText(v('200usd', 'me@x.com'))).toBe('200usd · me@x.com')
 })
+
+test('N5 (1.12.0) with more than one key and no choice saved, auto is on by default; with one key, the normal login; a saved choice wins', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  const sent: string[] = []
+  const send = () => keysFetch(m, { url: MODEL_URL, init: engineRequest }, async x => {
+    const r = await apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init)
+    sent.push(w.sent.at(-1)?.token ?? '')
+    return r
+  })
+  for (const k of ['k1', 'k2', 'k3']) w.store.set(`keys/reading/${k}`, { at: w.now, sevenDay: { used: k === 'k2' ? 5 : 50 } })
+  await send()
+  expect(sent.at(-1)).toBe('tok-two') // auto by default: the key with the most left
+  mode(w, null, false) // the person chose the normal login
+  await send()
+  expect(sent.at(-1)).toBe('[redacted]')
+  w.store.delete('keys/mode/sess-1')
+  w.keysText = JSON.stringify([{ label: 'only', account: '', token: 'tok-only' }])
+  w.keysMtime += 1000
+  await send()
+  expect(sent.at(-1)).toBe('[redacted]') // one key: the normal login by default
+})

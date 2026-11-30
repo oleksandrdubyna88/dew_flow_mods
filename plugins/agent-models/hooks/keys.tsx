@@ -80,8 +80,15 @@ async function readingOf($: EngineInterface, label: string): Promise<Reading | u
   return isReading(r) ? r : undefined
 }
 
+/**
+ * This session's mode: the one the person chose, or (1.12.0, the owner) `auto: on` by default when the keys file holds more than one
+ * key; with one key or none, the normal login. A choice the person made (normal login, a key, auto off) always wins.
+ */
 async function modeFor($: EngineInterface, sid: string): Promise<KeyMode> {
-  return modeOf(await $.store.get(KEY_STORE.mode + sid))
+  const stored = await $.store.get(KEY_STORE.mode + sid)
+  if (stored !== undefined) return modeOf(stored)
+  const file = await loadKeys($)
+  return 'keys' in file && file.keys.length > 1 ? { pick: null, auto: true } : NORMAL
 }
 
 let self: { pid: number; pidStart: string } | undefined
@@ -227,7 +234,7 @@ async function carryClear($: EngineInterface, sid: string): Promise<void> {
   if (carried === undefined || carried.from === sid) return
   const { mode } = carried
   carried = undefined
-  if (isNormal(await modeFor($, sid))) await $.store.set(KEY_STORE.mode + sid, mode)
+  if ((await $.store.get(KEY_STORE.mode + sid)) === undefined) await $.store.set(KEY_STORE.mode + sid, mode) // no choice of its own yet (1.12.0: not the default)
 }
 
 // --- the hook ---

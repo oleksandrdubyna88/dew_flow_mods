@@ -46,11 +46,12 @@ export const LIMIT = {
 
 const stat = (start: string) => `100 (claude code) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 ${start} 20 21` // field 22 is the start time
 
+let worlds = 0
 export const keysWorld = (on: On, o: Partial<KeysWorld> = {}): KeysWorld => {
   const w: KeysWorld = {
     store: new Map(),
     keysText: JSON.stringify(KEYS),
-    keysMtime: 1,
+    keysMtime: (worlds += 1), // each world its own file time: the mod caches the keys file by it
     sid: 'sess-1',
     pid: 100,
     procs: new Map([[100, '5000']]),

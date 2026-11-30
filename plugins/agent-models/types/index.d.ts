@@ -193,6 +193,8 @@ declare module 'claude-code' {
       answerListOpen: boolean
       /** The wake (1.7.0): null is off. Absent in a state stored before 1.7.0: read it as null. */
       wake: Wake
+      /** 1.12.0: the person turned the wake off in this session (it is on by default); a /clear keeps it. Absent before 1.12.0: false. */
+      wakeOff: boolean
       /** The long-lived keys (1.11.0): the login list and the key line of a key session. Absent before 1.11.0: read it as closed and normal. */
       keys: KeysView
     }

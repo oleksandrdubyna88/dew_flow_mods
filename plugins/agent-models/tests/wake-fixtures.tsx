@@ -2,6 +2,7 @@ import type { Engine, Mounted } from 'claude-code/testing'
 import type { On, PromptSubmitResult } from 'claude-code'
 
 import type { Wake } from '../types'
+import { WAKE_TEXT } from '../hooks/wake'
 import { gate, macrotask } from './asked-fixtures'
 import { BAND, ok, ownClock, spin } from './limits-fixtures'
 import type { OwnClock } from './limits-fixtures'
@@ -16,8 +17,8 @@ export const WAKE_KEY = { plugin: 'agent-models', key: 'wake' } as const
 export const MIN = 60_000
 export const H = 60 * MIN
 export const START = Date.UTC(2026, 10, 24, 10, 0, 10) // 10 s into a clock minute
-export const TEXT = 'продолжай автономно'
-export const ON_TOAST = 'wake: on — every 2 h, the first at +2h; press again to stop'
+export const TEXT = WAKE_TEXT // 1.12.0: the owner's new wake text
+export const ON_TOAST = 'wake: on — every 1 h of quiet, the first at +1h; press again to stop'
 
 export type Sent = { text: string; origin: unknown }
 export type WakeWorld = {
@@ -38,8 +39,21 @@ export const lastWake = (w: WakeWorld): Wake | undefined => w.writes.at(-1)
 export const wakeToasts = (w: WakeWorld): string[] => w.toasts.filter(t => t.startsWith('wake'))
 
 /** A started session under the mod with a hand-steered clock (`w.clk`); `seed` is a stored wake the session already holds (a reload kept it). */
-export const wakeWorld = async ($: Engine, on: On, o: { now?: number; seed?: Wake } = {}): Promise<WakeWorld> => {
+// 1.12.0: the wake is on by default; the 1.7.0 tests start from a session the person turned off (`isDefaultOn` false), so
+// their off state stays off. A test of the default passes `isDefaultOn: true` (no off mark in the store).
+export const wakeWorld = async ($: Engine, on: On, o: { now?: number; seed?: Wake; isDefaultOn?: boolean } = {}): Promise<WakeWorld> => {
   const clk = ownClock(on, o.now ?? START)
+  const store = new Map<string, unknown>(o.isDefaultOn === true ? [] : [['wake/off/sess-w', true]])
+  on('session.id', () => ({ value: 'sess-w' }))
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
   const w: WakeWorld = { clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
