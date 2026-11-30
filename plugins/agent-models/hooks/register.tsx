@@ -12,6 +12,7 @@ import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settl
 import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
+import { currentRestart, detectStarter, restartButton, restartLabel, restartTick, setRestartBusy, setRestartInteractive } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
 import {
@@ -47,7 +48,7 @@ const refresh = async ($: EngineInterface): Promise<void> => {
 // and the tasks list's session (hooks/tasks.tsx: the store is read only when the session id is not the loaded one). Each never rejects.
 const tick = async ($: EngineInterface): Promise<void> => {
   const isKeyClock = await isKeyClockShown($)
-  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($)])
+  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($), restartTick($)])
 }
 
 // Reads when the last read is 60 s old; also repairs a login left pending past its ceiling.
@@ -233,6 +234,7 @@ type Page = {
   hasAnswerButton: boolean // false on the terminal's main screen, where no transcript scroll works
   wakeLabel: string // the wake button's label of this draw (the viewer counts what is drawn)
   isWakeOn: boolean
+  restart: Awaited<ReturnType<typeof currentRestart>> // 1.13.0: the starter's run and the button's mark
   keys: KeysView // the `login ▾` list and this session's key (1.11.0)
   keysNow: number | null // the draw's clock read for the key rows' reset times (1.11.1); null when none was asked or it was refused
 }
@@ -246,7 +248,7 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const note = view.isFromLog ? LOG_NOTE : VIEWER_NOTE
   const { text, isKnown } = accountLabel(page.account)
   const keyText = keyAccountText(page.keys)
-  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton })
+  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view) })
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
   const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(page.keys.current?.reading, page.keysNow).map(p => p.text).join('')
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
@@ -289,6 +291,8 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
         {page.hasAnswerButton ? answerButton($, e, page.isAnswerListOpen, () => closeForList($)) : null}
         <Text>{'  '}</Text>
         {wakeButton($, e, page.wakeLabel, page.isWakeOn)}
+        <Text>{'  '}</Text>
+        {restartButton($, e, page.restart.run, page.restart.view)}
       </Box>
       {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, page.keys.current?.reading, page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
@@ -328,6 +332,8 @@ export const register: Register = on => {
     refreshNow = () => tick($)
     setWakeInteractive(e.isInteractive) // 1.12.0: a `-p` run never arms the wake by default
     setKeysInteractive(e.isInteractive) // nor gets the default auto
+    setRestartInteractive(e.isInteractive) // 1.13.0: nor a restart button that acts
+    void detectStarter($) // 1.13.0: started by claude-run? (the variables leave this process either way)
     const result = await next(e)
     if (ticking === undefined) {
       drawTicking?.cancel()
@@ -364,6 +370,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
       setWakeBusy(false)
+      setRestartBusy(false)
       void noteWakeActivity($) // 1.12.0: the wake's hour counts from the last finished turn
       void refreshAccountIfStale($) // a subagent's end never reads
       void refreshRecent($, { isTurnEnd: true }) // a question typed during this turn is in the file now; the pending entries that did not settle count a turn
@@ -375,6 +382,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       startKeysTurn(e.turnId) // 1.11.1, before the turn's first request: the guard check counts them
       setWakeBusy(true) // 1.12.0: a running turn is not quiet
+      setRestartBusy(true) // 1.13.0: a restart waits for the turn's end
     }
     const result = await next(e)
     if (e.agentId === undefined) {
@@ -431,7 +439,7 @@ export const register: Register = on => {
       return next(e)
     }
     const below = await next(e) // the rest of the chain draws under our band, never instead of it
-    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake, keysNow] = await Promise.all([
+    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake, keysNow, restart] = await Promise.all([
       read($, rows),
       currentViewer($),
       currentAccount($),
@@ -444,10 +452,12 @@ export const register: Register = on => {
       currentAnswerListOpen($),
       currentWake($),
       currentKeys($),
+      currentRestart($),
     ])
     const texts = view.isOpen ? await currentPrompts($) : [] // the prompts of a whole session are read only while they are shown
     void readAccountOnDraw($, acc) // not awaited: a draw is never delayed; it reads only an unread or a stale unknown account
     void loadTasksOnDraw($, taskList) // not awaited either: a list not read yet (a resume) is read once, without waiting for a tick
+    if (restart.run === null) void detectStarter($) // 1.13.0: a resume may draw before any session start; it runs once (the variables leave)
     // The open limits line draws a time that runs down: it reads `limitsMinute`, so the tick's write of a new minute draws the band
     // again. A closed line does not. One clock read serves every need, a pending login, the shown line and an armed wake; an idle frame asks none.
     const isShown = isLimitsShown(limitsView, emailOf(acc))
@@ -474,6 +484,7 @@ export const register: Register = on => {
       hasAnswerButton: isAnswerShown(e.viewport),
       wakeLabel: wakeLabel(wake, clock), // the wake's own time runs down through its minute in state, which the tick writes
       isWakeOn: wake !== null,
+      restart,
       keys: keysNow,
       keysNow: isKeyLineShown ? clock : null,
     }

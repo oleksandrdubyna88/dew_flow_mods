@@ -19,6 +19,8 @@ flowchart LR
 | The mod | `plugins/agent-models/` | a byte copy of `mods/agent-models` of the conventions commit named in `tools/copy-proof.mjs` (`DEFAULT_COMMIT`) and in `ci.yml` (`CONVENTIONS_COPY_SHA`); not edited without a higher `plugin.json` version |
 | Copy proof, C1 | `tools/copy-proof.mjs` | `git ls-tree -r` of this repository against the conventions tree, entry by entry: mode and blob id; plus the sha256 of every key of the `1.6.0` row of `tools/agent-models-pins.json` at that commit. A symlink, a mode change, an extra or missing file, a force-added file under `.claude-plugin/types/`, a row key in neither tree: each is a finding. Prints the number of keys hashed |
 | Type baseline | `tools/type-baseline.mjs`, `tools/type-baseline.json` | the engine's TypeScript findings of the mod, keyed by file and message with a count; new or gone findings are red |
+| Key sync | `plugins/agent-models/bin/claude-keys-sync.sh` | writes the long-lived keys file from the vault (1.11.0); run by `/keys-sync`; tests `tools/claude-keys-sync.test.mjs` |
+| Restart starter | `plugins/agent-models/bin/claude-run.sh` | 1.13.0: runs `claude` with a run id and its pid; after the exit, a fresh restart marker written by the mod's `restart` button (`hooks/restart.tsx`) resumes the same session in its folder with allow-listed arguments; design in `todo/PLAN_agent_models_1_13_0.md`; tests `tools/claude-run.test.mjs` |
 | Binary finder | `tools/claude-bin.mjs` | `npm ci --ignore-scripts` leaves only the stub of the CLI; this prints the path of the native binary or exits 1 with the reason |
 
 ## Flows

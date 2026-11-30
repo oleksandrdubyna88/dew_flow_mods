@@ -14,15 +14,34 @@ claude plugin install agent-models@dew-flow-mods
 A row above the prompt: each running subagent with its model, the signed-in account with its limits (the 5-hour and the
 weekly reset times), a login button, the session's tasks list (kept on disk for each session, so a resume after a PC restart shows it; a
 note goes away only when you delete, apply or put it in the prompt box), a pin under each text answer of Claude, a `last answer`
-button whose list holds the last three questions (newest first) and then the pinned answers, and a `wake` button that
-sends `продолжай автономно` every 2 hours while the session is open.
+button whose list holds the last three questions (newest first) and then the pinned answers, a `wake` button, and a
+`restart` button.
+
+The wake (1.12.0) is on when a session starts; a press turns it off for that session. After one hour with no turn and no
+prompt it sends `проверь, что все начатое делается как нужно и продолжай автономно все что можешь`. A running turn is not
+quiet. A `-p` run has no wake.
+
+### Restart (1.13.0)
+
+The `restart` button ends the session and starts it again on the same session (`--resume`), in the same folder. The tasks,
+the key choice and the wake choice come back; the pins do not. It needs the starter: make `claude` an alias of it once, for
+example in `~/.bashrc`:
+
+    alias claude='bash ~/.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'
+    alias claude-run='bash ~/.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'
+
+(`claude-run claude-as <label> …` starts with a long-lived key.) Without the starter the button is dim and says so. While a
+turn runs, a press waits for the next press; with running subagents, a second press within 10 s is needed. Background shell jobs of the session (`run_in_background`) end
+with the restart, with no question: start long jobs detached (for example `systemd-run --user`). When a newer Claude
+Code or a newer version of this mod is installed, the button says `restart ↑ <version>`. Linux and WSL only (it reads `/proc`).
+The automatic restart comes in a later version.
 
 ### Long-lived keys (1.11.0)
 
 The `login ▾` button opens a list:
 - `normal login`: your normal login (a press logs in again when the session already uses it);
 - one row per key, with its readings and how many sessions use it (`200usd · <account> · 5h 40% · week 86% · 2/3`);
-- `auto: on/off`.
+- `auto: on/off` (1.12.0: on by default when there is more than one key; a `-p` run keeps the normal login).
 
 How it works:
 - A session on a key sends each model request with that key, in place, with no restart.
@@ -34,6 +53,8 @@ Setup, once:
 1. In VS Code, right-click the vault entry "claude long tokens", choose **Enable Code Access…**, and save the key:
    `read -rs k && umask 077 && mkdir -p ~/.config/claude-tokens && printf '%s' "$k" > ~/.config/claude-tokens/key && unset k`
 2. Run `/keys-sync` in Claude (VS Code open, vault unlocked). It writes `~/.config/claude-tokens/keys.json` (0600).
+   Without the vault, write that file by hand instead: `[{"label": "200usd", "account": "<email>", "token": "sk-ant-oat01-…"}]`,
+   then `chmod 600` it. The mod reads only this file.
 3. Optional, so that no tool reads the keys: add to `permissions.deny` in `~/.claude/settings.json`:
    `"Read(~/.config/claude-tokens/**)"`, `"Bash(*claude-tokens*)"`. The mod refuses such tool calls too.
 
