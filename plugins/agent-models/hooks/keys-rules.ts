@@ -15,7 +15,7 @@ export const OAUTH_BETA = 'oauth-2025-04-20'
 
 export type Key = { label: string; account: string; token: string }
 export type Window = { used: number; resetsAt?: number } // used 0..100; resetsAt epoch ms
-export type Out = { reason: 'rate_limit' | 'auth'; until?: number; tokenHash: string }
+export type Out = { reason: 'rate_limit' | 'auth'; until?: number; tokenHash: string; since?: number } // since: when it was written
 export type Reading = { at: number; fiveHour?: Window; sevenDay?: Window; out?: Out }
 export type KeyMode = { pick: string | null; auto: boolean }
 export type SessionEntry = { pid: number; pidStart: string; key: string; at: number }

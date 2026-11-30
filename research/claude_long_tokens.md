@@ -35,7 +35,9 @@ is written here.
 - **A second `next()` in the same hook** works: a first try with a bad key got 401, a second try with another key got 200, and
   the turn answered. The answer reaches the hook as `{ value: { status, headers, … } }`.
 - **With no login at all,** the engine sends nothing ("Not logged in · Please run /login").
-- **`$.process.hookEnv()`** holds `CLAUDE_CODE_SESSION_ID` (equal to `$.session.id()`) and `CLAUDE_PID`.
+- **`$.process.hookEnv()`** holds `CLAUDE_CODE_SESSION_ID` (equal to `$.session.id()`) and `CLAUDE_PID`, and NOT `HOME`: the
+  engine builds it from its own names only (the code review read the 2.1.330 code; the probe had printed only the CLAUDE names).
+  `HOME` comes from `$.env.get('HOME')`.
 - **`$.fs.read('/proc/<pid>/stat')`** works. Field 22, read after the last `)`, is the start time; a dead pid fails with
   ENOENT.
 - **A mod can end its session** with `$.command.run({ command: 'exit' })`. `$.prompt.submit` refuses a text that begins

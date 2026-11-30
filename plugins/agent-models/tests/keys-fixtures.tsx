@@ -63,7 +63,8 @@ export const keysWorld = (on: On, o: Partial<KeysWorld> = {}): KeysWorld => {
   on('agent.list', () => ({ value: [] }))
   on('session.id', () => ({ value: w.sid }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
-  on('process.hookEnv', () => ({ value: { HOME, CLAUDE_PID: String(w.pid) } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PID: String(w.pid) } })) // the engine puts no HOME there
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
   on('clock.now', () => ({ value: w.now }))
   on('ui.toast', (_, e) => {
     w.toasts.push(e.text)
@@ -74,6 +75,7 @@ export const keysWorld = (on: On, o: Partial<KeysWorld> = {}): KeysWorld => {
     if (e.path === KEYS_PATH && w.keysText !== undefined) return { value: w.keysText }
     const m = /^\/proc\/(\d+)\/stat$/.exec(e.path)
     const start = m === null ? undefined : w.procs.get(Number(m[1]))
+    if (start === 'EACCES') return { deny: 'EACCES: permission denied' } // a read error that is not a missing process
     return start === undefined ? { deny: 'ENOENT' } : { value: stat(start) }
   })
   on('store.get', (_, e) => {
@@ -116,7 +118,8 @@ export const modOf = (_$: Engine, w: KeysWorld): EngineInterface => {
   const state = new Map<string, { value: unknown; version: number }>()
   const fake = {
     session: { id: async () => w.sid },
-    process: { hookEnv: async () => ({ HOME, CLAUDE_PID: String(w.pid) }) },
+    process: { hookEnv: async () => ({ CLAUDE_PID: String(w.pid) }) },
+    env: { get: async (name: string) => (name === 'HOME' ? HOME : undefined) },
     clock: { now: async () => w.now, sleep: () => new Promise<void>(() => undefined) },
     ui: { toast: (text: string) => void w.toasts.push(text) },
     fs: {
@@ -125,6 +128,7 @@ export const modOf = (_$: Engine, w: KeysWorld): EngineInterface => {
         if (path === KEYS_PATH && w.keysText !== undefined) return w.keysText
         const m = /^\/proc\/(\d+)\/stat$/.exec(path)
         const start = m === null ? undefined : w.procs.get(Number(m[1]))
+        if (start === 'EACCES') return deny('EACCES: permission denied')
         return start === undefined ? deny('ENOENT') : stat(start)
       },
     },

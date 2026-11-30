@@ -43,14 +43,14 @@ export const NO_KEY_LEFT = 'no key left: every key is out or has 3 sessions'
 
 const KEY_STORE = { mode: 'keys/mode/', session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/' } as const
 const PROBE_MODEL = 'claude-haiku-4-5'
-const TOOLS_GUARDED = new Set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'Bash'])
+const TOOLS_GUARDED = new Set(['Read', 'Grep', 'Glob', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'LS'])
 
 // --- the keys file (tokens stay here) ---
 
 let fileCache: { mtimeMs: number; result: { keys: Key[] } | { error: string } } | undefined
 
 async function keysPath($: EngineInterface): Promise<string> {
-  const home = (await $.process.hookEnv()).HOME
+  const home = await $.env.get('HOME') // the hook environment carries no HOME (the engine builds it with its own names only)
   if (home === undefined || home === '') throw new Error('HOME is not set')
   return `${home.replace(/\/$/, '')}/${KEYS_DIR}/${KEYS_FILE}`
 }
@@ -96,8 +96,8 @@ async function selfProc($: EngineInterface): Promise<{ pid: number; pidStart: st
 async function isAlive($: EngineInterface, e: SessionEntry): Promise<boolean> {
   try {
     return procStart(String(await $.fs.read(`/proc/${e.pid}/stat`))) === e.pidStart
-  } catch {
-    return false // ENOENT: the process is gone
+  } catch (error) {
+    return !/ENOENT/.test(String(error)) // only a missing /proc entry means gone; another read error keeps the session counted
   }
 }
 
@@ -117,10 +117,20 @@ async function liveCounts($: EngineInterface, sid: string): Promise<Record<strin
 /** Takes `label` for this session: the entry is written first, then counted again; the 4th session gives it back. */
 async function takeKey($: EngineInterface, sid: string, label: string): Promise<boolean> {
   const me = await selfProc($)
+  const before = await $.store.get(KEY_STORE.session + sid)
   await $.store.set(KEY_STORE.session + sid, { ...me, key: label, at: await $.clock.now() })
   if (((await liveCounts($, sid))[label] ?? 0) < MAX_PER_KEY) return true
-  await $.store.delete(KEY_STORE.session + sid).catch(() => undefined)
+  // the 4th: the session keeps what it had (its old key stays counted), or no entry
+  if (isSessionEntry(before)) await $.store.set(KEY_STORE.session + sid, before).catch(() => undefined)
+  else await $.store.delete(KEY_STORE.session + sid).catch(() => undefined)
   return false
+}
+
+/** Whether this session's entry is its own live one (a resume or a crash leaves an entry of another process). */
+async function isMine($: EngineInterface, entry: unknown, label: string): Promise<boolean> {
+  if (!isSessionEntry(entry) || entry.key !== label) return false
+  const me = await selfProc($)
+  return entry.pid === me.pid && entry.pidStart === me.pidStart
 }
 
 async function writeReading($: EngineInterface, label: string, change: (prev: Reading | undefined, now: number) => Reading, force = false): Promise<Reading> {
@@ -142,7 +152,7 @@ async function probe($: EngineInterface, key: Key): Promise<number | undefined> 
       headers: withKey({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, key.token),
       body: JSON.stringify({ model: PROBE_MODEL, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
     })
-    if (r.status === 200 || r.status === 429) await noteAnswer($, key, r.status, r.headers, true)
+    if (r.status === 200 || r.status === 429) await noteAnswer($, key, r.status, r.headers, true, now)
     return r.status
   } catch {
     return undefined // a failed probe is no reading, never an out
@@ -151,19 +161,23 @@ async function probe($: EngineInterface, key: Key): Promise<number | undefined> 
   }
 }
 
-/** An answer of `key` as its reading: the windows, an out at a used-up window, an out cleared by a 200. */
-async function noteAnswer($: EngineInterface, key: Key, status: number, headers: Readonly<Record<string, string>>, force = false): Promise<Reading> {
+/**
+ * An answer of `key` as its reading: the windows, an out at a used-up window. A 200 clears an out only when its request started
+ * after the out was written (`since`): a long request begun before another session's 429 must not bring a used-up key back.
+ */
+async function noteAnswer($: EngineInterface, key: Key, status: number, headers: Readonly<Record<string, string>>, force = false, startedAt = 0): Promise<Reading> {
   const hash = tokenHash(key.token)
   return writeReading($, key.label, (prev, now) => {
     const limit = limitOf(status, headers, now)
     const windows = windowsOf(headers)
-    const out = limit.isLimit ? { reason: 'rate_limit' as const, until: limit.until, tokenHash: hash } : status === 200 ? undefined : prev?.out
+    const isCleared = status === 200 && prev?.out !== undefined && startedAt > (prev.out.since ?? 0)
+    const out = limit.isLimit ? { reason: 'rate_limit' as const, until: limit.until, tokenHash: hash, since: now } : isCleared ? undefined : prev?.out
     return { at: now, ...(prev?.fiveHour === undefined ? {} : { fiveHour: prev.fiveHour }), ...(prev?.sevenDay === undefined ? {} : { sevenDay: prev.sevenDay }), ...windows, ...(out === undefined ? {} : { out }) }
   }, force || limitOf(status, headers, 0).isLimit)
 }
 
 async function markAuthOut($: EngineInterface, key: Key): Promise<void> {
-  await writeReading($, key.label, (prev, now) => ({ ...(prev ?? {}), at: now, out: { reason: 'auth', tokenHash: tokenHash(key.token) } }), true)
+  await writeReading($, key.label, (prev, now) => ({ ...(prev ?? {}), at: now, out: { reason: 'auth', tokenHash: tokenHash(key.token), since: now } }), true)
 }
 
 /** The next key for this session in `auto`: probes the stale candidates first (once across sessions), then takes one. */
@@ -216,23 +230,45 @@ type Answer = { value: { status: number; headers: Record<string, string> } }
 const isAnswer = (x: unknown): x is Answer =>
   typeof x === 'object' && x !== null && 'value' in x && typeof (x as Answer).value?.status === 'number'
 
-/** The key this request goes out with, or undefined: the request goes on untouched (normal, or no keys file). */
-async function keyForRequest($: EngineInterface, sid: string, mode: KeyMode, keys: readonly Key[]): Promise<Key | undefined> {
+/** The soonest end of an out among the keys, for the "no key left" line; undefined when none ends by time. */
+async function soonestReset($: EngineInterface, keys: readonly Key[]): Promise<number | undefined> {
+  let soonest: number | undefined
+  for (const k of keys) {
+    const until = (await readingOf($, k.label))?.out?.until
+    if (until !== undefined && (soonest === undefined || until < soonest)) soonest = until
+  }
+  return soonest
+}
+
+export const noKeyLeft = (soonest: number | undefined): string =>
+  soonest === undefined ? NO_KEY_LEFT : `${NO_KEY_LEFT}; the soonest reset is ${new Date(soonest).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`
+export const pickGone = (label: string): string => `agent-models: the key ${label} is not in the keys file; pick another key or the normal login`
+export const pickFull = (label: string): string => `agent-models: ${label}: ${FULL}; pick another key or turn auto on`
+
+/**
+ * The key this request goes out with; `{ deny }` when the session is on keys but none may be used (the request never goes out on
+ * the base login unseen). Every session takes its key through `takeKey`, also after a resume or a crash, so the count holds.
+ */
+async function keyForRequest($: EngineInterface, sid: string, mode: KeyMode, keys: readonly Key[]): Promise<Key | { deny: string }> {
   const entry = await $.store.get(KEY_STORE.session + sid)
   const inUse = isSessionEntry(entry) ? entry.key : undefined
   const byLabel = (label: string | null | undefined) => (label === null || label === undefined ? undefined : keys.find(k => k.label === label))
   if (!mode.auto) {
     const picked = byLabel(mode.pick)
-    if (picked !== undefined && inUse !== picked.label) await $.store.set(KEY_STORE.session + sid, { ...(await selfProc($)), key: picked.label, at: await $.clock.now() })
+    if (picked === undefined) {
+      await update($, keysView, v => ({ ...v, current: undefined })).catch(() => undefined)
+      return { deny: pickGone(mode.pick ?? '') }
+    }
+    if (!(await isMine($, entry, picked.label)) && !(await takeKey($, sid, picked.label))) return { deny: pickFull(picked.label) }
     return picked
   }
   const now = await $.clock.now()
   const current = byLabel(inUse) ?? byLabel(mode.pick)
   if (current !== undefined && !isOut(await readingOf($, current.label), now, tokenHash(current.token))) {
-    if (inUse !== current.label) await $.store.set(KEY_STORE.session + sid, { ...(await selfProc($)), key: current.label, at: now })
-    return current
+    if ((await isMine($, entry, current.label)) || (await takeKey($, sid, current.label))) return current
   }
-  return (await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))) ?? current ?? keys[0]
+  const next = await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))
+  return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
 }
 
 async function showCurrent($: EngineInterface, key: Key, reading: Reading | undefined): Promise<void> {
@@ -268,16 +304,21 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
     }
     isFileToldOf = false
     isKeyed = true
-    let key = await keyForRequest($, sid, mode, file.keys)
-    if (key === undefined) return await send(e) // a pick the keys file no longer holds: the normal login
+    const chosen = await keyForRequest($, sid, mode, file.keys)
+    if ('deny' in chosen) {
+      $.ui.toast(chosen.deny)
+      return chosen
+    }
+    let key = chosen
     const tried = new Set<string>()
     for (;;) {
       tried.add(key.label)
+      const startedAt = await $.clock.now()
       last = await send({ ...e, init: { ...e.init, headers: withKey(e.init?.headers, key.token) } })
       if (!isAnswer(last)) return last
       const { status, headers } = last.value
       const sent: Key = key
-      const reading = await noteAnswer($, sent, status, headers).catch(() => undefined)
+      const reading = await noteAnswer($, sent, status, headers, false, startedAt).catch(() => undefined)
       await showCurrent($, sent, reading).catch(() => undefined)
       const limit = limitOf(status, headers, await $.clock.now())
       let isRefused = limit.isLimit
@@ -297,8 +338,9 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
         ? moved // a parallel request of this session already switched: follow it, choose nothing
         : await nextKey($, sid, file.keys, tried)
       if (nextUp === undefined) {
-        $.ui.toast(`agent-models: ${NO_KEY_LEFT}`)
-        await update($, keysView, v => ({ ...v, note: NO_KEY_LEFT })).catch(() => undefined)
+        const line = noKeyLeft(await soonestReset($, file.keys).catch(() => undefined))
+        $.ui.toast(`agent-models: ${line}`)
+        await update($, keysView, v => ({ ...v, note: line })).catch(() => undefined)
         return last
       }
       $.ui.toast(`agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, nextUp.label)}`)
@@ -315,8 +357,19 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
 
 // --- the tool guard ---
 
-/** Tools never read the keys folder: a call whose input names `claude-tokens` is refused. */
-export const isGuardedCall = (tool: string, input: unknown): boolean => TOOLS_GUARDED.has(tool) && JSON.stringify(input ?? null).includes('claude-tokens')
+/**
+ * Tools never read the keys folder. Refused: a call whose input names it (also cut short, `claude-tok*`), a search for a token
+ * (`sk-ant-oat`), and a Grep or Glob over a folder that holds it (`~`, `~/.config`, a home folder, `/`). A process of the same
+ * user can still read the file: the remaining risk the plan names.
+ */
+export const isGuardedCall = (tool: string, input: unknown): boolean => {
+  if (!TOOLS_GUARDED.has(tool)) return false
+  const text = JSON.stringify(input ?? null)
+  if (/claude-tok|sk-ant-oat/.test(text)) return true
+  if (tool !== 'Grep' && tool !== 'Glob') return false
+  const path = typeof (input as { path?: unknown } | null)?.path === 'string' ? String((input as { path: string }).path).replace(/\/+$/, '') : undefined
+  return path !== undefined && /^(~|\/|\/home(\/[^/]+)?|~\/\.config|\/home\/[^/]+\/\.config|\/root(\/\.config)?)?$/.test(path)
+}
 
 // --- the list ---
 
@@ -394,6 +447,18 @@ async function setMode($: EngineInterface, change: (m: KeyMode) => KeyMode): Pro
   }
 }
 
+/** `auto` on or off. Off keeps the key in use now as the pick (not an older pick that may be out, and not the normal login). */
+async function toggleAuto($: EngineInterface): Promise<void> {
+  let inUse: string | undefined
+  try {
+    const entry = await $.store.get(KEY_STORE.session + (await $.session.id()))
+    inUse = isSessionEntry(entry) ? entry.key : undefined
+  } catch {
+    inUse = undefined
+  }
+  await setMode($, m => (m.auto ? { pick: inUse ?? m.pick, auto: false } : { ...m, auto: true }))
+}
+
 /** A key row: this session uses that key from its next request (a full key is refused under the count, not only dimmed). */
 async function pickKey($: EngineInterface, label: string): Promise<void> {
   try {
@@ -456,7 +521,7 @@ export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startL
           onPress={() => void (r.isDim ? undefined : pickKey($, r.label))}
         />
       ))}
-      {v.fileNote === undefined && <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} onPress={() => void setMode($, m => ({ ...m, auto: !m.auto }))} />}
+      {v.fileNote === undefined && <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} onPress={() => void toggleAuto($)} />}
       {v.note !== undefined && <Text dimColor>{v.note}</Text>}
     </Box>
   )

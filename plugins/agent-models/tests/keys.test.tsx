@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { chooseKey, isModelRequest, leftOf, limitOf, parseKeys, procStart, tokenHash, windowsOf, withKey, isWorthWriting } from '../hooks/keys-rules'
-import { endKeysSession, FULL, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysFetch, NO_FILE, NO_KEY_LEFT, switchFailed } from '../hooks/keys'
+import { endKeysSession, FULL, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysFetch, NO_FILE, NO_KEY_LEFT, pickFull, pickGone, switchFailed } from '../hooks/keys'
 import { apiAnswer, engineRequest, entry, KEYS, keysWorld, LIMIT, mode, MODEL_URL, modOf, outOf, reading, sessionKey, spin, used } from './keys-fixtures'
 import type { KeysWorld } from './keys-fixtures'
 
@@ -149,19 +149,27 @@ test('K15 a 401 the probe confirms marks out: auth and auto moves on; a new toke
   expect(tokens(w).at(-1)).toBe('tok-one-new')
 })
 
-test('K7 no key left: the last answer goes back with a toast; at most one try per key', async ($, on) => {
+test('K7 no key left: refused before the send, with the soonest reset; never sent on the base login or a used-up key', async ($, on) => {
   const w = (world = keysWorld(on, { api: () => ({ status: 429, headers: LIMIT }) }))
   mode(w, null, true)
-  const r = await send($)
-  expect(r.status).toBe(429)
+  await expect(send($)).rejects.toThrow(NO_KEY_LEFT)
   expect(w.sent.filter(x => x.isProbe).map(x => x.token)).toEqual(['tok-one', 'tok-two', 'tok-three']) // the first choice probes the unread keys: all out
-  expect(tokens(w)).toEqual(['tok-one']) // so the request is tried once, and no key twice
-  expect(w.toasts.some(t => t.includes(NO_KEY_LEFT))).toBe(true)
+  expect(tokens(w)).toEqual([]) // the request itself never went out
+  expect(w.toasts.some(t => t.includes(NO_KEY_LEFT) && t.includes('the soonest reset is'))).toBe(true)
   for (const k of KEYS) expect(outOf(w, k.label)).toMatchObject({ reason: 'rate_limit' })
-  mode(w, 'k2', true) // a picked key that is out: one try, then none left
-  w.sent.length = 0
-  expect((await send($)).status).toBe(429)
-  expect(tokens(w)).toEqual(['tok-two'])
+  mode(w, 'k2', true) // a picked key that is out, nothing else usable: refused too
+  await expect(send($)).rejects.toThrow(NO_KEY_LEFT)
+  expect(tokens(w)).toEqual([])
+})
+
+test('K7b auto with all keys full is refused, never sent on a key with 3 sessions', async ($, on) => {
+  const w = (world = keysWorld(on))
+  mode(w, null, true)
+  for (const k of KEYS) w.store.set(`keys/reading/${k.label}`, { at: w.now, sevenDay: { used: 10 } })
+  let pid = 300
+  for (const k of KEYS) for (const n of [1, 2, 3]) entry(w, `${k.label}-${n}`, k.label, (pid += 1))
+  await expect(send($)).rejects.toThrow(NO_KEY_LEFT)
+  expect(tokens(w)).toEqual([])
 })
 
 test('K8 a session fixed on a key (auto off) at its limit: marked and told, no switch', async ($, on) => {
@@ -314,10 +322,96 @@ test('K12 the account line of a key session: the label and account in place of t
   await ui.unmount()
 })
 
-test('K17 the tool guard refuses a Read or a Bash that names the keys folder; others pass', () => {
+test('K17 the tool guard refuses tools that name the keys folder, search for a token or grep a folder above it; others pass', () => {
   expect(isGuardedCall('Read', { file_path: '/home/u/.config/claude-tokens/keys.json' })).toBe(true)
   expect(isGuardedCall('Bash', { command: 'cat ~/.config/claude-tokens/key' })).toBe(true)
+  expect(isGuardedCall('Bash', { command: 'cat ~/.config/claude-tok*/k*' })).toBe(true)
+  expect(isGuardedCall('Grep', { pattern: 'sk-ant-oat', path: '/tmp' })).toBe(true)
+  for (const path of ['~', '~/', '~/.config', '/home/u', '/home/u/.config/', '/', '/root']) expect(isGuardedCall('Grep', { pattern: 'x', path }), path).toBe(true)
+  expect(isGuardedCall('Glob', { pattern: '**/*.json', path: '~/.config' })).toBe(true)
+  expect(isGuardedCall('MultiEdit', { file_path: '~/.config/claude-tokens/keys.json' })).toBe(true)
+  expect(isGuardedCall('Grep', { pattern: 'x', path: '/home/u/git/repo' })).toBe(false)
   expect(isGuardedCall('Bash', { command: 'ls ~/.config' })).toBe(false)
   expect(isGuardedCall('WebFetch', { url: 'claude-tokens' })).toBe(false)
   expect(GUARD).toContain('claude-tokens')
+})
+
+// --- the code review's cases (1.11.0) ---
+
+test('K19 a resumed or crashed session takes its key again through the count: a fixed key that is full now is refused', async ($, on) => {
+  const w = (world = keysWorld(on))
+  mode(w, 'k1', false)
+  entry(w, 'sess-1', 'k1', 999, '1') // the entry of the process before the resume
+  w.procs.delete(999)
+  entry(w, 'a', 'k1', 201)
+  entry(w, 'b', 'k1', 202)
+  entry(w, 'c', 'k1', 203)
+  await expect(send($)).rejects.toThrow(pickFull('k1'))
+  expect(tokens(w)).toEqual([])
+  w.procs.delete(203) // one leaves: the session takes the key with its own pid
+  expect((await send($)).status).toBe(200)
+  expect(w.store.get('keys/session/sess-1')).toMatchObject({ key: 'k1', pid: 100, pidStart: '5000' })
+})
+
+test('K20 a picked key no longer in the keys file is refused, not sent on the base login', async ($, on) => {
+  const w = (world = keysWorld(on))
+  mode(w, 'gone', false)
+  await expect(send($)).rejects.toThrow(pickGone('gone'))
+  expect(w.sent).toEqual([])
+})
+
+test('K21 auto off keeps the key in use now, not an older pick', async ($, on) => {
+  const w = (world = keysWorld(on))
+  mode(w, 'k1', true)
+  entry(w, 'sess-1', 'k3', 100, '5000') // auto moved from k1 to k3
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'login' })
+  await spin()
+  await ui.redraw()
+  await ui.press({ key: 'keys-auto' })
+  await spin()
+  expect(w.store.get('keys/mode/sess-1')).toEqual({ pick: 'k3', auto: false })
+  await ui.unmount()
+})
+
+test('K22 a 200 of a request that began before the out does not clear it; a later one does', async ($, on) => {
+  const w = (world = keysWorld(on))
+  mode(w, 'k1', false)
+  w.store.set('keys/reading/k1', { at: w.now, out: { reason: 'rate_limit', until: w.now + 60_000, tokenHash: tokenHash('tok-one'), since: w.now + 5 } })
+  await send($) // began at now, before since
+  expect(outOf(w, 'k1')).toMatchObject({ reason: 'rate_limit' })
+  w.now += 10
+  await send($)
+  expect(outOf(w, 'k1')).toBeUndefined()
+})
+
+test('K23 a refused pick keeps the session on its old key', async ($, on) => {
+  const w = (world = keysWorld(on))
+  entry(w, 'sess-1', 'k2', 100, '5000')
+  entry(w, 'a', 'k1', 201)
+  entry(w, 'b', 'k1', 202)
+  entry(w, 'c', 'k1', 203)
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'login' })
+  await spin()
+  await ui.redraw()
+  await ui.press({ key: 'keys-k1' }) // dim, but pressed through the store race: refused under the count
+  await spin()
+  expect(sessionKey(w, 'sess-1')).toBe('k2')
+  await ui.unmount()
+  expect(procStart('1 (x) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 42 20')).toBe('42')
+})
+
+test('K24 a /proc read error other than ENOENT keeps a session counted (and its entry)', async ($, on) => {
+  const w = (world = keysWorld(on))
+  mode(w, null, true)
+  w.store.set('keys/reading/k1', { at: w.now, sevenDay: { used: 0 } })
+  w.store.set('keys/reading/k2', { at: w.now, sevenDay: { used: 50 } })
+  w.store.set('keys/reading/k3', { at: w.now, sevenDay: { used: 60 } })
+  entry(w, 'a', 'k1', 201)
+  entry(w, 'b', 'k1', 202)
+  entry(w, 'c', 'k1', 203, 'EACCES')
+  await send($)
+  expect(tokens(w)).toEqual(['tok-two']) // k1 counts 3: the unreadable one is not swept
+  expect(w.store.has('keys/session/c')).toBe(true)
 })
