@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { GUARD_HIDDEN, isKeyClockShown, keyAccountText, noteKeysTurn, readingParts, readingView, sawEngineRequest, startKeysTurn } from '../hooks/keys'
+import { GUARD_HIDDEN, isKeyClockShown, KEYS_SEPARATOR, keyAccountText, noteKeysTurn, readingParts, readingView, sawEngineRequest, startKeysTurn } from '../hooks/keys'
 import { tickLimits } from '../hooks/limits'
 import { tokenHash } from '../hooks/keys-rules'
 import { entry, keysWorld, mode, modOf, spin } from './keys-fixtures'
@@ -135,4 +135,22 @@ test('G8 an out row keeps its red text; the row label says the drawn text; a hid
   const parts = readingParts({ out: { reason: 'rate_limit', until: now + 60_000 } }, now)
   expect(parts[0]?.color).toBe('#ef4444')
   expect(readingParts({ fiveHour: { left: 85 } }, null).map(p => p.text).join('')).toBe('5h 85% left · resets in —')
+})
+
+test('G9 the list: normal login (green), a separator, the key rows, a separator, auto (purple)', async ($, on) => {
+  keysWorld(on)
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'login' })
+  await spin()
+  await ui.redraw()
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const first = texts.indexOf('● normal login')
+  const seps = texts.map((t, i) => (t === KEYS_SEPARATOR ? i : -1)).filter(i => i >= 0)
+  const auto = texts.indexOf('  auto: off')
+  expect(first).toBeGreaterThanOrEqual(0)
+  expect(seps).toHaveLength(2)
+  expect(first < (seps[0] ?? -1) && (seps[1] ?? -1) < auto).toBe(true)
+  expect((await ui.findAll({ type: 'Text' })).find(t => t.text === '● normal login')?.props.color).toBe('#22c55e')
+  expect((await ui.findAll({ type: 'Text' })).find(t => t.text === '  auto: off')?.props.color).toBe('#a855f7')
+  await ui.unmount()
 })

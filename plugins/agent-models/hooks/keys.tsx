@@ -20,7 +20,7 @@ import {
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
-import { CLOSE_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
+import { BUTTON_COLOR, CLOSE_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
 import { windowParts } from './limits'
 import type { Part } from './limits'
 
@@ -34,6 +34,7 @@ export async function currentKeys($: EngineInterface): Promise<KeysView> {
 
 export const LIST_LABEL = 'login ▾'
 export const NORMAL_ROW = 'normal login'
+export const KEYS_SEPARATOR = '──────────' // between normal login, the key rows and auto (the owner, 1.11.1)
 export const autoLabel = (isOn: boolean): string => `auto: ${isOn ? 'on' : 'off'}`
 export const NO_FILE = 'no keys file: run /keys-sync, or write ~/.config/claude-tokens/keys.json'
 export const FULL = `${MAX_PER_KEY} sessions use it`
@@ -616,7 +617,10 @@ export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startL
   return (
     <Box flexDirection="column">
       {isHidden && <Text dimColor>{GUARD_HIDDEN}</Text>}
-      <Button key="keys-normal" label={`${mark(isNormalNow)}${NORMAL_ROW}`} onPress={() => void pressNormal($, isNormalNow, startLogin)} />
+      <Button key="keys-normal" label={`${mark(isNormalNow)}${NORMAL_ROW}`} onPress={() => void pressNormal($, isNormalNow, startLogin)}>
+        <Text color={LOGIN_COLOR}>{`${mark(isNormalNow)}${NORMAL_ROW}`}</Text>
+      </Button>
+      <Text key="keys-sep-1" dimColor>{KEYS_SEPARATOR}</Text>
       {v.fileNote !== undefined && <Text dimColor>{v.fileNote}</Text>}
       {v.rows.map(r => {
         const isDim = r.isDim || isHidden
@@ -640,7 +644,12 @@ export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startL
           </Button>
         )
       })}
-      {v.fileNote === undefined && <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} dimColor={isHidden} onPress={() => void toggleAuto($)} />}
+      {v.fileNote === undefined && <Text key="keys-sep-2" dimColor>{KEYS_SEPARATOR}</Text>}
+      {v.fileNote === undefined && (
+        <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} dimColor={isHidden} onPress={() => void toggleAuto($)}>
+          <Text color={isHidden ? undefined : BUTTON_COLOR} dimColor={isHidden}>{`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`}</Text>
+        </Button>
+      )}
       {v.note !== undefined && <Text dimColor>{v.note}</Text>}
     </Box>
   )

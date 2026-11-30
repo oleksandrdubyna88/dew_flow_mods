@@ -13,6 +13,7 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { clearWake, currentWake, wakeButton, wakeLabel, wakeTick } from './wake'
+import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
   coloredReading, isKeyClockShown, readingParts, refreshKeys, sawEngineRequest, startKeysTurn,
@@ -347,7 +348,7 @@ export const register: Register = on => {
   // requests and every other request pass untouched. The failure rule is keysFetch's own: refuse before a keyed send, never after.
   on('http.fetch', ($, e, next) => {
     if (next.origin?.plugin !== 'engine') return next(e)
-    void sawEngineRequest($) // 1.11.1: this turn saw an engine request (the organization's guard did not hide it)
+    if (isModelRequest(e.url)) void sawEngineRequest($) // 1.11.1: this turn saw a model request (the organization's guard did not hide it)
     return keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>) as ReturnType<typeof next>
   })
 
