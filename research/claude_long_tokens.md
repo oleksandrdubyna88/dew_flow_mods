@@ -54,3 +54,24 @@ is written here.
 
 - The kit's engine `$` has no `store`, `session`, `fs` or `http` nouns. A test cannot raise an engine `http.fetch` through it.
 - The 1.11.0 tests call the hook's body (`keysFetch`) directly, on a small fake `$` over the same test world.
+
+## Under the organization's login (measured after the 1.11.0 release, 2026-11-30)
+
+- In the owner's session logged in to the organization's Claude Team account, an observe-only dev mod saw **no** engine request
+  over two requests (deleted after). Under the personal login, the same probe had seen them.
+- The engine's types: "Where the organization's guard loads, only its own mods see engine requests." The guard is the built-in
+  `cc-plugin-sec-default@builtin` (its name is in the Claude Code binary, beside the signed remote settings and policy limits),
+  most likely turned on by the organization's policy.
+- The mod's own requests (the probes) still go out: every key got a reading.
+- So under the organization's login no key can be used. 1.11.1 finds this out after one answered turn and says so in the list.
+
+## How the guard is seated (read in the 2.1.332 binary, 2026-11-30, after a coai consultant pointed at it)
+
+- `cc-plugin-sec-default@builtin` is seated outermost when the machine has managed settings (a non-empty policy settings
+  source, or a managed MCP server file), or when the organization is Team or Enterprise; a seat holds until the session ends.
+- The managed setting `prependPlugins` overrides that: when it is set, the guard is seated only where it is listed (by its id
+  `sec-default@builtin`), and not at all when it is left out. The schema: "The bundled cc-plugin-sec-default@builtin seats itself
+  outermost (on a machine with managed settings and for Team and Enterprise organizations) unless this list is set, in which case
+  list it where it should sit or leave it out."
+- The same setting can seat an organization-managed plugin (one that managed `enabledPlugins` turns on) before the guard: "the first
+  id listed sees every event before any other plugin".

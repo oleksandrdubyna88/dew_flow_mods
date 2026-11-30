@@ -14,13 +14,15 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, HttpInit } from 'claude-code'
 
-import type { KeyRowView, KeysView } from '../types'
+import type { KeyReadingView, KeyRowView, KeysView } from '../types'
 import {
-  ageText, chooseKey, isModelRequest, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_DIR, KEYS_FILE, limitOf, MAX_PER_KEY, modeOf, NORMAL,
+  ageText, chooseKey, isModelRequest, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_DIR, KEYS_FILE, limitOf, MAX_PER_KEY, modeOf, NORMAL,
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
-import { LOGIN_COLOR, reasonLine } from './prompts'
+import { BUTTON_COLOR, CLOSE_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
+import { windowParts } from './limits'
+import type { Part } from './limits'
 
 export const NO_KEYS: KeysView = { isOpen: false, rows: [], mode: NORMAL }
 const keysView = atom({ plugin: 'agent-models', key: 'keys' } as const, NO_KEYS)
@@ -32,6 +34,7 @@ export async function currentKeys($: EngineInterface): Promise<KeysView> {
 
 export const LIST_LABEL = 'login ▾'
 export const NORMAL_ROW = 'normal login'
+export const KEYS_SEPARATOR = '──────────' // between normal login, the key rows and auto (the owner, 1.11.1)
 export const autoLabel = (isOn: boolean): string => `auto: ${isOn ? 'on' : 'off'}`
 export const NO_FILE = 'no keys file: run /keys-sync, or write ~/.config/claude-tokens/keys.json'
 export const FULL = `${MAX_PER_KEY} sessions use it`
@@ -279,9 +282,60 @@ async function keyForRequest($: EngineInterface, sid: string, mode: KeyMode, key
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
 }
 
+/** A reading as numbers for the draw: `left` per window (a passed reset is 100% left), or the out that counts now. */
+export const readingView = (r: Reading | undefined, now: number, hash: string): KeyReadingView => {
+  if (isOut(r, now, hash)) return { out: { reason: r?.out?.reason ?? 'rate_limit', ...(r?.out?.until === undefined ? {} : { until: r.out.until }) } }
+  const win = (w: { used: number; resetsAt?: number } | undefined) => {
+    const used = usedNow(w, now)
+    return used === undefined ? undefined : { left: Math.round(100 - used), ...(w?.resetsAt === undefined || w.resetsAt <= now ? {} : { resetsAt: w.resetsAt }) }
+  }
+  const fiveHour = win(r?.fiveHour)
+  const week = win(r?.sevenDay)
+  return { ...(fiveHour === undefined ? {} : { fiveHour }), ...(week === undefined ? {} : { week }) }
+}
+
 async function showCurrent($: EngineInterface, key: Key, reading: Reading | undefined): Promise<void> {
   const now = await $.clock.now()
-  await update($, keysView, v => ({ ...v, current: { label: key.label, account: key.account, text: readingText(reading, now, tokenHash(key.token)), age: ageText(reading, now) } }))
+  const hash = tokenHash(key.token)
+  await update($, keysView, v => ({ ...v, current: { label: key.label, account: key.account, text: readingText(reading, now, hash), age: ageText(reading, now), reading: readingView(reading, now, hash) } }))
+}
+
+// --- the organization's guard (1.11.1): seen engine requests, one main-loop turn at a time ---
+
+export const GUARD_HIDDEN = "the organization's guard hides model requests from this mod: keys cannot be used in this session (log in with a personal account to use them)"
+let turn: { id: string; sawEngine: boolean } | undefined // the main-loop turn this module heard start
+
+/** The main loop's turn starts: nothing seen in it yet. */
+export function startKeysTurn(turnId: string): void {
+  turn = { id: turnId, sawEngine: false }
+}
+
+/** An engine request reached this mod: the turn saw one, and a `hidden` state goes back to false. Never rejects. */
+export async function sawEngineRequest($: EngineInterface): Promise<void> {
+  if (turn !== undefined) turn.sawEngine = true
+  try {
+    if ((await read($, keysView)).hidden === true) await update($, keysView, v => ({ ...v, hidden: false }))
+  } catch {
+    // the state refused: the next request tries again
+  }
+}
+
+/**
+ * The main loop's turn completed. A turn this module heard start, answered by a real model request (`usage`), with no engine
+ * request seen: the guard hides them. The list says so, and this session is no longer counted on a key it cannot use; its mode
+ * stays. Never rejects.
+ */
+export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reason: string; usage?: unknown }): Promise<void> {
+  const heard = turn
+  if (heard === undefined || heard.id !== e.turnId) return // a turn this module did not hear start (or a newer one already started)
+  turn = undefined
+  if (e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
+  try {
+    await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))
+    await $.store.delete(KEY_STORE.session + (await $.session.id()))
+  } catch {
+    // the state or the store refused: the next turn decides again
+  }
 }
 
 /**
@@ -417,6 +471,7 @@ export async function refreshKeys($: EngineInterface, isOpening = false): Promis
         label: k.label,
         account: k.account,
         text: readingText(r, now, hash),
+        reading: readingView(r, now, hash),
         count: count + (inUse === k.label ? 1 : 0),
         isDim: out || isFull,
         ...(isFull ? { reason: FULL } : out ? { reason: readingText(r, now, hash) } : {}),
@@ -466,6 +521,7 @@ async function setMode($: EngineInterface, change: (m: KeyMode) => KeyMode): Pro
 
 /** `auto` on or off. Off keeps the key in use now as the pick (not an older pick that may be out, and not the normal login). */
 async function toggleAuto($: EngineInterface): Promise<void> {
+  if (await isHiddenNow($)) return
   let inUse: string | undefined
   try {
     const entry = await $.store.get(KEY_STORE.session + (await $.session.id()))
@@ -477,7 +533,21 @@ async function toggleAuto($: EngineInterface): Promise<void> {
 }
 
 /** A key row: this session uses that key from its next request (a full key is refused under the count, not only dimmed). */
+/** Whether the key line or the key list is shown, so the 2 s tick writes the minute their reset times count down by. Never rejects. */
+export async function isKeyClockShown($: EngineInterface): Promise<boolean> {
+  const v = await read($, keysView).catch(() => undefined)
+  return v !== undefined && (v.isOpen || keyAccountText(v) !== undefined)
+}
+
+/** Whether the guard hides the requests (the state, never a module variable); a press then only says why. */
+async function isHiddenNow($: EngineInterface): Promise<boolean> {
+  const hidden = (await read($, keysView).catch(() => undefined))?.hidden === true
+  if (hidden) await update($, keysView, v => ({ ...v, note: GUARD_HIDDEN })).catch(() => undefined)
+  return hidden
+}
+
 async function pickKey($: EngineInterface, label: string): Promise<void> {
+  if (await isHiddenNow($)) return
   try {
     const sid = await $.session.id()
     if (!(await takeKey($, sid, label))) {
@@ -515,30 +585,71 @@ export function keysButton($: EngineInterface, e: RenderEvent, isPending: boolea
 
 /** The account line of a session on a key: `<label> · <account>` and its reading, in place of the email. */
 export function keyAccountText(v: KeysView): string | undefined {
-  return v.current === undefined || isNormal(v.mode) ? undefined : `${v.current.label}${v.current.account === '' ? '' : ` · ${v.current.account}`}`
+  return v.current === undefined || isNormal(v.mode) || v.hidden === true ? undefined : `${v.current.label}${v.current.account === '' ? '' : ` · ${v.current.account}`}`
+}
+
+/** The parts of a reading in the limits line's colors: the windows, an out in red, or a dim `no reading`. */
+export const readingParts = (r: KeyReadingView | undefined, now: number | null): Part[] => {
+  if (r?.out !== undefined) {
+    const until = r.out.until === undefined ? undefined : new Date(r.out.until).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+    return [{ text: r.out.reason === 'auth' ? 'out: the key was refused' : `out until ${until ?? '—'}`, isValue: true, color: CLOSE_COLOR }]
+  }
+  if (r?.fiveHour === undefined && r?.week === undefined) return [{ text: 'no reading' }]
+  return windowParts(r?.fiveHour, r?.week, now)
 }
 
 export function keyReadingLine(v: KeysView): string | undefined {
-  return v.current === undefined || isNormal(v.mode) ? undefined : `${v.current.text}${v.current.age === '' ? '' : ` (${v.current.age})`}`
+  return v.current === undefined || isNormal(v.mode) || v.hidden === true ? undefined : `${v.current.text}${v.current.age === '' ? '' : ` (${v.current.age})`}`
 }
 
-export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startLogin: () => Promise<unknown>) {
+/** A reading drawn as one Text with its values colored, as the limits line draws them (`now`: the draw's clock, null if refused). */
+export function coloredReading($: EngineInterface, e: RenderEvent, r: KeyReadingView | undefined, now: number | null, isDim = false) {
+  const { Text } = $.ui.resolve(e)
+  const parts = readingParts(r, now)
+  return <Text dimColor={isDim || (r?.fiveHour === undefined && r?.week === undefined && r?.out === undefined)}>{parts.map(p => (p.isValue === undefined ? p.text : <Text color={isDim ? undefined : p.color}>{p.text}</Text>))}</Text>
+}
+
+export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startLogin: () => Promise<unknown>, now: number | null) {
   const { Box, Button, Text } = $.ui.resolve(e)
   const isNormalNow = isNormal(v.mode)
+  const isHidden = v.hidden === true
   const mark = (on: boolean) => (on ? '● ' : '  ')
   return (
     <Box flexDirection="column">
-      <Button key="keys-normal" label={`${mark(isNormalNow)}${NORMAL_ROW}`} onPress={() => void pressNormal($, isNormalNow, startLogin)} />
+      {isHidden && <Text dimColor>{GUARD_HIDDEN}</Text>}
+      <Button key="keys-normal" label={`${mark(isNormalNow)}${NORMAL_ROW}`} onPress={() => void pressNormal($, isNormalNow, startLogin)}>
+        <Text color={LOGIN_COLOR}>{`${mark(isNormalNow)}${NORMAL_ROW}`}</Text>
+      </Button>
+      <Text key="keys-sep-1" dimColor>{KEYS_SEPARATOR}</Text>
       {v.fileNote !== undefined && <Text dimColor>{v.fileNote}</Text>}
-      {v.rows.map(r => (
-        <Button
-          key={`keys-${r.label}`}
-          label={`${mark(r.isCurrent)}${r.label}${r.account === '' ? '' : ` · ${r.account}`} · ${r.isProbing ? 'reading…' : r.text} · ${r.count}/${MAX_PER_KEY}${r.isDim && r.reason !== undefined ? ` (${r.reason})` : ''}`}
-          dimColor={r.isDim}
-          onPress={() => void (r.isDim ? undefined : pickKey($, r.label))}
-        />
-      ))}
-      {v.fileNote === undefined && <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} onPress={() => void toggleAuto($)} />}
+      {v.rows.map(r => {
+        const isDim = r.isDim || isHidden
+        const isOutRow = r.reading?.out !== undefined && !isHidden // an out row is dim to press, its `out until …` stays red
+        const reason = isHidden ? undefined : r.isDim && !isOutRow ? r.reason : undefined
+        const readingLine = r.isProbing ? 'reading…' : readingParts(r.reading, now).map(p => p.text).join('')
+        const head = `${mark(r.isCurrent && !isHidden)}${r.label}${r.account === '' ? '' : ` · ${r.account}`} · `
+        const tail = ` · ${r.count}/${MAX_PER_KEY}${reason === undefined ? '' : ` (${reason})`}`
+        return (
+          <Button
+            key={`keys-${r.label}`}
+            label={`${head}${readingLine}${tail}`}
+            dimColor={isDim}
+            onPress={() => void (isDim ? undefined : pickKey($, r.label))}
+          >
+            <Text dimColor={isDim}>
+              {head}
+              {r.isProbing ? <Text dimColor>reading…</Text> : coloredReading($, e, r.reading, now, isDim && !isOutRow)}
+              {tail}
+            </Text>
+          </Button>
+        )
+      })}
+      {v.fileNote === undefined && <Text key="keys-sep-2" dimColor>{KEYS_SEPARATOR}</Text>}
+      {v.fileNote === undefined && (
+        <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} dimColor={isHidden} onPress={() => void toggleAuto($)}>
+          <Text color={isHidden ? undefined : BUTTON_COLOR} dimColor={isHidden}>{`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`}</Text>
+        </Button>
+      )}
       {v.note !== undefined && <Text dimColor>{v.note}</Text>}
     </Box>
   )

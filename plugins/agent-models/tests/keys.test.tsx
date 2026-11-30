@@ -265,9 +265,9 @@ test('K10 the list: normal, the keys with readings and counts, auto; a full key 
   const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('keys-')).map(b => `${b.props.label}${b.props.dimColor === true ? ' [dim]' : ''}`)
   expect(labels).toEqual([
     '● normal login',
-    '  k1 · one@example.com · 5h 40% · week 86% · 0/3',
-    '  k2 · two@example.com · week 10% · 0/3',
-    `  k3 · three@example.com · week 10% · 3/3 (${FULL}) [dim]`,
+    '  k1 · one@example.com · 5h 60% left · resets in — · week 14% left · resets — · 0/3', // 1.11.1: the limits line's text
+    '  k2 · two@example.com · week 90% left · resets — · 0/3',
+    `  k3 · three@example.com · week 90% left · resets — · 3/3 (${FULL}) [dim]`,
     '  auto: off',
   ])
   await ui.press({ key: 'keys-k2' })
@@ -302,7 +302,13 @@ test('K12 the account line of a key session: the label and account in place of t
   const m = modOf($, w)
   await keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
   const view = (await m.state.get({ plugin: 'agent-models', key: 'keys' } as const)).value
-  expect(view?.current).toEqual({ label: 'k1', account: 'one@example.com', text: '5h 30% · week 60%', age: 'now' })
+  expect(view?.current).toEqual({
+    label: 'k1',
+    account: 'one@example.com',
+    text: '5h 30% · week 60%',
+    age: 'now',
+    reading: { fiveHour: { left: 70, resetsAt: 2_000_000_000_000 }, week: { left: 40, resetsAt: 2_000_600_000_000 } }, // 1.11.1: drawn in the limits line's colors
+  })
   expect(keyAccountText({ isOpen: false, rows: [], mode: { pick: null, auto: false }, current: view?.current })).toBeUndefined() // normal: the email
   const seeded = { isOpen: false, rows: [], mode: { pick: 'k1', auto: false }, current: view?.current }
   expect(keyAccountText(seeded)).toBe('k1 · one@example.com')
@@ -318,7 +324,9 @@ test('K12 the account line of a key session: the label and account in place of t
   })
   const ui = await $.ui.mount(BAND)
   expect(await ui.find({ type: 'Text', text: 'k1 · one@example.com' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '5h 30% · week 60% (now)' })).toBeDefined()
+  const colorOf = async (t: string) => (await ui.findAll({ type: 'Text' })).find(x => x.text === t && x.props.color !== undefined)?.props.color
+  expect(await colorOf('70%')).toBe('#22c55e') // 1.11.1: the limits line's parts and colors
+  expect(await colorOf('40%')).toBe('#f97316')
   await ui.unmount()
 })
 

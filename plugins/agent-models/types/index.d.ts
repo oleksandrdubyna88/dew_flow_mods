@@ -144,7 +144,10 @@ export type LimitsView = { isOpen: boolean; email?: string; fetchedAt?: number; 
 export type Wake = { nextAt: number; minute: number } | null
 
 /** One row of the `login ▾` list (1.11.0): a key with its reading and live session count; never its token. */
-export type KeyRowView = { label: string; account: string; text: string; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean }
+export type KeyWindow = { left: number; resetsAt?: number }
+/** A key's reading as numbers (1.11.1), drawn in the limits line's colors: the two windows' `left` and resets, or an out. */
+export type KeyReadingView = { fiveHour?: KeyWindow; week?: KeyWindow; out?: { reason: 'rate_limit' | 'auth'; until?: number } }
+export type KeyRowView = { label: string; account: string; text: string; reading?: KeyReadingView; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean }
 
 /**
  * The `login ▾` list and the key line (1.11.0). `mode` is this session's choice (`pick` a key label or null, `auto` on or off;
@@ -156,7 +159,9 @@ export type KeysView = {
   isOpen: boolean
   rows: KeyRowView[]
   mode: { pick: string | null; auto: boolean }
-  current?: { label: string; account: string; text: string; age: string }
+  current?: { label: string; account: string; text: string; age: string; reading?: KeyReadingView }
+  /** 1.11.1: the organization's guard hides the engine's model requests from this mod, so no key can be used in this session. */
+  hidden?: boolean
   fileNote?: string
   note?: string
 }

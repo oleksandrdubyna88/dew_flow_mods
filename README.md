@@ -37,7 +37,8 @@ Setup, once:
 3. Optional, so that no tool reads the keys: add to `permissions.deny` in `~/.claude/settings.json`:
    `"Read(~/.config/claude-tokens/**)"`, `"Bash(*claude-tokens*)"`. The mod refuses such tool calls too.
 
-A session needs a base login (the normal one), because the engine sends nothing without one. The facts behind the design are in
+A session needs a base login (the normal one), because the engine sends nothing without one. Under an organization's login whose
+guard is on, the mod cannot see the model requests, so keys cannot be used there; the list says so (1.11.1). The facts behind the design are in
 [research/claude_long_tokens.md](research/claude_long_tokens.md).
 
 The mod came from the folder `mods/agent-models` of

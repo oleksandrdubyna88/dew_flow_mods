@@ -122,7 +122,7 @@ export const limitColor = (left: number): string | undefined =>
   !Number.isFinite(left) ? undefined : left > 60 ? LOGIN_COLOR : left < 10 ? CLOSE_COLOR : ACCOUNT_COLOR
 
 // `isValue` only on a value's own part (`69%`, `1h 23m`): it is drawn as a Text of its own, in `color` (none for a non-finite number).
-type Part = { text: string; isValue?: true; color?: string }
+export type Part = { text: string; isValue?: true; color?: string }
 const segmentParts = (label: string, left: number | null): Part[] =>
   left === null ? [{ text: `${label} —` }] : [{ text: `${label} ` }, { text: `${left}%`, isValue: true, color: limitColor(left) }, { text: ' left' }]
 // `resets in 1h 23m`; a dash (bare text, no colour) when the time is unknown, the clock was refused or the reset has come.
@@ -134,6 +134,16 @@ const resetParts = (resetsAt: number | null, now: number | null): Part[] => {
 const limitsParts = (v: Limits, now: number | null): Part[] =>
   [segmentParts('5h', v.fiveHour), resetParts(v.fiveHourResetsAt, now), segmentParts('week', v.week), [{ text: `resets ${weekResetText(v.weekResetsAt, now)}` }], segmentParts(v.model?.label ?? 'Fable', v.model?.left ?? null)]
     .flatMap((parts, i) => (i === 0 ? parts : [{ text: ' · ' }, ...parts]))
+
+/**
+ * The two windows of a long-lived key (1.11.1, hooks/keys.tsx) in the limits line's own parts and colors:
+ * `5h 85% left · resets in 2h 10m · week 86% left · resets Dec 1`. A missing window is left out; a missing reset is a dash.
+ */
+export const windowParts = (fiveHour: { left: number; resetsAt?: number } | undefined, week: { left: number; resetsAt?: number } | undefined, now: number | null): Part[] =>
+  [
+    ...(fiveHour === undefined ? [] : [segmentParts('5h', fiveHour.left), resetParts(fiveHour.resetsAt ?? null, now)]),
+    ...(week === undefined ? [] : [segmentParts('week', week.left), [{ text: `resets ${weekResetText(week.resetsAt ?? null, now)}` }]]),
+  ].flatMap((parts, i) => (i === 0 ? parts : [{ text: ' · ' }, ...parts]))
 
 /** The one line: `5h 87% left · resets in 1h 23m · week 74% left · resets Nov 27 · Fable 82% left`; an absent value is a dash with no `% left`. */
 export const limitsLine = (v: Limits, now: number | null): string => limitsParts(v, now).map(p => p.text).join('')
@@ -225,8 +235,14 @@ export async function watchLimitsMinute($: EngineInterface): Promise<void> {
 // writes nothing): writes the clock minute when it changed, so every time of the line counts down (1.5.0: not the 5-hour minutes left,
 // which stay still when that reset is unknown or has passed, and the week text counts down too); and when a reset has come, the 5-hour
 // one or the weekly one, fetches again, which `needsFetch` holds to one a minute. Never rejects.
-export async function tickLimits($: EngineInterface): Promise<void> {
+export async function tickLimits($: EngineInterface, isKeyClockShown = false): Promise<void> {
   try {
+    if (isKeyClockShown) {
+      // 1.11.1: the key line or the key list is shown; their reset times count down with the same minute
+      const at = await limitsClock($)
+      const m = at === null ? null : Math.floor(at / MINUTE_MS)
+      if ((await read($, limitsMinute)) !== m) await update($, limitsMinute, () => m)
+    }
     const view = await read($, limits)
     if (!view.isOpen) return // a closed line costs one state read, not an account read every 2 s
     const email = emailOf(await currentAccount($))
