@@ -24,13 +24,15 @@ quiet. A `-p` run has no wake.
 ### Restart (1.13.0)
 
 The `restart` button ends the session and starts it again on the same session (`--resume`), in the same folder. The tasks,
-the key choice and the wake choice come back; the pins do not. It needs the starter: make `claude` an alias of it once, for
-example in `~/.bashrc`:
+the key choice and the wake choice come back; the pins do not. It needs the starter `bin/claude-run.sh` as `claude`.
 
-    alias claude='bash ~/.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'
-    alias claude-run='bash ~/.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'
+Set up once (1.13.1): while Claude was not started through the starter, the button reads `restart ▾`. Its list has:
+- `set up: add claude-run to ~/.bashrc` (`~/.zshrc` for zsh): one press adds a marked block with the aliases `claude` and
+  `claude-run` (a backup `<file>.agent-models-backup` first; a second press changes nothing; an old block is replaced);
+- `copy the lines`: the same setup as one command line on the clipboard, to paste into a terminal and run.
 
-(`claude-run claude-as <label> …` starts with a long-lived key.) Without the starter the button is dim and says so. While a
+Then open a new terminal and start `claude`. (`claude-run claude-as <label> …` starts with a long-lived key.) Windows
+(PowerShell) is not supported yet. While a
 turn runs, a press waits for the next press; with running subagents, a second press within 10 s is needed. Background shell jobs of the session (`run_in_background`) end
 with the restart, with no question: start long jobs detached (for example `systemd-run --user`). When a newer Claude
 Code or a newer version of this mod is installed, the button says `restart ↑ <version>`. Linux and WSL only (it reads `/proc`).

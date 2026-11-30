@@ -21,6 +21,7 @@ flowchart LR
 | Type baseline | `tools/type-baseline.mjs`, `tools/type-baseline.json` | the engine's TypeScript findings of the mod, keyed by file and message with a count; new or gone findings are red |
 | Key sync | `plugins/agent-models/bin/claude-keys-sync.sh` | writes the long-lived keys file from the vault (1.11.0); run by `/keys-sync`; tests `tools/claude-keys-sync.test.mjs` |
 | Restart starter | `plugins/agent-models/bin/claude-run.sh` | 1.13.0: runs `claude` with a run id and its pid; after the exit, a fresh restart marker written by the mod's `restart` button (`hooks/restart.tsx`) resumes the same session in its folder with allow-listed arguments; design in `todo/PLAN_agent_models_1_13_0.md`; tests `tools/claude-run.test.mjs` |
+| Restart set-up | `plugins/agent-models/bin/claude-run-setup.sh` | 1.13.1: `<rc file> <claude-run.sh>`: every check first (a file that cannot be written, or a block with no end line, changes nothing); appends a marked alias block; an old block is replaced by one rename of a temp file beside the real file (a symlink followed, the mode kept); the first backup is kept; CRLF ends are read; prints added, updated or already; run by the `restart ▾` list, or pasted from its copy row; tests `tools/claude-run-setup.test.mjs` |
 | Binary finder | `tools/claude-bin.mjs` | `npm ci --ignore-scripts` leaves only the stub of the CLI; this prints the path of the native binary or exits 1 with the reason |
 
 ## Flows

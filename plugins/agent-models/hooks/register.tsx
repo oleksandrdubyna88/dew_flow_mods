@@ -12,7 +12,7 @@ import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settl
 import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
-import { currentRestart, detectStarter, restartButton, restartLabel, restartTick, setRestartBusy, setRestartInteractive } from './restart'
+import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
 import {
@@ -143,21 +143,24 @@ const agentRows = ($: EngineInterface, list: readonly AgentRow[], e: RenderEvent
   ))
 }
 
-// The four openers (the message viewer, the tasks view, the `last answer` list, the `login ▾` list) close the other three: never open
-// together. Each closer runs ALL its closes, whatever one of them does (a refused write of one view's state must not leave the other
+// The five openers (the message viewer, the tasks view, the `last answer` list, the `login ▾` list, 1.13.1 the `restart ▾` list) close
+// the others: never open together. Each closer runs ALL its closes, whatever one of them does (a refused write of one view's state must not leave the other
 // open); none rejects.
 const settled = (closes: readonly Promise<unknown>[]): Promise<void> => Promise.allSettled(closes).then(() => undefined)
 async function closeForViewer($: EngineInterface): Promise<void> {
-  await settled([closeTasks($), closeAnswerList($), closeKeysList($)])
+  await settled([closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($)])
 }
 async function closeForTasks($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeAnswerList($), closeKeysList($)])
+  await settled([closeViewer($), closeAnswerList($), closeKeysList($), closeRestartList($)])
 }
 async function closeForList($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($), closeKeysList($)])
+  await settled([closeViewer($), closeTasks($), closeKeysList($), closeRestartList($)])
 }
 async function closeForKeys($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($), closeAnswerList($)])
+  await settled([closeViewer($), closeTasks($), closeAnswerList($), closeRestartList($)])
+}
+async function closeForRestart($: EngineInterface): Promise<void> {
+  await settled([closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($)])
 }
 
 // /keys-sync: the vault's keys into ~/.config/claude-tokens/keys.json (bin/claude-keys-sync.sh). Its output names labels only.
@@ -235,6 +238,7 @@ type Page = {
   wakeLabel: string // the wake button's label of this draw (the viewer counts what is drawn)
   isWakeOn: boolean
   restart: Awaited<ReturnType<typeof currentRestart>> // 1.13.0: the starter's run and the button's mark
+  restartRc: string // 1.13.1: the rc file the set-up row names
   keys: KeysView // the `login ▾` list and this session's key (1.11.0)
   keysNow: number | null // the draw's clock read for the key rows' reset times (1.11.1); null when none was asked or it was refused
 }
@@ -248,7 +252,7 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const note = view.isFromLog ? LOG_NOTE : VIEWER_NOTE
   const { text, isKnown } = accountLabel(page.account)
   const keyText = keyAccountText(page.keys)
-  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view) })
+  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view, page.restart.run) })
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
   const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(page.keys.current?.reading, page.keysNow).map(p => p.text).join('')
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
@@ -292,13 +296,14 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
         <Text>{'  '}</Text>
         {wakeButton($, e, page.wakeLabel, page.isWakeOn)}
         <Text>{'  '}</Text>
-        {restartButton($, e, page.restart.run, page.restart.view)}
+        {restartButton($, e, page.restart.run, page.restart.view, () => closeForRestart($))}
       </Box>
       {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, page.keys.current?.reading, page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
       {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($), page.keysNow) : null}
+      {page.restart.run === null && page.restart.view.isOpen === true && !page.view.isOpen ? restartList($, e, page.restartRc) : null}
     </Box>
   )
 }
@@ -439,7 +444,7 @@ export const register: Register = on => {
       return next(e)
     }
     const below = await next(e) // the rest of the chain draws under our band, never instead of it
-    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake, keysNow, restart] = await Promise.all([
+    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake, keysNow, restart, restartRcName] = await Promise.all([
       read($, rows),
       currentViewer($),
       currentAccount($),
@@ -453,6 +458,7 @@ export const register: Register = on => {
       currentWake($),
       currentKeys($),
       currentRestart($),
+      restartRc($),
     ])
     const texts = view.isOpen ? await currentPrompts($) : [] // the prompts of a whole session are read only while they are shown
     void readAccountOnDraw($, acc) // not awaited: a draw is never delayed; it reads only an unread or a stale unknown account
@@ -485,6 +491,7 @@ export const register: Register = on => {
       wakeLabel: wakeLabel(wake, clock), // the wake's own time runs down through its minute in state, which the tick writes
       isWakeOn: wake !== null,
       restart,
+      restartRc: restartRcName,
       keys: keysNow,
       keysNow: isKeyLineShown ? clock : null,
     }

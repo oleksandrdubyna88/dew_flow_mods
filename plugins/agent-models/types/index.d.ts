@@ -169,8 +169,8 @@ export type KeysView = {
 /** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. */
 export type RestartRun = { run: string } | null
 
-/** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents. */
-export type RestartView = { needs?: string; confirmUntil?: number }
+/** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents; 1.13.1: `isOpen` the set-up list (no starter). */
+export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
