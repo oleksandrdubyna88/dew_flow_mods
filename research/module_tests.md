@@ -89,9 +89,8 @@ unseen, and one name per row.
 The harness cannot see where a transcript scroll goes (no `on('ui.scroll')` hook is reached by a press): a press is seen by
 the toast of the engine's rejection, and the target of a row is tested on `questionPress` and `pinPress` with a fake scroll.
 
-Known flake, R4: `tests/account-retry.test.tsx`, "R4 a timer a draw started was refused…", fails about one run in
-eight, in the 1.5.0 build too. A red run is a red run and is not re-run to get green. It is traced to the shared state
-it races on and fixed in the next mod version built here (`todo/README.md`).
+R4 (`tests/account-retry.test.tsx`, "a timer a draw started was refused…") was a flake: a period moved on before the timer asked
+for it fired nothing. Since 1.11.2 the test waits for the timer (`untilPeriod`) before each period; ten runs in a row were green.
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

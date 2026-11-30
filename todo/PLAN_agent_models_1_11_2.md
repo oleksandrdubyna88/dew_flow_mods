@@ -12,7 +12,7 @@
   put the old key back); another window carries its own `at` and is dropped after its reset or when no answer carried it for 7
   days; the merge is per tag; `isWorthWriting` sees other windows; the exact header match, a clamp, `Fable 5h` vs `Fable`;
   `current` from `showCurrent` after the mode write; the duplicate name dropped in `parseKeys`.)
-- 1.1 · 2026-11-30 · agent · approach — the Opus code review (no blocker or major): a row with only another window is not drawn dim; an empty header value is no reading. Kept as it is, with the reason: a request that starts between a press's `takeKey` and its mode write may keep the old key for that one request (writing the mode first would leave a refused pick in the mode); the next request takes the new key
+- 1.1 · 2026-11-30 · agent · approach — the Opus code review (no blocker or major): a row with only another window is not drawn dim; an empty header value is no reading. Kept as it is, with the reason: a request that starts between a press's `takeKey` and its mode write may keep the old key for that one request (writing the mode first would leave a refused pick in the mode); the next request takes the new key. CI then showed the known R4 flake (`todo/README.md`: fixed in the next mod version, never re-run to green): R4 now waits for the timer before each period (ten runs green), and its follow-up row is closed
 
 ## Goal (the owner, 2026-11-30)
 
