@@ -118,9 +118,13 @@ async function liveCounts($: EngineInterface, sid: string): Promise<Record<strin
 async function takeKey($: EngineInterface, sid: string, label: string): Promise<boolean> {
   const me = await selfProc($)
   const before = await $.store.get(KEY_STORE.session + sid)
-  await $.store.set(KEY_STORE.session + sid, { ...me, key: label, at: await $.clock.now() })
+  const mine = { ...me, key: label, at: await $.clock.now() }
+  await $.store.set(KEY_STORE.session + sid, mine)
   if (((await liveCounts($, sid))[label] ?? 0) < MAX_PER_KEY) return true
-  // the 4th: the session keeps what it had (its old key stays counted), or no entry
+  // the 4th: the session keeps what it had (its old key stays counted), or no entry; only while the entry is still the one
+  // written here (another request of this session may have taken a key meanwhile)
+  const now = await $.store.get(KEY_STORE.session + sid)
+  if (!isSessionEntry(now) || now.key !== mine.key || now.at !== mine.at) return false
   if (isSessionEntry(before)) await $.store.set(KEY_STORE.session + sid, before).catch(() => undefined)
   else await $.store.delete(KEY_STORE.session + sid).catch(() => undefined)
   return false
@@ -225,6 +229,8 @@ async function carryClear($: EngineInterface, sid: string): Promise<void> {
 // --- the hook ---
 
 let isFileToldOf = false // the toast of a broken keys file, once until the file is good again
+let lastDeny = { text: '', at: 0 } // the last refusal's toast: the same one at most every DENY_TOAST_MS
+const DENY_TOAST_MS = 30_000
 
 type Answer = { value: { status: number; headers: Record<string, string> } }
 const isAnswer = (x: unknown): x is Answer =>
@@ -233,8 +239,10 @@ const isAnswer = (x: unknown): x is Answer =>
 /** The soonest end of an out among the keys, for the "no key left" line; undefined when none ends by time. */
 async function soonestReset($: EngineInterface, keys: readonly Key[]): Promise<number | undefined> {
   let soonest: number | undefined
+  const now = await $.clock.now()
   for (const k of keys) {
-    const until = (await readingOf($, k.label))?.out?.until
+    const r = await readingOf($, k.label)
+    const until = isOut(r, now, tokenHash(k.token)) ? r?.out?.until : undefined // an out that counts now, of this token
     if (until !== undefined && (soonest === undefined || until < soonest)) soonest = until
   }
   return soonest
@@ -306,7 +314,9 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
     isKeyed = true
     const chosen = await keyForRequest($, sid, mode, file.keys)
     if ('deny' in chosen) {
-      $.ui.toast(chosen.deny)
+      const at = await $.clock.now()
+      if (chosen.deny !== lastDeny.text || at - lastDeny.at > DENY_TOAST_MS) $.ui.toast(chosen.deny) // side requests and subagents too: once per half minute
+      lastDeny = { text: chosen.deny, at }
       return chosen
     }
     let key = chosen
@@ -364,10 +374,17 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
  */
 export const isGuardedCall = (tool: string, input: unknown): boolean => {
   if (!TOOLS_GUARDED.has(tool)) return false
-  const text = JSON.stringify(input ?? null)
-  if (/claude-tok|sk-ant-oat/.test(text)) return true
+  const field = (name: string): string | undefined => {
+    const v = (input as Record<string, unknown> | null)?.[name]
+    return typeof v === 'string' ? v : undefined
+  }
+  // a path that is the keys folder or under it (a name cut short with a glob too); never the text a tool writes or edits
+  const isKeysPath = (x: string | undefined) => x !== undefined && /(^|\/)\.config\/claude[^/]*(\/|$)|claude-tok/.test(x.replace(/\/\.\//g, '/'))
+  if (['file_path', 'notebook_path', 'path'].some(name => isKeysPath(field(name)))) return true
+  if (tool === 'Bash') return /(\.config\/claude|claude-tok|sk-ant-oat)/.test(field('command') ?? '')
   if (tool !== 'Grep' && tool !== 'Glob') return false
-  const path = typeof (input as { path?: unknown } | null)?.path === 'string' ? String((input as { path: string }).path).replace(/\/+$/, '') : undefined
+  if (/sk-ant-oat/.test(field('pattern') ?? '')) return true // a search for a token
+  const path = field('path')?.replace(/\/\.\//g, '/').replace(/\/+$/, '')
   return path !== undefined && /^(~|\/|\/home(\/[^/]+)?|~\/\.config|\/home\/[^/]+\/\.config|\/root(\/\.config)?)?$/.test(path)
 }
 

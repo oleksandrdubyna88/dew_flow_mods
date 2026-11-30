@@ -331,6 +331,11 @@ test('K17 the tool guard refuses tools that name the keys folder, search for a t
   expect(isGuardedCall('Glob', { pattern: '**/*.json', path: '~/.config' })).toBe(true)
   expect(isGuardedCall('MultiEdit', { file_path: '~/.config/claude-tokens/keys.json' })).toBe(true)
   expect(isGuardedCall('Grep', { pattern: 'x', path: '/home/u/git/repo' })).toBe(false)
+  expect(isGuardedCall('Read', { file_path: '/home/u/./.config/claude-tokens/key' })).toBe(true)
+  expect(isGuardedCall('Bash', { command: 'cat ~/.config/claude*/keys.json' })).toBe(true)
+  // editing this mod's own sources, whose text names the folder, is allowed
+  expect(isGuardedCall('Edit', { file_path: '/home/u/git/mods/hooks/keys-rules.ts', old_string: "'.config/claude-tokens'", new_string: 'x' })).toBe(false)
+  expect(isGuardedCall('Write', { file_path: '/home/u/git/mods/README.md', content: 'keys in ~/.config/claude-tokens/keys.json' })).toBe(false)
   expect(isGuardedCall('Bash', { command: 'ls ~/.config' })).toBe(false)
   expect(isGuardedCall('WebFetch', { url: 'claude-tokens' })).toBe(false)
   expect(GUARD).toContain('claude-tokens')
@@ -390,13 +395,14 @@ test('K23 a refused pick keeps the session on its old key', async ($, on) => {
   entry(w, 'sess-1', 'k2', 100, '5000')
   entry(w, 'a', 'k1', 201)
   entry(w, 'b', 'k1', 202)
-  entry(w, 'c', 'k1', 203)
   const ui = await $.ui.mount(BAND)
   await ui.press({ key: 'login' })
   await spin()
-  await ui.redraw()
-  await ui.press({ key: 'keys-k1' }) // dim, but pressed through the store race: refused under the count
+  await ui.redraw() // k1 is drawn with 2 sessions: its row is pressable
+  entry(w, 'c', 'k1', 203) // a third session takes k1 before the press lands
+  await ui.press({ key: 'keys-k1' })
   await spin()
+  expect(w.store.get('keys/mode/sess-1')).toBeUndefined() // the pick was refused under the count
   expect(sessionKey(w, 'sess-1')).toBe('k2')
   await ui.unmount()
   expect(procStart('1 (x) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 42 20')).toBe('42')
