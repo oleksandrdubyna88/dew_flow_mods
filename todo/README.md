@@ -8,6 +8,7 @@ this folder holds this repository's side of it.
 
 | Plan | Status | Scope |
 |---|---|---|
+| [PLAN_agent_models_1_11_1.md](PLAN_agent_models_1_11_1.md) | draft (2026-11-30), for review | mod 1.11.1: say so when the organization's guard hides model requests from the mod (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_11_0.md](PLAN_agent_models_1_11_0.md) | approved (2026-11-30), building | mod 1.11.0: sign-in with long-lived keys, a login list, and automatic key rotation at the limit (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_10_0.md](PLAN_agent_models_1_10_0.md) | approved (2026-11-29), building | mod 1.10.0: the tasks notes are kept on disk per session and go away only when the owner removes them (the owner, 2026-11-29) |
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
