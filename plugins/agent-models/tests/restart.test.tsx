@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import {
-  AFTER_SETUP, AFTER_TURN, MARKETPLACE_BIN, NO_STARTER, WINDOWS_ROW, agentsRunning, pressCopy, pressSetup, shellWord, currentRestart, detectStarter, isNewer, parentPid, pressRestart, restartTick,
+  AFTER_SETUP, AFTER_TURN, MARKETPLACE_BIN, NO_MARKETPLACE, NO_STARTER, WINDOWS_ROW, agentsRunning, pressCopy, pressSetup, shellWord, currentRestart, detectStarter, isNewer, parentPid, pressRestart, restartTick,
   setRestartBusy, setRestartInteractive,
 } from '../hooks/restart'
 import { mountBand, wakeWorld } from './wake-fixtures'
@@ -267,25 +267,32 @@ const setupWorld = (extra: Partial<World> = {}) => {
   return { w, $, runs, copies, answer: (a: typeof answer) => void (answer = a), copied: (c: typeof copied) => void (copied = c) }
 }
 
-test('U2 set up runs the setup script with real arguments (the marketplace bin when it is there); zsh names ~/.zshrc', async () => {
+test('U2 set up runs this mod\'s setup script with the marketplace starter (a stable path); zsh names ~/.zshrc; no marketplace copy: refused', async () => {
   const s = setupWorld()
   s.w.files.set(`${HOME}/${MARKETPLACE_BIN}/claude-run.sh`, '#!')
   await pressSetup(s.$)
-  expect(s.runs.at(-1)).toEqual(['bash', `${HOME}/${MARKETPLACE_BIN}/claude-run-setup.sh`, `${HOME}/.bashrc`, `${HOME}/${MARKETPLACE_BIN}/claude-run.sh`])
+  expect(s.runs.at(-1)).toEqual(['bash', '/plugin/bin/claude-run-setup.sh', `${HOME}/.bashrc`, `${HOME}/${MARKETPLACE_BIN}/claude-run.sh`])
   expect(s.w.toasts.at(-1)).toBe(`added in ~/.bashrc — ${AFTER_SETUP}`)
-  s.w.files.delete(`${HOME}/${MARKETPLACE_BIN}/claude-run.sh`)
   s.w.env.set('SHELL', '/usr/bin/zsh')
   s.answer({ exitCode: 0, stdout: 'already\n', stderr: '' })
   await pressSetup(s.$)
-  expect(s.runs.at(-1)).toEqual(['bash', '/plugin/bin/claude-run-setup.sh', `${HOME}/.zshrc`, '/plugin/bin/claude-run.sh'])
+  expect(s.runs.at(-1)?.[2]).toBe(`${HOME}/.zshrc`)
   expect(s.w.toasts.at(-1)).toBe(`already set up in ~/.zshrc — ${AFTER_SETUP}`)
+  s.w.files.delete(`${HOME}/${MARKETPLACE_BIN}/claude-run.sh`)
+  const before = s.runs.length
+  await pressSetup(s.$)
+  await pressCopy(s.$)
+  expect(s.runs.length).toBe(before)
+  expect(s.copies).toEqual([])
+  expect(s.w.toasts.slice(-2)).toEqual([NO_MARKETPLACE, NO_MARKETPLACE])
 })
 
 test('U3 copy puts the same call on the clipboard as one quoted line, with what to do; a refused copy says why', async () => {
   const s = setupWorld()
   s.w.env.set('HOME', "/home/o'neil")
+  s.w.files.set(`/home/o'neil/${MARKETPLACE_BIN}/claude-run.sh`, '#!')
   await pressCopy(s.$)
-  expect(s.copies.at(-1)).toBe(`bash '/plugin/bin/claude-run-setup.sh' '/home/o'\\''neil/.bashrc' '/plugin/bin/claude-run.sh'`)
+  expect(s.copies.at(-1)).toBe(`bash '/plugin/bin/claude-run-setup.sh' '/home/o'\\''neil/.bashrc' '/home/o'\\''neil/${MARKETPLACE_BIN}/claude-run.sh'`)
   expect(s.w.toasts.at(-1)).toBe(`copied — paste into a terminal, press Enter, then ${AFTER_SETUP}`)
   s.copied({ isCopied: false, reason: 'no-clipboard' })
   await pressCopy(s.$)
@@ -294,6 +301,7 @@ test('U3 copy puts the same call on the clipboard as one quoted line, with what 
 
 test('U4 a failed setup says why (its first error line) and claims nothing', async () => {
   const s = setupWorld()
+  s.w.files.set(`${HOME}/${MARKETPLACE_BIN}/claude-run.sh`, '#!')
   s.answer({ exitCode: 1, stdout: '', stderr: 'claude-run-setup: no starter at /x\nmore' })
   await pressSetup(s.$)
   expect(s.w.toasts.at(-1)).toBe('restart: set up failed: claude-run-setup: no starter at /x')

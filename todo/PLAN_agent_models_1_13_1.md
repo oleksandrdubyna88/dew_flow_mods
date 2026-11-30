@@ -11,7 +11,11 @@
 > Epoch 1 · approved 2026-12-01 · by reviewers · state: open
 
   (The first plan for this version was the automatic restart; it moves to 1.13.2. This version is the owner's ask of
-  2026-12-01.)
+  2026-12-01. The coai plan round (proceed): the setup is a script, `bin/claude-run-setup.sh`, run with real arguments: paths
+  are single-quoted shell words, a new block is only appended (never a rewrite), an old block with another path is replaced
+  with `sed -i --follow-symlinks` after a backup; `copy` puts the same call on the clipboard as one command line. The coai
+  code round: the setup script runs from this loaded mod; the starter path is the marketplace clone only (without it, the
+  setup refuses: the mod's own folder is a versioned cache); a second press while it runs does nothing.)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
@@ -32,8 +36,9 @@ On "add these two lines to ~/.bashrc": "No. This must run automatically. Or the 
      alias claude-run='bash "<script>"'
      # <<< agent-models claude-run <<<
      ```
-     `<script>` is the marketplace clone's `…/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh` when it exists
-     (it follows updates), else this mod's own `bin/claude-run.sh`. A block already there: `already set up`. The toast then
+     `<script>` is the marketplace clone's `…/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh` (it follows
+     updates); without that copy the setup refuses and says why (this mod's own folder is a versioned cache an update removes).
+     The setup script itself always runs from this loaded mod. A block already there: `already set up`. The toast then
      says: `added to ~/.bashrc — open a new terminal and start claude; restart works there`.
   2. `copy the lines` puts the same block on the clipboard (`$.ui.copy`), and the toast says: `copied — paste into a terminal,
      press Enter, then open a new terminal`. (The copied text appends the block to the rc file only when it is not there.)

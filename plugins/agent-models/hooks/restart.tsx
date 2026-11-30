@@ -29,6 +29,7 @@ let isDetecting = false
 let ticks = CHECK_TICKS - 1 // the first check comes at the first tick
 let loaded: { claude?: string; mod?: string } | undefined
 let starterProblem: string | undefined
+let isSettingUp = false // a second press while the setup runs does nothing
 
 export function setRestartInteractive(value: boolean): void {
   isInteractive = value
@@ -194,27 +195,33 @@ export const MARKETPLACE_BIN = '.claude/plugins/marketplaces/dew-flow-mods/plugi
 /** A shell word in single quotes, safe for any character. */
 export const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
-/** The rc file (zsh: ~/.zshrc, else ~/.bashrc), its short name, and the bin folder: the marketplace clone (it follows updates) or this mod's own. */
-async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; bin: string }> {
+export const NO_MARKETPLACE = `restart: set up needs the dew-flow-mods marketplace copy (~/${MARKETPLACE_BIN}): this mod's own folder is replaced at each update`
+
+/**
+ * The rc file (zsh: ~/.zshrc, else ~/.bashrc) and its short name; the setup script from this loaded mod (the marketplace copy
+ * may be older); the starter from the marketplace clone, the one stable path that follows updates (this mod's own folder is a
+ * versioned cache an update removes). No marketplace starter: undefined.
+ */
+async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string }> {
   const home = await homeOf($)
   const isZsh = /zsh$/.test((await $.env.get('SHELL')) ?? '')
   const short = isZsh ? '~/.zshrc' : '~/.bashrc'
-  const market = `${home}/${MARKETPLACE_BIN}`
-  const bin = (await $.fs.exists(`${market}/claude-run.sh`).catch(() => false)) ? market : `${$.plugin.root.replace(/\/$/, '')}/bin`
-  return { rc: `${home}/${short.slice(2)}`, short, bin }
+  const starter = `${home}/${MARKETPLACE_BIN}/claude-run.sh`
+  const isThere = await $.fs.exists(starter).catch(() => false)
+  return { rc: `${home}/${short.slice(2)}`, short, setup: `${$.plugin.root.replace(/\/$/, '')}/bin/claude-run-setup.sh`, starter: isThere ? starter : undefined }
 }
 
 /** The one line that `copy` puts on the clipboard: the same call as `set up`. */
-export const setupLine = (p: { rc: string; bin: string }): string =>
-  `bash ${shellWord(`${p.bin}/claude-run-setup.sh`)} ${shellWord(p.rc)} ${shellWord(`${p.bin}/claude-run.sh`)}`
+export const setupLine = (p: { rc: string; setup: string; starter: string }): string =>
+  `bash ${shellWord(p.setup)} ${shellWord(p.rc)} ${shellWord(p.starter)}`
 
 export async function toggleRestartList($: EngineInterface, closeOthers: () => Promise<unknown>): Promise<void> {
   try {
     const isOpen = (await read($, restartView)).isOpen === true
     if (!isOpen) await closeOthers().catch(() => undefined)
     await update($, restartView, v => ({ ...v, isOpen: !isOpen }))
-  } catch {
-    // a refused read or write: the list stays as it was
+  } catch (error) {
+    say($, `restart: the list did not open: ${reasonLine(error)}`) // the list stays as it was
   }
 }
 
@@ -225,9 +232,15 @@ export async function closeRestartList($: EngineInterface): Promise<void> {
 /** `set up`: runs the setup script; says added, updated or already, or why not. Never rejects. */
 export async function pressSetup($: EngineInterface): Promise<void> {
   try {
-    if (!isInteractive) return
+    if (!isInteractive || isSettingUp) return
+    isSettingUp = true
     const p = await setupPaths($)
-    const r = await $.process.run(['bash', `${p.bin}/claude-run-setup.sh`, p.rc, `${p.bin}/claude-run.sh`], { timeoutMs: 10_000 })
+    if (p.starter === undefined) {
+      say($, NO_MARKETPLACE)
+      return
+    }
+    say($, `setting up ${p.short}…`)
+    const r = await $.process.run(['bash', p.setup, p.rc, p.starter], { timeoutMs: 10_000 })
     const word = r.stdout.trim()
     if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) {
       say($, `restart: set up failed: ${(r.stderr.trim() || `exit ${r.exitCode}`).split('\n')[0]}`)
@@ -236,13 +249,20 @@ export async function pressSetup($: EngineInterface): Promise<void> {
     say($, `${word === 'already' ? `already set up in ${p.short}` : `${word} in ${p.short}`} — ${AFTER_SETUP}`)
   } catch (error) {
     say($, `restart: set up failed: ${reasonLine(error)}`)
+  } finally {
+    isSettingUp = false
   }
 }
 
 /** `copy`: the setup call as one line on the clipboard, with what to do. Never rejects. */
 export async function pressCopy($: EngineInterface, surface?: RenderEvent['surface']): Promise<void> {
   try {
-    const r = await $.ui.copy({ text: setupLine(await setupPaths($)), surface })
+    const p = await setupPaths($)
+    if (p.starter === undefined) {
+      say($, NO_MARKETPLACE)
+      return
+    }
+    const r = await $.ui.copy({ text: setupLine({ ...p, starter: p.starter }), surface })
     say($, r.isCopied ? `copied — paste into a terminal, press Enter, then ${AFTER_SETUP}` : `restart: not copied (${r.reason})`)
   } catch (error) {
     say($, `restart: not copied: ${reasonLine(error)}`)
