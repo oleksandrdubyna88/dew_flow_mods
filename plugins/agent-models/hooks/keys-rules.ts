@@ -131,7 +131,7 @@ export const otherWindowsOf = (headers: Readonly<Record<string, string>> | undef
   for (const [name, value] of Object.entries(headers ?? {})) {
     const tag = OTHER_TAG.exec(name.toLowerCase())?.[1]
     const u = Number(value)
-    if (tag === undefined || tag === '5h' || tag === '7d' || !Number.isFinite(u) || u < 0 || u > 2) continue
+    if (tag === undefined || tag === '5h' || tag === '7d' || String(value).trim() === '' || !Number.isFinite(u) || u < 0 || u > 2) continue // an empty value is no reading
     const resetsAt = epochMs(header(headers, `${UNIFIED}${tag}-reset`))
     out[tag] = { used: Math.min(100, Math.round(u * 1000) / 10), at, ...(resetsAt === undefined ? {} : { resetsAt }) }
   }

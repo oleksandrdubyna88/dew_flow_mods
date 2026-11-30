@@ -58,6 +58,7 @@ test('N2 another window: the exact header match, the names, the draw after the w
     'anthropic-ratelimit-unified-7d-surpassed-threshold': '0.75',
     'anthropic-ratelimit-unified-fallback-percentage': '0.5',
     'anthropic-ratelimit-unified-odd-utilization': '42',
+    'anthropic-ratelimit-unified-7d_empty-utilization': ' ',
   }
   const other = otherWindowsOf(headers, 1000)
   expect(Object.keys(other).sort()).toEqual(['5h_fable', '7d_fable'])
