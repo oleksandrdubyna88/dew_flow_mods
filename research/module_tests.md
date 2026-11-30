@@ -9,7 +9,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
 At this writing: 157 tools tests (agent-models-extract 18, claude-keys-sync 3, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 502 mod cases in 23 test files. The commands print the current numbers; do not trust this line over them.
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 507 mod cases in 24 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 502 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 507 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -82,12 +82,15 @@ press its `normal login` row, which is the old button.
 1.11.1 adds G1-G9 in `tests/keys-guard.test.tsx`: an answered main-loop turn with no engine request seen marks the keys hidden
 (the organization's guard), the list says so and refuses picks, and the key readings are drawn in the limits line's parts and colors.
 
+1.11.2 adds N1-N4 in `tests/keys-rows.test.tsx`: the picked key in the account row at once (and never put back by an older
+answer), every limit window the headers carry (`Fable 70% left`), merged per tag and dropped after its reset or 7 days
+unseen, and one name per row.
+
 The harness cannot see where a transcript scroll goes (no `on('ui.scroll')` hook is reached by a press): a press is seen by
 the toast of the engine's rejection, and the target of a row is tested on `questionPress` and `pinPress` with a fake scroll.
 
-Known flake, R4: `tests/account-retry.test.tsx`, "R4 a timer a draw started was refused…", fails about one run in
-eight, in the 1.5.0 build too. A red run is a red run and is not re-run to get green. It is traced to the shared state
-it races on and fixed in the next mod version built here (`todo/README.md`).
+R4 (`tests/account-retry.test.tsx`, "a timer a draw started was refused…") was a flake: a period moved on before the timer asked
+for it fired nothing. Since 1.11.2 the test waits for the timer (`untilPeriod`) before each period; ten runs in a row were green.
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { accountWrites, band, base, identities, identityOf, SEC, spin, start, text, TURN } from './account-fixtures'
 import { ownClock } from './limits-fixtures'
+import { untilPeriod } from './wake-fixtures'
 
 // The tick's account retry (1.4.0) counts its own ticks and asks no clock; the timer starts from the first draw too.
 
@@ -65,7 +66,10 @@ test('R4 a timer a draw started was refused: the session start that follows star
   identities(on, [() => identityOf('dev@example.com')])
   const ui = await band($) // the first draw makes the refused timer
   await start($) // the session start must not trust it
-  for (let i = 0; i < 3; i += 1) await clk.tick(2 * SEC)
+  for (let i = 0; i < 3; i += 1) {
+    await untilPeriod(clk) // 1.11.2: the tick does more work now; a period moved on before the timer asked for it fired nothing (the R4 flake)
+    await clk.tick(2 * SEC)
+  }
   expect(lists, 'the session start made a timer that fires').toBe(3)
   await ui.unmount()
 })

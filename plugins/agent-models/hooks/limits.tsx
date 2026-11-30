@@ -139,10 +139,16 @@ const limitsParts = (v: Limits, now: number | null): Part[] =>
  * The two windows of a long-lived key (1.11.1, hooks/keys.tsx) in the limits line's own parts and colors:
  * `5h 85% left · resets in 2h 10m · week 86% left · resets Dec 1`. A missing window is left out; a missing reset is a dash.
  */
-export const windowParts = (fiveHour: { left: number; resetsAt?: number } | undefined, week: { left: number; resetsAt?: number } | undefined, now: number | null): Part[] =>
+export const windowParts = (
+  fiveHour: { left: number; resetsAt?: number } | undefined,
+  week: { left: number; resetsAt?: number } | undefined,
+  now: number | null,
+  others: readonly { name: string; left: number }[] = [], // 1.11.2: a model window, `Fable 96% left`, as the main line's last part
+): Part[] =>
   [
     ...(fiveHour === undefined ? [] : [segmentParts('5h', fiveHour.left), resetParts(fiveHour.resetsAt ?? null, now)]),
     ...(week === undefined ? [] : [segmentParts('week', week.left), [{ text: `resets ${weekResetText(week.resetsAt ?? null, now)}` }]]),
+    ...others.map(o => segmentParts(o.name, o.left)),
   ].flatMap((parts, i) => (i === 0 ? parts : [{ text: ' · ' }, ...parts]))
 
 /** The one line: `5h 87% left · resets in 1h 23m · week 74% left · resets Nov 27 · Fable 82% left`; an absent value is a dash with no `% left`. */

@@ -1,0 +1,88 @@
+import { expect, test } from 'claude-code/testing'
+
+import { keyAccountText, keysFetch, readingParts, readingView } from '../hooks/keys'
+import { isWorthWriting, mergeOther, otherName, otherWindowsOf, parseKeys, tokenHash } from '../hooks/keys-rules'
+import { apiAnswer, engineRequest, entry, keysWorld, mode, MODEL_URL, modOf, reading, spin } from './keys-fixtures'
+
+// 1.11.2 (todo/PLAN_agent_models_1_11_2.md, N1-N4): the picked key at once, every limit window, one name per row.
+
+const BAND = {
+  plugin: 'agent-models',
+  component: 'AbovePrompt',
+  requestId: 'band',
+  surface: 'terminal',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 40, bodyColumns: 160, scroll: { offset: 0, bodyRows: 39 }, view: {} },
+} as const
+const KEYS_REF = { plugin: 'agent-models', key: 'keys' } as const
+
+test('N1 an answer of the old key after a pick does not put it back into the account row', async ($, on) => {
+  const w = keysWorld(on, { api: () => ({ status: 200, headers: reading(0.1, 0.2) }) })
+  mode(w, 'k1', false)
+  entry(w, 'sess-1', 'k1', 100, '5000')
+  const m = modOf($, w)
+  let release: () => void = () => undefined
+  const held = new Promise<void>(r => { release = r })
+  const inFlight = keysFetch(m, { url: MODEL_URL, init: engineRequest }, async x => {
+    await held // a long answer of k1
+    return apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init)
+  })
+  await spin()
+  entry(w, 'sess-1', 'k2', 100, '5000') // the press took k2 meanwhile
+  mode(w, 'k2', false)
+  release()
+  await inFlight
+  const view = (await m.state.get(KEYS_REF)).value
+  expect(view?.current).toBeUndefined() // k1's late answer wrote no current
+})
+
+test('N1b a press on a key row shows the picked key in the account row at once, with its stored reading', async ($, on) => {
+  const w = keysWorld(on)
+  w.store.set('keys/reading/k2', { at: w.now, fiveHour: { used: 10 }, sevenDay: { used: 30 } })
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'login' })
+  await spin()
+  await ui.redraw()
+  await ui.press({ key: 'keys-k2' })
+  await spin()
+  await ui.redraw()
+  expect((await ui.findAll({ type: 'Text' })).some(t => t.text === 'k2 · two@example.com')).toBe(true)
+  await ui.unmount()
+})
+
+test('N2 another window: the exact header match, the names, the draw after the weekly part', () => {
+  const headers = {
+    'anthropic-ratelimit-unified-7d_fable-utilization': '0.3',
+    'anthropic-ratelimit-unified-7d_fable-reset': '2000600000',
+    'anthropic-ratelimit-unified-5h_fable-utilization': '0.1',
+    'anthropic-ratelimit-unified-7d-utilization': '0.5',
+    'anthropic-ratelimit-unified-7d-surpassed-threshold': '0.75',
+    'anthropic-ratelimit-unified-fallback-percentage': '0.5',
+    'anthropic-ratelimit-unified-odd-utilization': '42',
+    'anthropic-ratelimit-unified-7d_empty-utilization': ' ',
+  }
+  const other = otherWindowsOf(headers, 1000)
+  expect(Object.keys(other).sort()).toEqual(['5h_fable', '7d_fable'])
+  expect(other['7d_fable']).toEqual({ used: 30, at: 1000, resetsAt: 2_000_600_000_000 })
+  expect([otherName('7d_fable'), otherName('5h_fable'), otherName('weird')]).toEqual(['Fable', 'Fable 5h', 'weird'])
+  const view = readingView({ at: 1000, sevenDay: { used: 50 }, other }, 1000, tokenHash('t'))
+  const parts = readingParts(view, 1000)
+  expect(parts.map(p => p.text).join('')).toBe('week 50% left · resets — · Fable 70% left · Fable 5h 90% left')
+  expect(parts.filter(p => p.isValue === true).map(p => [p.text, p.color])).toEqual([['50%', '#f97316'], ['70%', '#22c55e'], ['90%', '#22c55e']])
+})
+
+test('N3 other windows merge per tag, drop after their reset or 7 days unseen; a new tag is worth a write', () => {
+  const prev = { '7d_fable': { used: 30, at: 0, resetsAt: 10_000 } }
+  expect(mergeOther(prev, {}, 5_000)).toEqual(prev) // a probe without it keeps it
+  expect(mergeOther(prev, {}, 10_000)).toBeUndefined() // its reset passed
+  expect(mergeOther({ x: { used: 1, at: 0 } }, {}, 7 * 24 * 60 * 60_000)).toBeUndefined() // not carried for 7 days
+  const a = { at: 0, sevenDay: { used: 5 } }
+  expect(isWorthWriting(a, { at: 1000, sevenDay: { used: 5 }, other: { '7d_fable': { used: 1, at: 1000 } } })).toBe(true)
+})
+
+test('N4 a key whose account is its label shows the name once; another account is still shown', () => {
+  const parsed = parseKeys(JSON.stringify([{ label: 'a@x.com', account: 'A@X.com ', token: 't1' }, { label: '200usd', account: 'me@x.com', token: 't2' }])) as { keys: { label: string; account: string }[] }
+  expect(parsed.keys.map(k => [k.label, k.account])).toEqual([['a@x.com', ''], ['200usd', 'me@x.com']])
+  const v = (label: string, account: string) => ({ isOpen: false, rows: [], mode: { pick: label, auto: false }, current: { label, account, text: '', age: '' } })
+  expect(keyAccountText(v('a@x.com', ''))).toBe('a@x.com')
+  expect(keyAccountText(v('200usd', 'me@x.com'))).toBe('200usd · me@x.com')
+})

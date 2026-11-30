@@ -16,7 +16,7 @@ import type { EngineInterface, HttpInit } from 'claude-code'
 
 import type { KeyReadingView, KeyRowView, KeysView } from '../types'
 import {
-  ageText, chooseKey, isModelRequest, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_DIR, KEYS_FILE, limitOf, MAX_PER_KEY, modeOf, NORMAL,
+  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_DIR, KEYS_FILE, limitOf, MAX_PER_KEY, modeOf, NORMAL,
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
@@ -177,9 +177,10 @@ async function noteAnswer($: EngineInterface, key: Key, status: number, headers:
   return writeReading($, key.label, (prev, now) => {
     const limit = limitOf(status, headers, now)
     const windows = windowsOf(headers)
+    const other = mergeOther(prev?.other, otherWindowsOf(headers, now), now)
     const isCleared = status === 200 && prev?.out !== undefined && startedAt > (prev.out.since ?? 0)
     const out = limit.isLimit ? { reason: 'rate_limit' as const, until: limit.until, tokenHash: hash, since: now } : isCleared ? undefined : prev?.out
-    return { at: now, ...(prev?.fiveHour === undefined ? {} : { fiveHour: prev.fiveHour }), ...(prev?.sevenDay === undefined ? {} : { sevenDay: prev.sevenDay }), ...windows, ...(out === undefined ? {} : { out }) }
+    return { at: now, ...(prev?.fiveHour === undefined ? {} : { fiveHour: prev.fiveHour }), ...(prev?.sevenDay === undefined ? {} : { sevenDay: prev.sevenDay }), ...windows, ...(other === undefined ? {} : { other }), ...(out === undefined ? {} : { out }) }
   }, force || limitOf(status, headers, 0).isLimit)
 }
 
@@ -291,7 +292,13 @@ export const readingView = (r: Reading | undefined, now: number, hash: string): 
   }
   const fiveHour = win(r?.fiveHour)
   const week = win(r?.sevenDay)
-  return { ...(fiveHour === undefined ? {} : { fiveHour }), ...(week === undefined ? {} : { week }) }
+  const others = Object.entries(mergeOther(r?.other, {}, now) ?? {}).map(([tag, w]) => ({ name: otherName(tag), left: Math.max(0, Math.min(100, Math.round(100 - w.used))) }))
+  return { ...(fiveHour === undefined ? {} : { fiveHour }), ...(week === undefined ? {} : { week }), ...(others.length === 0 ? {} : { others }) }
+}
+
+async function isInUse($: EngineInterface, sid: string, label: string): Promise<boolean> {
+  const entry = await $.store.get(KEY_STORE.session + sid)
+  return isSessionEntry(entry) && entry.key === label
 }
 
 async function showCurrent($: EngineInterface, key: Key, reading: Reading | undefined): Promise<void> {
@@ -383,7 +390,8 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
       const { status, headers } = last.value
       const sent: Key = key
       const reading = await noteAnswer($, sent, status, headers, false, startedAt).catch(() => undefined)
-      await showCurrent($, sent, reading).catch(() => undefined)
+      // only for the key this session uses now: an older request's answer after a pick never puts the old key back
+      if (await isInUse($, sid, sent.label).catch(() => false)) await showCurrent($, sent, reading).catch(() => undefined)
       const limit = limitOf(status, headers, await $.clock.now())
       let isRefused = limit.isLimit
       if (!limit.isLimit && status === 401) {
@@ -560,6 +568,14 @@ async function pickKey($: EngineInterface, label: string): Promise<void> {
     return
   }
   await setMode($, m => ({ ...m, pick: label }))
+  // 1.11.2: the account row shows the picked key at once, with its last reading, not one answer later
+  try {
+    const file = await loadKeys($)
+    const key = 'keys' in file ? file.keys.find(k => k.label === label) : undefined
+    if (key !== undefined && (await isInUse($, await $.session.id(), label))) await showCurrent($, key, await readingOf($, label))
+  } catch {
+    // the row shows it after the next answer
+  }
 }
 
 async function pressNormal($: EngineInterface, isNormalNow: boolean, startLogin: () => Promise<unknown>): Promise<void> {
@@ -594,8 +610,8 @@ export const readingParts = (r: KeyReadingView | undefined, now: number | null):
     const until = r.out.until === undefined ? undefined : new Date(r.out.until).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
     return [{ text: r.out.reason === 'auth' ? 'out: the key was refused' : `out until ${until ?? '—'}`, isValue: true, color: CLOSE_COLOR }]
   }
-  if (r?.fiveHour === undefined && r?.week === undefined) return [{ text: 'no reading' }]
-  return windowParts(r?.fiveHour, r?.week, now)
+  if (r?.fiveHour === undefined && r?.week === undefined && (r?.others ?? []).length === 0) return [{ text: 'no reading' }]
+  return windowParts(r?.fiveHour, r?.week, now, r?.others)
 }
 
 export function keyReadingLine(v: KeysView): string | undefined {
@@ -606,7 +622,7 @@ export function keyReadingLine(v: KeysView): string | undefined {
 export function coloredReading($: EngineInterface, e: RenderEvent, r: KeyReadingView | undefined, now: number | null, isDim = false) {
   const { Text } = $.ui.resolve(e)
   const parts = readingParts(r, now)
-  return <Text dimColor={isDim || (r?.fiveHour === undefined && r?.week === undefined && r?.out === undefined)}>{parts.map(p => (p.isValue === undefined ? p.text : <Text color={isDim ? undefined : p.color}>{p.text}</Text>))}</Text>
+  return <Text dimColor={isDim || (r?.fiveHour === undefined && r?.week === undefined && r?.out === undefined && (r?.others ?? []).length === 0)}>{parts.map(p => (p.isValue === undefined ? p.text : <Text color={isDim ? undefined : p.color}>{p.text}</Text>))}</Text>
 }
 
 export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startLogin: () => Promise<unknown>, now: number | null) {
