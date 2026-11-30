@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { endKeysSession, keyAccountText, keysFetch, readingParts, readingView, setKeysInteractive } from '../hooks/keys'
+import { endKeysSession, keyAccountText, keysFetch, NORMAL_FALLBACK, readingParts, readingView, setKeysInteractive } from '../hooks/keys'
 import { isWorthWriting, mergeOther, otherName, otherWindowsOf, parseKeys, tokenHash } from '../hooks/keys-rules'
 import { apiAnswer, engineRequest, entry, keysWorld, mode, MODEL_URL, modOf, reading, spin } from './keys-fixtures'
 
@@ -141,4 +141,61 @@ test('K11b a /clear carries a saved normal login too: the new session does not f
   await keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
   expect(w.store.get('keys/mode/sess-2')).toEqual({ pick: null, auto: false })
   expect(w.sent.at(-1)?.token).toBe('[redacted]')
+})
+
+// 1.13.2: the key told at the top right once per change (todo/PLAN_agent_models_1_13_2.md, M4)
+test('M4 the first key, a manual pick and the fall back to the normal login are each told once; the same key again tells nothing', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  await endKeysSession(m, w.sid, 'other') // a clean start of what was told
+  const req = () => keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
+  const keyNotes = () => w.toasts.filter(t => t.startsWith('key:'))
+  await req()
+  const first = keyNotes()
+  expect(first).toHaveLength(1)
+  expect(first[0]).toMatch(/^key: k\d$/)
+  await req()
+  expect(keyNotes()).toHaveLength(1)
+  const firstKey = first[0]!.slice(5)
+  const other = firstKey === 'k2' ? 'k3' : 'k2'
+  mode(w, other, false) // a manual pick: auto off, this key
+  await req()
+  expect(keyNotes().at(-1)).toBe(`key: ${firstKey} → ${other}`)
+  expect(w.toasts.join('\n')).not.toContain('tok-')
+  mode(w, null, true)
+  w.store.delete(`keys/mode/${w.sid}`)
+  for (const k of ['k1', 'k2', 'k3']) w.store.set(`keys/reading/${k}`, { at: w.now, out: { reason: 'rate_limit', until: w.now + 60_000, tokenHash: tokenHash(`tok-${k === 'k1' ? 'one' : k === 'k2' ? 'two' : 'three'}`) } })
+  await req()
+  expect(keyNotes().at(-1)).toBe(`key: ${other} → ${NORMAL_FALLBACK}`)
+  await endKeysSession(m, w.sid, 'other')
+})
+
+test('M4b a -p run tells no key', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  await endKeysSession(m, w.sid, 'other')
+  mode(w, null, true)
+  setKeysInteractive(false)
+  try {
+    await keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
+  } finally {
+    setKeysInteractive(true)
+  }
+  expect(w.toasts.filter(t => t.startsWith('key:'))).toEqual([])
+  await endKeysSession(m, w.sid, 'other')
+})
+
+test('M4c a /clear goes on from the key last told: the new id tells nothing for the same key', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  await endKeysSession(m, w.sid, 'other')
+  mode(w, 'k2', false)
+  const req = () => keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
+  await req()
+  expect(w.toasts.filter(t => t.startsWith('key:'))).toEqual(['key: k2'])
+  await endKeysSession(m, w.sid, 'clear')
+  w.sid = 'sess-after-clear'
+  await req()
+  expect(w.toasts.filter(t => t.startsWith('key:'))).toEqual(['key: k2'])
+  await endKeysSession(m, w.sid, 'other')
 })

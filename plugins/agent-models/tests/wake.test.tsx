@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { WAKE_GUARD_TICKS } from '../hooks/wake'
+import { WAKE_GUARD_TICKS, WAKE_SENT_NOTE } from '../hooks/wake'
 import { COMPOSER, submitOf } from './asked-fixtures'
 
 import {
@@ -111,7 +111,7 @@ test('W4 a tick before nextAt sends nothing; the tick at nextAt sends once and m
   expect(w.sent, 'a tick before the next due time sends nothing').toHaveLength(1)
   held.release()
   await spin()
-  expect(wakeToasts(w).at(-1)).toBe('wake: sent')
+  expect(wakeToasts(w).at(-1)).toBe(WAKE_SENT_NOTE)
   expect(lastWake(w)).not.toBeNull()
   await ui.unmount()
 })

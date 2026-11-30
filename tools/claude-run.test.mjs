@@ -24,6 +24,7 @@ const world = () => {
   const fake = `#!/usr/bin/env bash
 log="${root}/log"; plan="${root}/plan"
 echo "$(pwd)|$*|$([ "$AGENT_MODELS_RUN_PID" = "$PPID" ] && echo ok || echo bad)" >> "$log"
+echo "\${AGENT_MODELS_RESUMED:-}" >> "${root}/resumed"
 line=$(head -n 1 "$plan"); sed -i '1d' "$plan"
 body=\${line% *}; code=\${line##* }
 if [ "$body" != "-" ]; then
@@ -131,4 +132,11 @@ test('S1 the starter refuses to run itself as claude', () => {
   const r = w.run([], ['- 0'])
   assert.equal(r.status, 2)
   assert.match(r.stderr, /is this script itself/)
+})
+
+test("S1 1.13.2: a resumed launch passes the session id in AGENT_MODELS_RESUMED; the first launch and a plain restart pass none", () => {
+  const w = world()
+  const r = w.run([], [`${marker(w)} 0`, `${marker(w, { turns: 0 })} 0`, "- 0"])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(fs.readFileSync(path.join(w.root, "resumed"), "utf8").split("\n").slice(0, 3), ["", "abc-123", ""])
 })

@@ -11,6 +11,7 @@ import type { Wake } from '../types'
 import { limitsClock, MINUTE_MS, minutesLeft, resetText } from './limits'
 import { LOGIN_COLOR, reasonLine } from './prompts'
 import { submitRefusal } from './tasks'
+import { note } from './notes'
 
 export const WAKE_MS = 60 * MINUTE_MS // 1.12.0: every hour, counted from the last activity
 export const WAKE_LOST_MS = 2 * WAKE_MS // a wake prompt that has not settled after two intervals counts as lost (the person may have removed it from the queue)
@@ -31,6 +32,7 @@ const wake = atom({ plugin: 'agent-models', key: 'wake' } as const, null as Wake
 // 1.12.0: the person turned the wake off in this session (it is on by default). Written before the wake goes off; a /clear keeps it.
 const wakeOff = atom({ plugin: 'agent-models', key: 'wakeOff' } as const, false)
 
+let isOnTold = false // 1.13.2: the "wake: on" message, once per process
 let isInteractive = true // a `-p` run (session.start with isInteractive false) never arms the wake by default
 let isBusy = false // a main-loop turn runs: a long turn is not an hour of quiet, so no wake is claimed meanwhile
 
@@ -66,12 +68,13 @@ export const wakeLabel = (w: Wake, now: number | null): string => {
 
 // A toast that is refused is not a failure of the wake.
 function say($: EngineInterface, text: string): void {
-  try {
-    $.ui.toast(text)
-  } catch {
-    // the surface has no toast
-  }
+  note($, text) // 1.13.2: for NOTE_MS, at the top right
 }
+
+/** The wake prompt as the message quotes it: its first words. */
+export const wakeQuote = (text: string): string => (text.length > 40 ? `«${text.slice(0, 40).trimEnd()}…»` : `«${text}»`)
+export const WAKE_ON_NOTE = `wake: on — after 1 hour of quiet it sends ${wakeQuote(WAKE_TEXT)}; press wake to turn it off`
+export const WAKE_SENT_NOTE = `wake: sent ${wakeQuote(WAKE_TEXT)} — the next after 1 hour of quiet`
 
 // The press: off arms the next fire at now + 1 h and clears the off mark; on turns it off, writing the off mark FIRST (the atom, then the
 // store), so a tick in between cannot arm it again; a refused mark write keeps the wake on and says why. A refused clock or state write
@@ -128,7 +131,15 @@ async function armByDefault($: EngineInterface): Promise<void> {
     }
     const now = await limitsClock($) // the clock is asked only when the wake is about to be armed
     if (now === null) return
-    await update($, wake, w => w ?? { nextAt: now + WAKE_MS, minute: FULL_MINUTES })
+    let isArmed = false
+    await update($, wake, w => {
+      isArmed = w === null // a retried update (the state moved in between) decides again
+      return w ?? { nextAt: now + WAKE_MS, minute: FULL_MINUTES }
+    })
+    if (isArmed && !isOnTold) {
+      isOnTold = true // once per process: a /clear or a resume arms it again without a new message
+      say($, WAKE_ON_NOTE) // 1.13.2: told when it turns itself on
+    }
   } catch {
     // a refused id, store or state call: nothing is armed; the next tick tries again
   }
@@ -183,7 +194,7 @@ function send($: EngineInterface, now: number): void {
   void (async () => {
     try {
       const refusal = submitRefusal(await $.prompt.submit({ text: WAKE_TEXT, asUser: true }))
-      say($, refusal === undefined ? 'wake: sent' : `wake: ${refusal}`)
+      say($, refusal === undefined ? WAKE_SENT_NOTE : `wake: ${refusal}`)
     } catch (error) {
       say($, `wake: ${reasonLine(error)}`)
     } finally {

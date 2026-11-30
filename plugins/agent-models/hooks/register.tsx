@@ -12,6 +12,7 @@ import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settl
 import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
+import { tellUpdate } from './notes'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
@@ -339,6 +340,7 @@ export const register: Register = on => {
     setKeysInteractive(e.isInteractive) // nor gets the default auto
     setRestartInteractive(e.isInteractive) // 1.13.0: nor a restart button that acts
     void detectStarter($) // 1.13.0: started by claude-run? (the variables leave this process either way)
+    void tellUpdate($, e.isInteractive) // 1.13.2: a new version is told once
     const result = await next(e)
     if (ticking === undefined) {
       drawTicking?.cancel()

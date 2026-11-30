@@ -1,0 +1,71 @@
+// Messages at the top right (1.13.2, todo/PLAN_agent_models_1_13_2.md): `$.ui.toast` boxes over the transcript's top right corner,
+// shown for NOTE_MS. This file holds the message call, the version compare, the short "what is new" table and the update message
+// told once per OS user (`$.store` notes/seenVersion), in the first interactive session that loads a new version.
+import type { EngineInterface } from 'claude-code'
+
+export const NOTE_MS = 15_000
+/** This mod's version, equal to plugin.json (tools/mod-version.test.mjs holds them equal): read with no file read at the start. */
+export const MOD_VERSION = '1.13.2'
+const SEEN_KEY = 'notes/seenVersion'
+const MAX_LINES = 4
+
+/** One message for NOTE_MS; false when the surface refused it (then nothing that depends on it being seen is recorded). */
+export function note($: EngineInterface, text: string): boolean {
+  try {
+    $.ui.toast(text, { timeoutMs: NOTE_MS })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** `a.b.c` newer than `x.y.z`, by numbers; anything not a version is not newer. */
+export const isNewer = (a: string | undefined, b: string | undefined): boolean => {
+  const parse = (v: string | undefined) => (v !== undefined && /^\d+(\.\d+)*/.test(v) ? v.match(/^\d+(\.\d+)*/)![0].split('.').map(Number) : undefined)
+  const x = parse(a)
+  const y = parse(b)
+  if (x === undefined || y === undefined) return false
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0)
+    if (d !== 0) return d > 0
+  }
+  return false
+}
+
+/** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
+export const WHATS_NEW: readonly (readonly [string, string])[] = [
+  ['1.13.2', 'messages here: a mod update, the hourly wake, a key switch, a restored session'],
+  ['1.13.1', 'restart ▾ sets up the starter in one press, or copies the line'],
+  ['1.13.0', 'restart brings the same session back; restart ↑ marks a newer Claude or mod'],
+  ['1.12.0', 'the wake is on by default (after 1 hour of quiet); auto key choice is on with more than one key'],
+  ['1.11.0', 'long-lived keys: login ▾ picks a key; auto switches at a limit'],
+]
+
+/** The update message: the header, then up to MAX_LINES lines of the versions after `seen` up to `loaded`, newest first; with nothing recorded, the loaded version's line. */
+export const updateText = (seen: string | undefined, loaded: string): string => {
+  // nothing recorded (the first version that records, or a new user): only the loaded version's own line
+  const lines = (seen === undefined ? WHATS_NEW.filter(([v]) => v === loaded) : WHATS_NEW.filter(([v]) => isNewer(v, seen) && !isNewer(v, loaded))).slice(0, MAX_LINES)
+  const head = seen === undefined ? `agent-models ${loaded}` : `agent-models updated ${seen} → ${loaded}`
+  return [head, ...lines.map(([v, t]) => `${v}: ${t}`)].join('\n')
+}
+
+let isTold = false
+
+/** At the session start of an interactive session, once per process: a version newer than the one last shown is told; the store moves only when the message was shown. Never rejects. */
+export async function tellUpdate($: EngineInterface, isInteractive: boolean, loaded = MOD_VERSION): Promise<void> {
+  if (!isInteractive || isTold) return
+  isTold = true
+  try {
+    const seen = await $.store.get(SEEN_KEY)
+    const seenText = typeof seen === 'string' ? seen : undefined
+    if (seenText !== undefined && !isNewer(loaded, seenText)) return
+    if (note($, updateText(seenText, loaded))) await $.store.set(SEEN_KEY, loaded)
+  } catch {
+    // a refused store: no message, nothing recorded; the next process tries again
+  }
+}
+
+/** For the tests: a new process. */
+export function resetNotes(): void {
+  isTold = false
+}

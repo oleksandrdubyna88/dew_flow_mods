@@ -21,6 +21,14 @@ The wake (1.12.0) is on when a session starts; a press turns it off for that ses
 prompt it sends `проверь, что все начатое делается как нужно и продолжай автономно все что можешь`. A running turn is not
 quiet. A `-p` run has no wake.
 
+### Messages at the top right (1.13.2)
+
+Short messages over the transcript's top right corner, 15 s each (a click takes one off), never in a `-p` run:
+- the first session after an update: `agent-models updated <old> → <new>` and one line per version;
+- a newer Claude Code or mod installed but not loaded: `… is installed — press restart to load it`;
+- the wake: when it turns itself on at the start, and each time it sends;
+- the key: the first key of a session, a pick, a switch at a limit, the normal login when no key has room.
+
 ### Restart (1.13.0)
 
 The `restart` button ends the session and starts it again on the same session (`--resume`), in the same folder. The tasks,
@@ -31,7 +39,8 @@ Set up once (1.13.1): while Claude was not started through the starter, the butt
   `claude-run` (a backup `<file>.agent-models-backup` first; a second press changes nothing; an old block is replaced);
 - `copy the lines`: the same setup as one command line on the clipboard, to paste into a terminal and run.
 
-Then open a new terminal and start `claude`. (`claude-run claude-as <label> …` starts with a long-lived key.) Windows
+Then open a new terminal and start `claude`. After a restart, a message at the top right says `restart: session <id> restored
+in <folder>`. (`claude-run claude-as <label> …` starts with a long-lived key.) Windows
 (PowerShell) is not supported yet. While a
 turn runs, a press waits for the next press; with running subagents, a second press within 10 s is needed. Background shell jobs of the session (`run_in_background`) end
 with the restart, with no question: start long jobs detached (for example `systemd-run --user`). When a newer Claude
