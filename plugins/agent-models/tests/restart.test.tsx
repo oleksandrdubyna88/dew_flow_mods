@@ -48,7 +48,7 @@ const modOf = (w: World): EngineInterface => {
   const state = new Map<string, { value: unknown; version: number }>()
   const fake = {
     plugin: { root: '/plugin' },
-    session: { id: async () => 'sess-r', cwd: async () => '/work/repo', turns: async () => 3, version: async () => ({ version: '2.1.332' }) },
+    session: { id: async () => 'sess-r', cwd: async () => '/work/repo/sub', root: async () => '/work/repo', turns: async () => 3, version: async () => ({ version: '2.1.332' }) },
     process: {
       hookEnv: async () => ({ CLAUDE_PID: '4242' }),
       run: async () => (w.link instanceof Error ? Promise.reject(w.link) : { exitCode: 0, stdout: w.link, stderr: '' }),
@@ -57,7 +57,7 @@ const modOf = (w: World): EngineInterface => {
       get: async (name: string) => w.env.get(name),
       set: async (name: string, value: string | undefined) => void (value === undefined ? w.env.delete(name) : w.env.set(name, value)),
     },
-    clock: { now: async () => w.now },
+    clock: { now: async () => w.now, sleep: async () => undefined },
     ui: { toast: (text: string) => void w.toasts.push(text) },
     agent: { list: async () => (w.agents instanceof Error ? Promise.reject(w.agents) : w.agents) },
     command: {
@@ -104,7 +104,7 @@ test('B0 parentPid reads field 4 after a name with spaces and parentheses; isNew
   expect(isNewer('x', '1.0.0')).toBe(false)
 })
 
-test('B1 started by the starter: the run id is kept, both variables leave; a press writes the marker and runs exit', async () => {
+test('B1 started by the starter: the run id is kept, both variables leave; a press writes the marker (the root, not a shell cd) and runs exit', async () => {
   const w = worldOf()
   const $ = modOf(w)
   await detectStarter($)
@@ -216,4 +216,22 @@ test('B2d a refused exit whose marker cannot be emptied says that an exit now re
   await detectStarter($)
   await pressRestart($)
   expect(w.toasts.at(-1)).toContain('an exit now restarts')
+})
+
+test('B2e an empty XDG_RUNTIME_DIR counts as unset, as in the starter', async () => {
+  const w = worldOf()
+  w.env.set('XDG_RUNTIME_DIR', '')
+  const $ = modOf(w)
+  await detectStarter($)
+  await pressRestart($)
+  expect(w.writes.at(-1)?.path).toBe(`${HOME}/.cache/agent-models/restart/${RUN}.json`)
+})
+
+test('B3d a starter whose check cannot read /proc says that, not "needs claude-run"', async () => {
+  const w = worldOf()
+  w.files.delete('/proc/4242/stat')
+  const $ = modOf(w)
+  await detectStarter($)
+  await pressRestart($)
+  expect(w.toasts.at(-1)).toContain('the starter could not be checked')
 })

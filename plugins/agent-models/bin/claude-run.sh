@@ -41,12 +41,12 @@ safe_args() {
     shift
     case "$a" in
       --model | --permission-mode)
-        [ $# -gt 0 ] || { printf '%s\0' "${out[@]+"${out[@]}"}"; return; }
+        [ $# -gt 0 ] || break # a flag with no value: keep what came before
         out+=("$a" "$1")
         shift
         ;;
       --add-dir | --plugin-dir | --settings | --mcp-config)
-        [ $# -gt 0 ] || { printf '%s\0' "${out[@]+"${out[@]}"}"; return; }
+        [ $# -gt 0 ] || break
         out+=("$a" "$(full_path "$1")")
         shift
         ;;
@@ -54,6 +54,7 @@ safe_args() {
       --add-dir=* | --plugin-dir=* | --settings=* | --mcp-config=*) out+=("${a%%=*}=$(full_path "${a#*=}")") ;;
       --dangerously-skip-permissions | --verbose | --debug) out+=("$a") ;;
       -p | --print | -c | --continue | --fork-session) ;;
+      --resume=* | --session-id=*) ;;
       -r | --resume | --session-id)
         [ $# -gt 0 ] && case "$1" in -*) ;; *) shift ;; esac
         ;;
@@ -84,7 +85,10 @@ while :; do
   turns=$(printf '%s' "$m" | sed -n 's/.*"turns":\([0-9]*\).*/\1/p')
   now=$(($(date +%s) * 1000))
   [ -n "$sid" ] && [ -n "$at" ] && [ $((now - at)) -le 120000 ] || exit "$code"
-  [ -n "$cwd" ] && cd "$cwd" 2>/dev/null
+  if [ -n "$cwd" ] && ! cd "$cwd" 2>/dev/null; then
+    echo "claude-run: cannot go to the session folder '$cwd'; start it by hand there: claude --resume $sid" >&2
+    exit "$code"
+  fi
   kept=()
   while IFS= read -r -d '' x; do kept+=("$x"); done < <(safe_args "${args[@]+"${args[@]}"}")
   if [ "${turns:-1}" = 0 ]; then

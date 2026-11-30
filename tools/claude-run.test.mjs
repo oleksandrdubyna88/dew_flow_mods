@@ -37,7 +37,8 @@ exit "$code"
   fs.writeFileSync(path.join(bin, 'claude-as'), fake.replace('|$*|', '|as $*|'), { mode: 0o755 })
   const run = (args, plan) => {
     fs.writeFileSync(path.join(root, 'plan'), plan.join('\n') + '\n')
-    const r = spawnSync('bash', [SCRIPT, ...args], { cwd: root, env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, XDG_RUNTIME_DIR: runtime }, encoding: 'utf8' })
+    // never the real PATH: a test must not reach the real claude
+    const r = spawnSync('bash', [SCRIPT, ...args], { cwd: root, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, XDG_RUNTIME_DIR: runtime }, encoding: 'utf8' })
     const log = fs.existsSync(path.join(root, 'log')) ? fs.readFileSync(path.join(root, 'log'), 'utf8').trim().split('\n') : []
     return { status: r.status, stderr: r.stderr, log }
   }
@@ -99,4 +100,35 @@ test('S1 a relative path argument is read against the launch folder after the re
   const r = w.run(['--add-dir', 'proj', '--settings={"a":1}', '--plugin-dir=mods/x', '--mcp-config', '/abs/m.json'], [`${marker(w)} 0`, '- 0'])
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.log[1], `${w.work}|--resume abc-123 --add-dir ${w.root}/proj --settings={"a":1} --plugin-dir=${w.root}/mods/x --mcp-config /abs/m.json|ok`)
+})
+
+test('S1 --resume=<id> and --session-id=<id> are dropped, not unknown; a flag with no value keeps what came before (no empty argument)', () => {
+  const w = world()
+  const r = w.run(['--model', 'opus', '--resume=old', '--session-id=x', '--permission-mode'], [`${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.log[1], `${w.work}|--resume abc-123 --model opus|ok`)
+  const w2 = world()
+  const r2 = w2.run(['--model'], [`${marker(w2)} 0`, '- 0'])
+  assert.equal(r2.log[1], `${w2.work}|--resume abc-123|ok`) // not "--resume abc-123 " with an empty prompt
+})
+
+test('S1 a session folder that cannot be entered stops with the folder and the id; a folder with spaces works', () => {
+  const w = world()
+  const r = w.run([], [`${marker(w, { cwd: '/no/such dir' })} 0`])
+  assert.equal(r.status, 0)
+  assert.match(r.stderr, /cannot go to the session folder '\/no\/such dir'.*--resume abc-123/)
+  assert.equal(r.log.length, 1)
+  const w2 = world()
+  fs.mkdirSync(path.join(w2.root, 'my repo'))
+  const r2 = w2.run([], [`${marker(w2, { cwd: path.join(w2.root, 'my repo') })} 0`, '- 0'])
+  assert.equal(r2.log[1], `${w2.root}/my repo|--resume abc-123|ok`)
+})
+
+test('S1 the starter refuses to run itself as claude', () => {
+  const w = world()
+  fs.rmSync(path.join(w.root, 'bin', 'claude'))
+  fs.symlinkSync(SCRIPT, path.join(w.root, 'bin', 'claude'))
+  const r = w.run([], ['- 0'])
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /is this script itself/)
 })

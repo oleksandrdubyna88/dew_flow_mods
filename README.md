@@ -28,9 +28,11 @@ the key choice and the wake choice come back; the pins do not. It needs the star
 example in `~/.bashrc`:
 
     alias claude='bash ~/.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'
+    alias claude-run='bash ~/.claude/plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin/claude-run.sh'
 
 (`claude-run claude-as <label> …` starts with a long-lived key.) Without the starter the button is dim and says so. While a
-turn runs, a press waits for the next press; with running subagents, a second press within 10 s is needed. When a newer Claude
+turn runs, a press waits for the next press; with running subagents, a second press within 10 s is needed. Background shell jobs of the session (`run_in_background`) end
+with the restart, with no question: start long jobs detached (for example `systemd-run --user`). When a newer Claude
 Code or a newer version of this mod is installed, the button says `restart ↑ <version>`. Linux and WSL only (it reads `/proc`).
 The automatic restart comes in a later version.
 

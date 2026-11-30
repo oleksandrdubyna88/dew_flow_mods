@@ -20,6 +20,7 @@ export const AFTER_TURN = 'restart: a turn runs — press again when it ends'
 export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
 const CONFIRM_MS = 10_000
+const REFUSED_GRACE_MS = 5_000
 const PLUGIN_ID = 'agent-models@dew-flow-mods'
 
 let isInteractive = true
@@ -27,6 +28,7 @@ let isBusy = false
 let isDetecting = false
 let ticks = CHECK_TICKS - 1 // the first check comes at the first tick
 let loaded: { claude?: string; mod?: string } | undefined
+let starterProblem: string | undefined
 
 export function setRestartInteractive(value: boolean): void {
   isInteractive = value
@@ -71,9 +73,13 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     if (run === undefined || runPid === undefined) return
     await $.env.set('AGENT_MODELS_RUN', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RUN_PID', undefined).catch(() => undefined)
-    const pid = (await $.process.hookEnv()).CLAUDE_PID
-    const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
-    if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) await update($, restartRun, () => ({ run }))
+    try {
+      const pid = (await $.process.hookEnv()).CLAUDE_PID
+      const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
+      if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) await update($, restartRun, () => ({ run }))
+    } catch (error) {
+      starterProblem = `restart: the starter could not be checked (${reasonLine(error)})` // a starter is there: say why it is not used
+    }
   } catch {
     // no starter known: the button says how to start one
   } finally {
@@ -128,7 +134,7 @@ export async function pressRestart($: EngineInterface): Promise<void> {
     if (!isInteractive) return
     const run = await read($, restartRun)
     if (run === null) {
-      say($, NO_STARTER)
+      say($, starterProblem ?? NO_STARTER)
       return
     }
     if (isBusy) {
@@ -150,19 +156,23 @@ export async function pressRestart($: EngineInterface): Promise<void> {
       say($, agentsRunning(agents))
       return
     }
-    const base = (await $.env.get('XDG_RUNTIME_DIR')) ?? `${await homeOf($)}/.cache`
+    const base = ((await $.env.get('XDG_RUNTIME_DIR')) || undefined) ?? `${await homeOf($)}/.cache` // empty counts as unset, as in the starter
     const path = `${base.replace(/\/$/, '')}/agent-models/restart/${run.run}.json`
     const marker = {
       sessionId: await $.session.id(),
-      cwd: await $.session.cwd(),
+      cwd: await $.session.root(), // the project root: a shell `cd` does not move it, and the transcript is found from it
       pid: Number((await $.process.hookEnv()).CLAUDE_PID ?? 0),
       at: now,
       turns: await $.session.turns(),
     }
     await $.fs.write(path, JSON.stringify(marker))
+    say($, 'restart: the session ends when it is idle, then starts again')
     try {
       await $.command.run({ command: 'exit' })
     } catch (error) {
+      // A rejection can also come while the exit tears the session down: the marker is emptied only if this process still
+      // lives after a few seconds (a sleep never ends in a process that has exited).
+      await $.clock.sleep(REFUSED_GRACE_MS)
       const cleared = await $.fs.write(path, '{}').then(() => true, () => false) // the starter takes an emptied marker for none
       say($, `restart: the exit was refused: ${reasonLine(error)}${cleared ? '' : ` — the restart marker stays for 2 minutes: an exit now restarts (${path})`}`)
     }
