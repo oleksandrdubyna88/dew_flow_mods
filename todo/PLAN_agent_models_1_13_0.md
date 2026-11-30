@@ -17,7 +17,11 @@
   order and where the 3 users are. Accepted for this cut: the starter's variables checked against the parent pid and removed
   from child processes; a marker with the session id, cwd, pid and time, removed when the exit is refused; a session with no
   turn starts new; an allow-list of arguments; the starter never calls itself and works with `claude-as`; the pins do not come
-  back (they are kept in memory only); the version check reads the launcher link, not a binary run.)
+  back (they are kept in memory only); the version check reads the launcher link, not a binary run. The coai plan round
+  (proceed, 5 findings): accepted the supported platforms named (Linux and WSL, through `/proc`; `claude-as` ends with `exec`,
+  so the starter stays the direct parent) and relative path arguments read against the launch folder (test S1); declined the
+  copy-proof pin (the mod's home is this repo since 1.6.0), a marker after a crash (the person asked for the session back) and a
+  real-engine restart test (it needs the real HOME; the owner check names all three restored choices).)
 
 ## Goal (the owner's words, 2026-11-30, translated from Russian)
 
@@ -57,6 +61,7 @@ now." (The auto mode is 1.13.1.)
     not (the pins are kept only in memory).
 - **Without the starter:** the button is dim, and a press says `restart needs Claude started with claude-run (see README)`.
 - **Never in a `-p` run.**
+- **Platforms:** Linux and WSL (the parent check reads `/proc`). Elsewhere the button is dim, with the reason.
 
 ### C. The mark "a restart is needed"
 
@@ -75,7 +80,8 @@ now." (The auto mode is 1.13.1.)
 
 - **S1** (`tools/claude-run.test.mjs`, a fake `claude`): no marker ends with the child's code; a marker resumes the session id in
   its folder with the allowed arguments; a prompt and `-p`/`-c`/`-r` are dropped; an unknown argument keeps none; a marker with
-  no turn starts plain; a stale or broken marker ends; a quick failed resume stops; `claude-as` is kept in front.
+  no turn starts plain; a stale or broken marker ends; a quick failed resume stops; `claude-as` is kept in front; a relative
+  path argument is read against the launch folder.
 - **B1** The button with the starter (variables, parent pid): a press writes the marker and runs `exit`; the variables are removed.
 - **B2** A refused exit empties the marker and says why; a running turn defers; running agents need a second press.
 - **B3** Without the starter, or a wrong parent pid: dim, with the reason; a `-p` run shows no button.
@@ -83,7 +89,8 @@ now." (The auto mode is 1.13.1.)
 
 ## Owner checks (after the release)
 
-1. Add the alias line from the README, start Claude, press `restart`: the same session comes back.
+1. Add the alias line from the README, start Claude, press `restart`: the same session comes back, with its tasks, its key
+   choice and its wake choice.
 2. After a Claude update, the button says `restart ↑ <version>`.
 
 ## Definition of done

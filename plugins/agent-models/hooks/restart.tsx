@@ -123,7 +123,7 @@ function say($: EngineInterface, text: string): void {
 }
 
 /** The press: with the starter, write the marker and end the session (the starter resumes it); without, say how. Never rejects. */
-async function pressRestart($: EngineInterface): Promise<void> {
+export async function pressRestart($: EngineInterface): Promise<void> {
   try {
     if (!isInteractive) return
     const run = await read($, restartRun)

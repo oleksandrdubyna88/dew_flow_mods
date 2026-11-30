@@ -10,6 +10,7 @@
 set -u
 
 self=$(readlink -f "${BASH_SOURCE[0]}")
+launch=$(pwd) # relative path arguments are read against this folder, also after a restart moved to another one
 dir="${XDG_RUNTIME_DIR:-$HOME/.cache}/agent-models/restart"
 mkdir -p "$dir" && chmod 700 "$dir"
 
@@ -28,18 +29,29 @@ fi
 
 # The arguments kept for a restart: the allow-list, with their values. A prompt, -p, -c, -r, --session-id, --fork-session and
 # anything else are dropped; an argument it does not know drops them all (a resume with no extra arguments is the safe one).
+# A path value that is relative gets the launch folder in front; a JSON value ({…}) or an absolute path stays.
+full_path() {
+  case "$1" in /* | '{'* | '') printf '%s' "$1" ;; *) printf '%s/%s' "$launch" "$1" ;; esac
+}
+
 safe_args() {
   local out=() a
   while [ $# -gt 0 ]; do
     a=$1
     shift
     case "$a" in
-      --model | --permission-mode | --add-dir | --plugin-dir | --settings | --mcp-config)
+      --model | --permission-mode)
         [ $# -gt 0 ] || { printf '%s\0' "${out[@]+"${out[@]}"}"; return; }
         out+=("$a" "$1")
         shift
         ;;
-      --model=* | --permission-mode=* | --add-dir=* | --plugin-dir=* | --settings=* | --mcp-config=*) out+=("$a") ;;
+      --add-dir | --plugin-dir | --settings | --mcp-config)
+        [ $# -gt 0 ] || { printf '%s\0' "${out[@]+"${out[@]}"}"; return; }
+        out+=("$a" "$(full_path "$1")")
+        shift
+        ;;
+      --model=* | --permission-mode=*) out+=("$a") ;;
+      --add-dir=* | --plugin-dir=* | --settings=* | --mcp-config=*) out+=("${a%%=*}=$(full_path "${a#*=}")") ;;
       --dangerously-skip-permissions | --verbose | --debug) out+=("$a") ;;
       -p | --print | -c | --continue | --fork-session) ;;
       -r | --resume | --session-id)

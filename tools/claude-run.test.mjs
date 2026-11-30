@@ -93,3 +93,10 @@ test('S1 claude-as stays in front; the run pid the child sees is the starter\'s'
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(r.log, [`${w.root}|as 200usd --model opus|ok`, `${w.work}|as 200usd --resume abc-123 --model opus|ok`])
 })
+
+test('S1 a relative path argument is read against the launch folder after the restart moved to the session folder', () => {
+  const w = world()
+  const r = w.run(['--add-dir', 'proj', '--settings={"a":1}', '--plugin-dir=mods/x', '--mcp-config', '/abs/m.json'], [`${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.log[1], `${w.work}|--resume abc-123 --add-dir ${w.root}/proj --settings={"a":1} --plugin-dir=${w.root}/mods/x --mcp-config /abs/m.json|ok`)
+})
