@@ -32,6 +32,7 @@ const wake = atom({ plugin: 'agent-models', key: 'wake' } as const, null as Wake
 // 1.12.0: the person turned the wake off in this session (it is on by default). Written before the wake goes off; a /clear keeps it.
 const wakeOff = atom({ plugin: 'agent-models', key: 'wakeOff' } as const, false)
 
+let isOnTold = false // 1.13.2: the "wake: on" message, once per process
 let isInteractive = true // a `-p` run (session.start with isInteractive false) never arms the wake by default
 let isBusy = false // a main-loop turn runs: a long turn is not an hour of quiet, so no wake is claimed meanwhile
 
@@ -132,11 +133,13 @@ async function armByDefault($: EngineInterface): Promise<void> {
     if (now === null) return
     let isArmed = false
     await update($, wake, w => {
-      if (w !== null) return w
-      isArmed = true
-      return { nextAt: now + WAKE_MS, minute: FULL_MINUTES }
+      isArmed = w === null // a retried update (the state moved in between) decides again
+      return w ?? { nextAt: now + WAKE_MS, minute: FULL_MINUTES }
     })
-    if (isArmed) say($, WAKE_ON_NOTE) // 1.13.2: told when it turns itself on
+    if (isArmed && !isOnTold) {
+      isOnTold = true // once per process: a /clear or a resume arms it again without a new message
+      say($, WAKE_ON_NOTE) // 1.13.2: told when it turns itself on
+    }
   } catch {
     // a refused id, store or state call: nothing is armed; the next tick tries again
   }

@@ -12,7 +12,10 @@
   (The automatic restart moves to 1.13.3. This version is the owner's ask of 2026-12-01. The coai plan round (proceed): the
   seen version is recorded only after the message was shown. During the build the owner confirmed that the restart works and
   asked for one more message: after a restart, that the session was restored (design 5, test R1). The version is a constant
-  `MOD_VERSION` (no file read at the start), held equal to `plugin.json` by `tools/mod-version.test.mjs`.)
+  `MOD_VERSION` (no file read at the start), held equal to `plugin.json` by `tools/mod-version.test.mjs`. The code reviews:
+  nothing recorded shows only the loaded version's line; the wake's "on" once per process and the told key carried over a
+  `/clear`; a refused key message is told again; the limit messages stay 4 s toasts; the restored id is the starter's (the
+  parent check proves it).)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
@@ -56,7 +59,9 @@ All messages are `$.ui.toast` (a box over the transcript's top right corner, und
 
 ## Owner checks (after the release)
 
-1. After the update, the first new session shows `agent-models updated … → 1.13.2` with the lines.
+1. After the update, the first new session shows `agent-models 1.13.2` with its line (nothing was recorded before 1.13.2; later
+   updates show `agent-models updated <old> → <new>`).
+3. After a `restart`, `restart: session <id> restored in <folder>`.
 2. A new session shows the wake message; a key change shows `key: …`.
 
 ## Definition of done

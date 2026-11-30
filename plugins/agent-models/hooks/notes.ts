@@ -41,9 +41,10 @@ export const WHATS_NEW: readonly (readonly [string, string])[] = [
   ['1.11.0', 'long-lived keys: login ▾ picks a key; auto switches at a limit'],
 ]
 
-/** The update message: the header, then up to MAX_LINES lines of the versions after `seen` up to `loaded`, newest first. */
+/** The update message: the header, then up to MAX_LINES lines of the versions after `seen` up to `loaded`, newest first; with nothing recorded, the loaded version's line. */
 export const updateText = (seen: string | undefined, loaded: string): string => {
-  const lines = WHATS_NEW.filter(([v]) => isNewer(v, seen ?? '0') && !isNewer(v, loaded)).slice(0, MAX_LINES)
+  // nothing recorded (the first version that records, or a new user): only the loaded version's own line
+  const lines = (seen === undefined ? WHATS_NEW.filter(([v]) => v === loaded) : WHATS_NEW.filter(([v]) => isNewer(v, seen) && !isNewer(v, loaded))).slice(0, MAX_LINES)
   const head = seen === undefined ? `agent-models ${loaded}` : `agent-models updated ${seen} → ${loaded}`
   return [head, ...lines.map(([v, t]) => `${v}: ${t}`)].join('\n')
 }

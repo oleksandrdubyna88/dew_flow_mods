@@ -72,7 +72,7 @@ export async function detectStarter($: EngineInterface): Promise<void> {
       const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
       if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) {
         await update($, restartRun, () => ({ run }))
-        if (resumed !== undefined && resumed !== '' && isInteractive && resumed === (await $.session.id())) note($, await restoredText($, resumed))
+        if (resumed !== undefined && resumed !== '' && isInteractive) note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
       }
     } catch (error) {
       starterProblem = `restart: the starter could not be checked (${reasonLine(error)})` // a starter is there: say why it is not used

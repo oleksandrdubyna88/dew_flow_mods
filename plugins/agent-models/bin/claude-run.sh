@@ -67,6 +67,7 @@ safe_args() {
 }
 
 args=("$@")
+resume_id='' # never one from the calling shell
 while :; do
   run=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
   started=$(date +%s)

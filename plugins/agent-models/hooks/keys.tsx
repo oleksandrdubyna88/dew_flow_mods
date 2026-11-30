@@ -205,19 +205,22 @@ async function markAuthOut($: EngineInterface, key: Key): Promise<void> {
   await writeReading($, key.label, (prev, now) => ({ ...(prev ?? {}), at: now, out: { reason: 'auth', tokenHash: tokenHash(key.token), since: now } }), true)
 }
 
-/** The next key for this session in `auto`: probes the stale candidates first (once across sessions), then takes one. */
 /**
  * 1.13.2: tells this session's key once per change (a message at the top right): `key: <label>` first, then `key: <old> → <new>`,
  * or the given text (a limit's `<old> is out until … → <new>`). Never in a `-p` run; never a token.
  */
 function tellKey($: EngineInterface, sid: string, label: string, text?: string): void {
   if (!isKeysInteractive) return
-  const last = toldKey.get(sid)
-  if (last === label) return
-  toldKey.set(sid, label)
-  note($, text ?? (last === undefined ? `key: ${label}` : `key: ${last} → ${label}`))
+  const last = toldKey.get(sid) ?? clearedTold // a /clear's new id goes on from the key last told
+  clearedTold = undefined
+  if (last === label) {
+    toldKey = new Map([...toldKey, [sid, label]])
+    return
+  }
+  if (note($, text ?? (last === undefined ? `key: ${label}` : `key: ${last} → ${label}`))) toldKey = new Map([...toldKey, [sid, label]]) // a refused message is told again later
 }
 
+/** The next key for this session in `auto`: probes the stale candidates first (once across sessions), then takes one. */
 async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>): Promise<Key | undefined> {
   const now = await $.clock.now()
   for (const k of keys) {
@@ -242,7 +245,8 @@ let carried: { from: string; mode: KeyMode } | undefined
 
 /** At a session end: this session's key entry goes (the mode stays for a resume); a `/clear` carries the mode to the next id. */
 export async function endKeysSession($: EngineInterface, sid: string, reason: string): Promise<void> {
-  toldKey.delete(sid)
+  clearedTold = reason === 'clear' ? toldKey.get(sid) : undefined
+  toldKey = new Map([...toldKey].filter(([k]) => k !== sid))
   try {
     await $.store.delete(KEY_STORE.session + sid)
     const stored = await $.store.get(KEY_STORE.mode + sid)
@@ -263,7 +267,8 @@ async function carryClear($: EngineInterface, sid: string): Promise<void> {
 // --- the hook ---
 
 let isFileToldOf = false // the toast of a broken keys file, once until the file is good again
-const toldKey = new Map<string, string>() // 1.13.2: per session id, the key (or normal login) last told
+let toldKey: ReadonlyMap<string, string> = new Map() // 1.13.2: per session id, the key (or normal login) last told
+let clearedTold: string | undefined // a /clear: the key last told for the old id, for the new one
 let lastDeny = { text: '', at: 0 } // the last refusal's toast: the same one at most every DENY_TOAST_MS
 const DENY_TOAST_MS = 30_000
 
@@ -436,7 +441,7 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
       }
       if (!isRefused) return last
       if (!mode.auto) {
-        note($, `agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, 'no switch (auto is off)')}`)
+        $.ui.toast(`agent-models: ${movedText(sent.label, limit.isLimit ? limit.until : undefined, 'no switch (auto is off)')}`) // 4 s: once per limited request
         return last
       }
       const entry = await $.store.get(KEY_STORE.session + sid)
@@ -447,7 +452,7 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
         : await nextKey($, sid, file.keys, tried)
       if (nextUp === undefined) {
         const line = noKeyLeft(await soonestReset($, file.keys).catch(() => undefined))
-        note($, `agent-models: ${line}`)
+        $.ui.toast(`agent-models: ${line}`) // 4 s: once per limited request
         await update($, keysView, v => ({ ...v, note: line })).catch(() => undefined)
         return last
       }

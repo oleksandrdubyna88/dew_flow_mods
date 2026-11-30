@@ -29,7 +29,7 @@ test('M1 updateText: the header and the versions between, newest first, at most 
     expect.stringMatching(/^1\.12\.0: /),
   ])
   expect(updateText('1.13.1', '1.13.2').split('\n')).toHaveLength(2)
-  expect(updateText(undefined, '1.13.2').split('\n')[0]).toBe('agent-models 1.13.2')
+  expect(updateText(undefined, '1.13.2').split('\n')).toEqual(['agent-models 1.13.2', expect.stringMatching(/^1\.13\.2: /)]) // nothing recorded: its own line only
 })
 
 test('M1 a newer version is told once for 15 s and recorded; the next start, the same version, a -p run tell nothing', async () => {

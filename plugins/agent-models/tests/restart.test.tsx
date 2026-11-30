@@ -324,7 +324,7 @@ test('U4 a failed setup says why (its first error line) and claims nothing', asy
 
 
 // 1.13.2: the restored session and the installed version told at the top right
-test("R1 a resumed launch of this session tells it was restored (short id, folder); another id tells nothing; the variable leaves", async () => {
+test("R1 a resumed launch tells the session was restored (short id, folder); without the starter check nothing; the variable leaves", async () => {
   const w = worldOf()
   w.env.set("AGENT_MODELS_RESUMED", "sess-r")
   const $ = modOf(w)
@@ -332,8 +332,9 @@ test("R1 a resumed launch of this session tells it was restored (short id, folde
   expect(w.toasts).toContain(restoredNote("sess-r", "/work/repo"))
   expect(restoredNote("0123456789abcdef", "/work/repo/")).toBe("restart: session 01234567 restored in repo")
   expect(w.env.has("AGENT_MODELS_RESUMED")).toBe(false)
-  const w2 = worldOf()
-  w2.env.set("AGENT_MODELS_RESUMED", "other-session")
+  const w2 = worldOf() // a wrong parent pid: no starter, no message
+  w2.env.set("AGENT_MODELS_RESUMED", "sess-r")
+  w2.files.set("/proc/4242/stat", stat(1))
   await detectStarter(modOf(w2))
   expect(w2.toasts.filter(t => t.includes("restored"))).toEqual([])
 })

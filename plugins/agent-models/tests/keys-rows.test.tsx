@@ -184,3 +184,18 @@ test('M4b a -p run tells no key', async ($, on) => {
   expect(w.toasts.filter(t => t.startsWith('key:'))).toEqual([])
   await endKeysSession(m, w.sid, 'other')
 })
+
+test('M4c a /clear goes on from the key last told: the new id tells nothing for the same key', async ($, on) => {
+  const w = keysWorld(on)
+  const m = modOf($, w)
+  await endKeysSession(m, w.sid, 'other')
+  mode(w, 'k2', false)
+  const req = () => keysFetch(m, { url: MODEL_URL, init: engineRequest }, x => apiAnswer(w, (x as { init?: { headers?: Record<string, string> } }).init))
+  await req()
+  expect(w.toasts.filter(t => t.startsWith('key:'))).toEqual(['key: k2'])
+  await endKeysSession(m, w.sid, 'clear')
+  w.sid = 'sess-after-clear'
+  await req()
+  expect(w.toasts.filter(t => t.startsWith('key:'))).toEqual(['key: k2'])
+  await endKeysSession(m, w.sid, 'other')
+})
