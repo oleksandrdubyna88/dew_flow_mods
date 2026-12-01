@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.15.0: native Windows — the restart, the auto restart, the keys and the shared folder
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); built, in review (PR #21).** Scope: `plugins/agent-models/` (`hooks/platform.ts` new, `hooks/procs.ts` new,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.15.0 on 2026-12-01 (PR #21, `d4f32cb`, tag `agent-models--v1.15.0`). Deviations: 2 changes after approval, each recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); built, in review (PR #21).) Scope: `plugins/agent-models/` (`hooks/platform.ts` new, `hooks/procs.ts` new,
 > `hooks/restart.tsx`, `hooks/auto-restart.tsx`, `hooks/keys.tsx`, `hooks/keys-store.ts`, `hooks/keys-rules.ts`, `hooks/register.tsx`,
 > `bin/claude-run.ps1` new, `bin/claude-run-setup.ps1` new, `bin/claude-keys-sync.ps1` new, `hooks/notes.ts`, version 1.15.0, the mod's tests), `tools/` (the
 > PowerShell starter and set-up tests), `.github/workflows/ci.yml` (a Windows job), `README.md`, `research/module_tests.md`,
@@ -9,7 +9,7 @@
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: closed
 
   (The coai plan round (proceed, 5 findings): accepted the apostrophe in a profile path, an explicit Git Bash (never the WSL
   `bash.exe`) and the sync script in scope, null process fields, and an owner check on Windows before the click; declined the

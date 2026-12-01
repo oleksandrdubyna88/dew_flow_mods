@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.8.1: the wake text is never a question in the `last answer` list
 
-> Status: **APPROVED 2026-11-25 (epoch 1, by reviewers: coai `proceed` and the Opus plan review); build next.** Scope: `plugins/agent-models/hooks/answer.tsx` and `hooks/questions.ts`, version
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.8.1 on 2026-11-25 (PR #9, `bc28b00`, tag `agent-models--v1.8.1`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-11-25 (epoch 1, by reviewers: coai `proceed` and the Opus plan review); build next.) Scope: `plugins/agent-models/hooks/answer.tsx` and `hooks/questions.ts`, version
 > 1.8.1, the mod's own tests, `todo/README.md` (the follow-up row this closes). The release goes the normal way of this repository
 > (the promotion with the owner's approval click). Parent: the mod at `170c4f9` (1.8.0,
 > `research/PLAN_agent_models_1_8_0.md`).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-25 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-25 · by reviewers · state: closed
 
   (Accepted in the plan round — coai: the order of the two writes, a refused read changes nothing; the Opus review: one
   test on the shown text, `previousOf` without a wake value, the restore treating a wake value as none (no separate repair),

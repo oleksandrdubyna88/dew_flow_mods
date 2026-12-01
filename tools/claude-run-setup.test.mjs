@@ -1,4 +1,4 @@
-// U2 (agent-models 1.13.1, todo/PLAN_agent_models_1_13_1.md): plugins/agent-models/bin/claude-run-setup.sh against rc files in a
+// U2 (agent-models 1.13.1, research/PLAN_agent_models_1_13_1.md): plugins/agent-models/bin/claude-run-setup.sh against rc files in a
 // temp folder, read back by a real bash. Never the person's own rc file or PATH.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

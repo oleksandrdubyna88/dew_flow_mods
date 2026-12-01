@@ -1,14 +1,14 @@
 # PLAN — agent-models mod 1.11.0: sign-in with long-lived keys, a login list, and automatic key rotation at the limit
 
-> Status: **APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus review, which led to the `http.fetch` design, and the
-> Opus re-review of that design; coai not reviewed: its data drive V: is not mounted); build next.** Scope: `plugins/agent-models/`
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.11.0 on 2026-11-30 (PR #12, `15c2c31`, tag `agent-models--v1.11.0`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus review, which led to the `http.fetch` design, and the
+> Opus re-review of that design; coai not reviewed: its data drive V: is not mounted); build next.) Scope: `plugins/agent-models/`
 > (the `http.fetch` key switch, the login list, the key readings, version 1.11.0, the mod's tests), a sync script
 > `plugins/agent-models/bin/claude-keys-sync.sh`, `research/` (the measured facts), `todo/README.md`. The release goes the
 > normal way (the promotion with the owner's approval click). Parent: the mod at `8b0fe4d` (1.10.0).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-30 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-30 · by reviewers · state: closed
 
   (The first draft used a wrapper and an `apiKeyHelper`; the Opus review pointed at the `http.fetch` hook, probes 2–3 and 8
   proved it, and the plan was rebuilt on it. Accepted from the re-review: the mode kept apart from the session entry (resume,

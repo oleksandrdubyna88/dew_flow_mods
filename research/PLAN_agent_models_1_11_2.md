@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.11.2: the picked key at once, every limit window, one name per row
 
-> Status: **APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed); build next.** Scope: `plugins/agent-models/hooks/keys.tsx`, `hooks/keys-rules.ts`,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.11.2 on 2026-11-30 (PR #14, `f819821`, tag `agent-models--v1.11.2`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: the owner reported the keys work under a personal login (2026-11-30). (Before: APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed); build next.) Scope: `plugins/agent-models/hooks/keys.tsx`, `hooks/keys-rules.ts`,
 > `hooks/limits.tsx`, `types/index.d.ts`, version 1.11.2, the mod's tests, `research/module_tests.md`. Parent: the mod at
-> `78a22dd` (1.11.1, `todo/PLAN_agent_models_1_11_1.md`).
+> `78a22dd` (1.11.1, `research/PLAN_agent_models_1_11_1.md`).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-30 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-30 · by reviewers · state: closed
 
   (Accepted from the Opus review: an answer writes `current` only for the key in this session's entry (an older answer must not
   put the old key back); another window carries its own `at` and is dropped after its reset or when no answer carried it for 7

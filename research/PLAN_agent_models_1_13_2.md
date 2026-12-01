@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.13.2: messages at the top right — a mod update, the hourly wake, a key switch
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round); build next.** Scope: `plugins/agent-models/`
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.13.2 on 2026-12-01 (PR #18, `eab5448`, tag `agent-models--v1.13.2`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: the restart was verified on the owner's machine (2026-12-01). (Before: APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round); build next.) Scope: `plugins/agent-models/`
 > (`hooks/notes.ts` new, `hooks/keys.tsx`, `hooks/wake.tsx`, `hooks/restart.tsx`, `hooks/register.tsx`, version 1.13.2, the mod's
 > tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `902751c` (1.13.1). The owner allowed
 > building, merging and deploying autonomously (2026-11-30); a merge waits while a promotion waits (it tags only main's tip).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: closed
 
   (The automatic restart moves to 1.13.3. This version is the owner's ask of 2026-12-01. The coai plan round (proceed): the
   seen version is recorded only after the message was shown. During the build the owner confirmed that the restart works and

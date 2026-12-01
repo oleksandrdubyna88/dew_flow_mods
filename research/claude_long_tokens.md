@@ -1,6 +1,6 @@
 # Claude long-lived tokens in a mod: what was measured (2026-11-30)
 
-The facts behind agent-models 1.11.0 (`todo/PLAN_agent_models_1_11_0.md`). Claude Code 2.1.332 on WSL. The tokens are from
+The facts behind agent-models 1.11.0 (`research/PLAN_agent_models_1_11_0.md`). Claude Code 2.1.332 on WSL. The tokens are from
 `claude setup-token`. Every probe was throw-away and is deleted. A temp HOME was used unless the line says otherwise. No token
 is written here.
 

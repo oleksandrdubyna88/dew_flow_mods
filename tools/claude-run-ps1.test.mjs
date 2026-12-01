@@ -1,4 +1,4 @@
-// S2, U5 and K26 (agent-models 1.15.0, todo/PLAN_agent_models_1_15_0.md): the PowerShell scripts of plugins/agent-models/bin
+// S2, U5 and K26 (agent-models 1.15.0, research/PLAN_agent_models_1_15_0.md): the PowerShell scripts of plugins/agent-models/bin
 // (claude-run.ps1, claude-run-setup.ps1, claude-keys-sync.ps1) under Windows PowerShell 5.1 and, when it really runs, PowerShell 7.
 // The tests run only on Windows (the job `mods · windows` of ci.yml); anywhere else they are skipped.
 // The `claude` of every case is a FAKE claude.exe built here with Add-Type (a real process: its parent is the shell, and its
@@ -368,7 +368,7 @@ for (const shell of SHELLS) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- P1, P2
-// 1.15.3 (todo/PLAN_agent_models_1_15_3.md): the key login on Windows. The tokens here are test strings, never real keys.
+// 1.15.3 (research/PLAN_agent_models_1_15_3.md): the key login on Windows. The tokens here are test strings, never real keys.
 
 for (const shell of SHELLS) {
   const P = (name, fn) => test(`P [${shell.name}] ${name}`, { skip: SKIP }, () => fn(world()))

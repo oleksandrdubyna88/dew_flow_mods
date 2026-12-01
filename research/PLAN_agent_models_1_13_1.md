@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.13.1: the restart starter set up from the button (no hand edit of ~/.bashrc)
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round); build next.** Scope: `plugins/agent-models/`
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.13.1 on 2026-12-01 (PR #17, `902751c`, tag `agent-models--v1.13.1`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round); build next.) Scope: `plugins/agent-models/`
 > (`hooks/restart.tsx`, the list wiring in `hooks/register.tsx`, `types/index.d.ts`, version 1.13.1, the mod's tests),
 > `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `eb0f252` (1.13.0). The owner allowed building,
 > merging and deploying autonomously (2026-11-30); the merge waits until the 1.13.0 promotion is approved (a promotion tags only
@@ -8,7 +8,7 @@
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: closed
 
   (The first plan for this version was the automatic restart; it moves to 1.13.2. This version is the owner's ask of
   2026-12-01. The coai plan round (proceed): the setup is a script, `bin/claude-run-setup.sh`, run with real arguments: paths

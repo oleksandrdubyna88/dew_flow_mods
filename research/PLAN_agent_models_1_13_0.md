@@ -1,14 +1,14 @@
 # PLAN — agent-models mod 1.13.0: a restart button that brings the same session back, and the "restart needed" mark
 
-> Status: **APPROVED 2026-11-30 (epoch 1, by reviewers: the coai consultant (consask) and the Opus plan review; the review's
-> suggested cut taken); build next.** Scope: `plugins/agent-models/` (`hooks/restart.tsx`, the button in the account row,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.13.0 on 2026-11-30 (PR #16, `eb0f252`, tag `agent-models--v1.13.0`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: the owner reported the manual restart works (2026-12-01). (Before: APPROVED 2026-11-30 (epoch 1, by reviewers: the coai consultant (consask) and the Opus plan review; the review's
+> suggested cut taken); build next.) Scope: `plugins/agent-models/` (`hooks/restart.tsx`, the button in the account row,
 > version 1.13.0, the mod's tests), the starter `plugins/agent-models/bin/claude-run.sh` and its tests in `tools/`, `README.md`,
 > `research/module_tests.md`, `todo/README.md`. Parent: the mod at `c256f94` (1.12.0). The owner allowed building, merging and
 > deploying autonomously (2026-11-30).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-30 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-30 · by reviewers · state: closed
 
   (The first draft held three things: the restart by hand, the automatic restart, and a key folder shared by several OS users.
   The Opus plan review found no blocker and 7 major points, most in the automatic restart and the shared folder, and suggested a

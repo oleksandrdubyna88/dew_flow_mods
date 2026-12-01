@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.15.1: under 5% left switch; at Claude's own limit, restart the session with a key as the login
 
-> Status: **APPROVED 2026-12-01 (epoch 2, by the owner: "yes, do it that way"); build next, then the code reviews.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`, `hooks/register.tsx`, `bin/claude-run.sh`, `hooks/notes.ts`,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.15.1 on 2026-12-01 (PR #22, `0c20316`, tag `agent-models--v1.15.1`). Deviations: 2 changes after approval, each recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (epoch 2, by the owner: "yes, do it that way"); build next, then the code reviews.) Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`, `hooks/register.tsx`, `bin/claude-run.sh`, `hooks/notes.ts`,
 > version 1.15.1, the mod's tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `d4f32cb` (1.15.0).
 > The owner said "yes, do 1.15.1" (2026-12-01). A merge waits while a promotion waits (1.15.0's).
 
@@ -40,7 +40,7 @@ Narrowed: yes — the owner's check: all 6 keys answer 403 to /api/oauth/usage, 
 | the keyed usage call (`keysUsageFetch`, `isUsageRequest`), 2846807 + a6d0516 | pushed, unmerged (PR #22) | cut | removed in epoch 2 |
 | the 5% rule (`tierOf`, the low move, `isConfirmedHigh`), 2846807 + a6d0516 + a07f60f | pushed, unmerged (PR #22) | fits | kept |
 
-> Epoch 2 · approved 2026-12-01 · by owner · state: open
+> Epoch 2 · approved 2026-12-01 · by owner · state: closed
 
   (The owner's check of epoch 1's premise (2026-12-01): all 6 keys answer `403` to `/api/oauth/usage` — a long-lived key has no
   profile scope, so keying the engine's usage check cannot help these keys, and the engine itself runs that check only for a

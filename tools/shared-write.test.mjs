@@ -1,4 +1,4 @@
-// T1 (agent-models 1.14.0, todo/PLAN_agent_models_1_14_0.md): the shared write of plugins/agent-models/hooks/keys-store.ts
+// T1 (agent-models 1.14.0, research/PLAN_agent_models_1_14_0.md): the shared write of plugins/agent-models/hooks/keys-store.ts
 // (`sh` with `umask 007`, a temp file, `chmod 660`, `mv`) run by two real OS users in one setgid 2770 folder: each reads and
 // replaces the other's file, and no temp file is left. It runs in CI only (process.env.CI and passwordless sudo, to make the second
 // user); on a person's machine it is skipped and never calls sudo.

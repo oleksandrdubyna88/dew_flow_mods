@@ -1,11 +1,11 @@
 # PLAN — agent-models mod 1.12.0: the wake every hour, on by default, a new wake text
 
-> Status: **APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed); build next.** Scope: `plugins/agent-models/hooks/wake.tsx`, `hooks/questions.ts`,
+> Status: **IMPLEMENTED, 2026-12-01.** Merged as 1.12.0 (PR #15, `c256f94`). Its own tag was lost: a merge to main happened while its promotion waited (2026-11-30), so the gate tagged a later tip; its code first shipped in the 1.13.0 release (`agent-models--v1.13.0`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed); build next.) Scope: `plugins/agent-models/hooks/wake.tsx`, `hooks/questions.ts`,
 > `hooks/register.tsx`, version 1.12.0, the mod's tests, `research/module_tests.md`. Parent: the mod at `f819821` (1.11.2).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-30 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-30 · by reviewers · state: closed
 
   (Accepted from the Opus review: the hour counts from the last activity (a person's prompt, a main-loop turn end), so a session
   in use is not woken; the off state is written first and kept in `$.state` too, the store mark read once per session id, and
