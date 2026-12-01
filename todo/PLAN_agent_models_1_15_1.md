@@ -31,6 +31,15 @@
   the untouched retry after a keyed 401/403; the README says the relief needs the key's profile scope. Noted, not changed: a
   keyed 429 goes to the engine as the key's own answer (handing back the normal login's wall is the bug fixed here).)
 
+### Re-review for epoch 2
+
+Narrowed: yes — the owner's check: all 6 keys answer 403 to /api/oauth/usage, so the keyed usage call cannot help
+
+| Work | Where | Verdict | Action |
+|---|---|---|---|
+| the keyed usage call (`keysUsageFetch`, `isUsageRequest`), 2846807 + a6d0516 | pushed, unmerged (PR #22) | cut | removed in epoch 2 |
+| the 5% rule (`tierOf`, the low move, `isConfirmedHigh`), 2846807 + a6d0516 + a07f60f | pushed, unmerged (PR #22) | fits | kept |
+
 > Epoch 2 · approved 2026-12-01 · by owner · state: open
 
   (The owner's check of epoch 1's premise (2026-12-01): all 6 keys answer `403` to `/api/oauth/usage` — a long-lived key has no
