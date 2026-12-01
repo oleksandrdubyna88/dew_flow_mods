@@ -77,3 +77,42 @@ test('K33 under 5% left auto moves to a key with more; when every key is low it 
   expect(capOf({ ...base, counts: { k2: 3, k3: 3 } })).toBe(6)
   expect(LOW_LEFT).toBe(5)
 })
+
+test('K34 a key that may not read usage (403): the check goes again untouched, the engine never sees the 403; remembered for an hour', async ($, on) => {
+  const w = keysWorld(on, { api: (token: string) => ({ status: token === 'tok-two' ? 403 : 200 }) })
+  mode(w, 'k2', false)
+  let seen: { headers?: Record<string, string> } | undefined
+  const r = (await keysFetch(modOf($, w), { url: USAGE_URL, init: engineRequest }, async x => {
+    seen = (x as { init?: { headers?: Record<string, string> } }).init
+    return apiAnswer(w, seen)
+  })) as { value?: { status: number } }
+  await spin()
+  expect(r.value?.status).toBe(200) // the untouched retry's answer
+  expect(w.sent.filter(s => !s.isProbe).map(s => s.token)).toEqual(['tok-two', REDACTED])
+  expect(seen?.headers?.authorization).toBe(REDACTED)
+  const before = w.sent.length
+  expect(await send($, w, USAGE_URL)).toBe(REDACTED) // within the hour: untouched at once, no keyed try
+  expect(w.sent.length - before).toBe(1)
+})
+
+test('K30b the keyed usage check carries the oauth beta and its answer comes back unchanged', async ($, on) => {
+  const w = keysWorld(on)
+  mode(w, 'k1', false)
+  let headers: Record<string, string> | undefined
+  const answer = { value: { status: 200, ok: true, headers: { x: '1' }, text: '{"five_hour":{}}' } }
+  const r = await keysFetch(modOf($, w), { url: USAGE_URL, init: engineRequest }, async x => {
+    headers = (x as { init?: { headers?: Record<string, string> } }).init?.headers
+    return answer
+  })
+  expect(r).toBe(answer)
+  expect(headers?.authorization).toBe('Bearer tok-one')
+  expect(headers?.['anthropic-beta']).toContain('oauth-2025-04-20')
+})
+
+test('K35 the 5% rule never strands a session: high keys full → a low key with room; a probe that shows the other key low too → it stays', async () => {
+  const r = (used: number) => ({ at: 1000, fiveHour: { used } })
+  const base = { keys: KEYS, now: 1000, exclude: new Set<string>() }
+  // k2 and k3 high but full at 6, k1 low with room: k1 (never no key at all)
+  expect(chooseKey({ ...base, readings: { k1: r(97), k2: r(10), k3: r(10) }, counts: { k2: 6, k3: 6 } })).toBe('k1')
+  expect(capOf({ ...base, readings: { k1: r(97), k2: r(10), k3: r(10) }, counts: { k2: 6, k3: 6 } })).toBe(3)
+})

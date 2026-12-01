@@ -219,10 +219,7 @@ export const countOf = (counts: Readonly<Record<string, number>>, label: string)
  * 1.14.0, the owner's rule: 3 while any usable key (not out, not excluded) has room, else 6. Room counts the real entries only: a
  * broken entry (on no known key) never pushes the cap to 6; the take still counts it on every key (countOf).
  */
-export const capOf = (c: Choice): number => {
-  const usable = usableOf(c)
-  return usable.some(k => (c.counts[k.label] ?? 0) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY
-}
+export const capOf = (c: Choice): number => tierOf(c).cap
 
 /** 1.15.1: under LOW_LEFT % left (the larger used window). */
 export const isLow = (r: Reading | undefined, now: number): boolean => {
@@ -230,11 +227,18 @@ export const isLow = (r: Reading | undefined, now: number): boolean => {
   return left !== undefined && left < LOW_LEFT
 }
 
-/** The keys a choice may take: not excluded, not out; 1.15.1, the owner: the low ones only when every one is low. */
-const usableOf = (c: Choice): Key[] => {
+/**
+ * The keys a choice may take and the cap they are held to. Open: not excluded, not out. 1.15.1, the owner: the keys with LOW_LEFT %
+ * or more first (3 each while one has room, else 6); only when none of them can be taken, every open key (the low ones too), by the
+ * same 3-then-6 rule. Room counts the real entries only (a broken one never pushes the cap to 6).
+ */
+const tierOf = (c: Choice): { keys: Key[]; cap: number } => {
   const open = c.keys.filter(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)))
+  const capFor = (ks: readonly Key[]) => (ks.some(k => (c.counts[k.label] ?? 0) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY)
   const high = open.filter(k => !isLow(c.readings[k.label], c.now))
-  return high.length > 0 ? high : open
+  const highCap = capFor(high)
+  if (high.some(k => countOf(c.counts, k.label) < highCap)) return { keys: high, cap: highCap }
+  return { keys: open, cap: capFor(open) }
 }
 
 /**
@@ -242,7 +246,7 @@ const usableOf = (c: Choice): Key[] => {
  * left; a tie goes to fewer sessions, then to file order. undefined: none is usable.
  */
 export const chooseKey = (c: Choice, cap: number = capOf(c)): string | undefined => {
-  const usable = usableOf(c).filter(k => countOf(c.counts, k.label) < cap)
+  const usable = tierOf(c).keys.filter(k => countOf(c.counts, k.label) < cap)
   const rank = (k: Key): [number, number, number] => {
     const left = leftOf(c.readings[k.label], c.now)
     return [left === undefined ? 0 : 1, -(left ?? 0), countOf(c.counts, k.label)]

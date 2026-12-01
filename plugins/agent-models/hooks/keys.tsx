@@ -368,6 +368,7 @@ export async function keysTick($: EngineInterface): Promise<void> {
 
 /** For the tests: a new process (the module's caches start over). */
 export function resetKeysProcess(): void {
+  usageRefused = new Map()
   folderCache = undefined
   usedFolder = new Map()
   fileCache = undefined
@@ -413,10 +414,12 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   if (current !== undefined && isLow(currentReading, now) && (await hasHighKey($, keys, current.label))) {
     // 1.15.1, the owner: under 5% left, move now to a key with more (never wait for the wall: the engine's own check stops at it)
     const higher = await nextKey($, sid, keys, new Set([current.label]))
-    if (higher !== undefined) {
+    if (higher !== undefined && !isLow(await readingOf($, higher.label).catch(() => undefined), await $.clock.now())) {
       await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
       return higher
     }
+    // the probe showed the other key low too (or none could be taken): stay on the current key, and hold it again
+    if (higher !== undefined) await takeKey($, sid, current.label, keys)
   }
   if (current !== undefined && !isOut(currentReading, now, tokenHash(current.token))) {
     if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, keys)) === true) return current
@@ -431,7 +434,12 @@ async function hasHighKey($: EngineInterface, keys: readonly Key[], except: stri
   const f = await folderNow($)
   for (const k of keys) {
     if (k.label === except || (f.kind === 'shared' && !isFileLabel(k.label))) continue
-    const r = await readingOf($, k.label).catch(() => undefined)
+    let r: Reading | undefined
+    try {
+      r = await readingOf($, k.label)
+    } catch {
+      continue // a reading that cannot be read never counts as a key with more left
+    }
     if (!isOut(r, now, tokenHash(k.token)) && !isLow(r, now)) return true
   }
   return false
@@ -447,24 +455,34 @@ export const lowText = (from: string, r: Reading | undefined, now: number, to: s
  * goes out untouched. The answer goes back unchanged; no reading is written from it.
  */
 export async function keysUsageFetch($: EngineInterface, e: { url: string; init?: HttpInit }, next: (e: unknown) => Promise<unknown>): Promise<unknown> {
-  let isSending = false
+  let chosen: Key | undefined
   try {
     const sid = await $.session.id()
     await carryClear($, sid)
     const mode = await modeFor($, sid)
-    if (isNormal(mode)) return await next(e)
-    const file = await loadKeys($)
-    if ('error' in file) return await next(e)
-    const chosen = await keyForRequest($, sid, mode, file.keys)
-    if ('deny' in chosen) return await next(e)
-    tellKey($, sid, chosen.label)
-    isSending = true
-    return await next({ ...e, init: { ...e.init, headers: withKey(e.init?.headers, chosen.token) } })
-  } catch (error) {
-    if (isSending) throw error // the send itself failed: never sent twice
-    return next(e)
+    if (!isNormal(mode)) {
+      const file = await loadKeys($)
+      const got = 'error' in file ? undefined : await keyForRequest($, sid, mode, file.keys)
+      if (got !== undefined && !('deny' in got) && !isUsageRefused(got, await $.clock.now())) {
+        chosen = got
+        tellKey($, sid, got.label)
+      }
+    }
+  } catch {
+    chosen = undefined // a failed choice: the check goes out untouched, as before 1.15.1
   }
+  if (chosen === undefined) return next(e) // one send, outside the choice's catch: never sent twice
+  const keyed = await next({ ...e, init: { ...e.init, headers: withKey(e.init?.headers, chosen.token) } })
+  const status = isAnswer(keyed) ? keyed.value.status : undefined
+  if (status !== 401 && status !== 403) return keyed
+  // this key may not read usage (a long-lived key with no profile scope): the engine must never learn a refusal from it
+  usageRefused = new Map([...usageRefused, [tokenHash(chosen.token), (await $.clock.now()) + USAGE_REFUSED_MS]])
+  return next(e)
 }
+
+const USAGE_REFUSED_MS = 60 * 60_000
+let usageRefused: ReadonlyMap<string, number> = new Map() // per token hash: until when its usage check goes untouched
+const isUsageRefused = (key: Key, now: number): boolean => (usageRefused.get(tokenHash(key.token)) ?? 0) > now
 
 /** A reading as numbers for the draw: `left` per window (a passed reset is 100% left), or the out that counts now. */
 export const readingView = (r: Reading | undefined, now: number, hash: string): KeyReadingView => {

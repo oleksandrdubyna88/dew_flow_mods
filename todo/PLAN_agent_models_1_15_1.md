@@ -14,7 +14,16 @@
 
   Change 1 (2026-12-01, the owner: "let's change it: if less than 5% is left, switch; do not wait until it is fully used"): in
   `auto`, a key under 5% left (the larger used window) is left for a key with 5% or more that is not out; the choice and the
-  cap of 3 leave the low keys out while any other key can be used; when every key is low, the old order. Test K33.)
+  cap of 3 leave the low keys out while any other key can be used; when every key is low, the old order. Test K33.
+
+  Change 2 (2026-12-01, the code reviews: the coai code round and the Opus code review; a second change, so a full re-review
+  follows before the merge): the engine asks usage only with a profile scope, which long-lived keys may lack — a keyed usage
+  check answered 401 or 403 goes again untouched (the engine never learns a refusal from a key) and that key's checks stay
+  untouched for an hour, so the worst case is the behaviour before 1.15.1; the low keys are left out only while a key with more
+  left can be taken (high keys full: a low key with room, never no key); a low move lands only on a key the probe shows not low,
+  else the session stays; a reading that cannot be read never counts as "more left"; one send per usage call; tests K30b, K34,
+  K35. Declined: a faster scan (3-6 keys). Not proven before the release: whether the owner's keys may read usage — the owner
+  checks it with one call (the status only).)
 
 ## Goal (the owner's case, 2026-12-01)
 
@@ -43,6 +52,8 @@ and it stops prompts while that account is at its wall — also after a restart,
   login: they are about who the person is. A normal session's calls are never changed. The token is never logged or shown.
 - The usage answer writes no reading and moves no key (it is not a model answer): readings stay as they are (from model answers
   and probes).
+- **A key that may not read usage** (Change 2): a keyed answer of 401 or 403 is never given to the engine; the check goes again
+  untouched and that key's checks stay untouched for an hour.
 - **Under 5% left (Change 1, the owner):** in `auto`, before a request (a model request or the usage check), a held key with
   less than 5% left (100 − the larger used window) moves to a key with 5% or more that is not out (the same take rules). The choice
   and the cap leave the low keys out while another key can be used; all low: the old order. The list's note says
@@ -56,6 +67,8 @@ and it stops prompts while that account is at its wall — also after a restart,
   back unchanged; no reading is written.
 - **K31** a session on keys with no key yet: the usage request takes a key first (the cap holds); all keys out → it goes untouched.
 - **K33** under 5% left auto moves to the key with the most left; all low → it stays; the choice and the cap leave low keys out.
+- **K34** a keyed 403: the untouched retry's answer goes to the engine; within the hour no keyed try. **K30b** the beta and the
+  unchanged answer. **K35** high keys full → a low key with room.
 - **K32** a normal session's usage request and a key session's `/api/oauth/profile` go out untouched; `isUsageRequest` takes only
   `https://api.anthropic.com/api/oauth/usage` (not another host, not `http:`, not another path).
 
