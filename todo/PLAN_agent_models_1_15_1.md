@@ -6,16 +6,7 @@
 
 ## Plan changes
 
-> Epoch 2 · approved 2026-12-01 · by owner · state: open
-
-  (The owner's check of epoch 1's premise (2026-12-01): all 6 keys answer `403` to `/api/oauth/usage` — a long-lived key has no
-  profile scope, so keying the engine's usage check cannot help these keys, and the engine itself runs that check only for a
-  login with that scope. The owner then asked: "can the mod do way 1 itself — restart with a key as the login, then resume and
-  give the command 'продолжай автономно', like the restart now?" and decided: "yes, do it that way". Epoch 2: the keyed usage
-  call is removed; the 5% rule (Change 1 of epoch 1, with its review fixes) stays; new: the limit restart (design L).)
-
-
-> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: closed
 
   (The coai plan round (proceed, 3 findings): accepted that a key held at its wall must not leave the session stuck — answered
   by the owner's rule below; declined the copy proof (the mod's home is this repo since 1.6.0) and a live run through the real
@@ -39,6 +30,14 @@
   low move looks only at keys not known to be low, so it never takes a low key and gives it back; a clock failure never stops
   the untouched retry after a keyed 401/403; the README says the relief needs the key's profile scope. Noted, not changed: a
   keyed 429 goes to the engine as the key's own answer (handing back the normal login's wall is the bug fixed here).)
+
+> Epoch 2 · approved 2026-12-01 · by owner · state: open
+
+  (The owner's check of epoch 1's premise (2026-12-01): all 6 keys answer `403` to `/api/oauth/usage` — a long-lived key has no
+  profile scope, so keying the engine's usage check cannot help these keys, and the engine itself runs that check only for a
+  login with that scope. The owner then asked: "can the mod do way 1 itself — restart with a key as the login, then resume and
+  give the command 'продолжай автономно', like the restart now?" and decided: "yes, do it that way". Epoch 2: the keyed usage
+  call is removed; the 5% rule (Change 1 of epoch 1, with its review fixes) stays; new: the limit restart (design L).)
 
 ## Goal (the owner's case, 2026-12-01)
 
