@@ -371,6 +371,7 @@ export function resetKeysProcess(): void {
   turn = undefined
   lastTurnSawEngine = undefined
   everSawEngine = false
+  lastModelStatus = 'none'
   folderCache = undefined
   usedFolder = new Map()
   fileCache = undefined
@@ -514,6 +515,21 @@ export const GUARD_HIDDEN = "the organization's guard hides model requests from 
 let turn: { id: string; sawEngine: boolean } | undefined // the main-loop turn this module heard start
 let lastTurnSawEngine: boolean | undefined // 1.15.1: the last finished main turn's
 let everSawEngine = false // 1.15.1: this process sent a model request (it may have started background work)
+
+let lastModelStatus: number | 'none' = 'none' // 1.15.1: the status of the last model answer this mod gave the engine
+
+/** 1.15.1, from the http.fetch hook: what the engine got for a model request (a 429: the keys' own limit, handled by the keys). */
+export function noteModelAnswer(r: unknown): void {
+  lastModelStatus = isAnswer(r) ? r.value.status : 'none'
+}
+
+/** 1.15.1: the status of the last model answer the engine got through this mod ('none': none, or a refusal or failure). */
+export const lastModelAnswer = (): number | 'none' => lastModelStatus
+
+/** 1.15.1: the keys file of the folder in use (a restart on a key keeps naming it). */
+export async function currentKeysFile($: EngineInterface): Promise<string> {
+  return keysPath($)
+}
 
 /** 1.15.1: whether this process ever sent a model request (none: it cannot have started background work). */
 export const everSawModelRequest = (): boolean => everSawEngine

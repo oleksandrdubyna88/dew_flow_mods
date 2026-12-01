@@ -14,7 +14,7 @@ import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
-import { everSawModelRequest, keyLoginTarget } from './keys'
+import { currentKeysFile, everSawModelRequest, keyLoginTarget } from './keys'
 import { currentTasks } from './tasks'
 import { currentWake } from './wake'
 
@@ -82,6 +82,7 @@ export async function noteStop($: EngineInterface, e: { background_tasks?: reado
     const crons = Array.isArray(e.session_crons) ? e.session_crons.length : 0
     await update($, restartWork, w => ({ ...(w ?? {}), tasks, crons, at: now, stopAt: now, isUnknown: !isKnown }))
     isWorkUnknown = false
+    bgToolSinceStop = false // this list holds what they started
   } catch {
     isWorkUnknown = true // the older list may say quiet: never trusted after a failed record
   }
@@ -138,6 +139,7 @@ export async function busyReason($: EngineInterface, now: number, isLimitStop = 
   // 1.15.1, a limit stop: the list may be one stopped turn old (that turn ran nothing); an unknown list is busy, except in a
   // process that never sent a model request (it cannot have started background work)
   if (isWorkUnknown || work === undefined || work?.isUnknown === true || (work === null && everSawModelRequest())) return NO_LIST
+  if (isLimitStop && bgToolSinceStop) return NO_LIST // a tool since the last list may have started work it does not show
   if (work !== null) {
     if (work.tasks > 0) return 'background work runs'
     if (work.crons > 0) return 'a wake-up or cron is scheduled'
@@ -188,8 +190,12 @@ function hold($: EngineInterface, reason: string): void {
  */
 export async function autoTick($: EngineInterface, check: RestartCheck | undefined): Promise<void> {
   try {
+    limitTicks += 1
+    if (limitPending && limitTicks >= LIMIT_RETRY_TICKS) {
+      limitTicks = 0
+      await limitStop($, true) // 1.15.1: a limit stop that waited for the session to be free (every minute, whatever the version check)
+    }
     if (check === undefined) return // no check this tick
-    if (limitPending) await limitStop($) // 1.15.1: a limit stop that waited for the session to be free
     const isOn = await isAutoOn($)
     await showAuto($, isOn)
     const { run, view } = await currentRestart($)
@@ -233,7 +239,7 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
     let prepared: Awaited<ReturnType<typeof prepareRestart>>
     try {
       await $.store.set(autoForKey(run.run), { needs: check.needs, loaded: loadedText() ?? '', at: now })
-      prepared = await prepareRestart($, run.run, now)
+      prepared = await prepareRestart($, run.run, now, run.loginKey === undefined ? undefined : { label: run.loginKey, keysFile: await currentKeysFile($) }) // 1.15.1: a key login stays one
       await $.fs.write(prepared.path, prepared.text) // written before the last checks: the gap to the exit is nothing but the checks' answer
     } catch (error) {
       armedFor = undefined
@@ -261,7 +267,9 @@ export const LIMIT_ON_KEY = "Claude's own limit stops this session although it i
 export const LIMIT_NO_KEY = "Claude's own limit stops the normal login and no key can be used now (all out or full)"
 export const LIMIT_WINDOWS = "Claude's own limit stops the normal login — on Windows a restart on a key is not there yet: start Claude as claude-as <key>"
 
-let limitPending = false // a limit stop that waits for the session to be free (tried again at each minute check)
+let limitPending = false // a limit stop that waits for the session to be free (tried again each minute)
+const LIMIT_RETRY_TICKS = 30 // the 2 s tick
+let limitTicks = 0
 let limitTold: string | undefined // the last limit message, once until another one
 
 function tellLimit($: EngineInterface, text: string): void {
@@ -274,24 +282,46 @@ function tellLimit($: EngineInterface, text: string): void {
  * A session on keys with the starter restarts on a key as its login (the marker's `login`), when nothing runs in the background;
  * the restored session goes on by itself (restart.tsx). Never rejects.
  */
-/** 1.15.1: a StopFailure of Claude's own limit: rate_limit in a main turn that sent no model request (a keyed 429 sent one). */
-export const isLimitStopSignal = (error: string, sawModelRequest: boolean | undefined): boolean => error === 'rate_limit' && sawModelRequest === false
+/**
+ * 1.15.1: a StopFailure of Claude's own usage limit of the login: `rate_limit`, the last model answer the engine got through this mod
+ * was not the keys' own 429 (that one the keys handle), and the text names a usage limit (the engine's other rate_limit stops — an
+ * off-switch, a model block, a consent — do not).
+ */
+export const isLimitStopSignal = (error: string, lastStatus: number | 'none', text: string): boolean =>
+  error === 'rate_limit' && lastStatus !== 429 && /hit your|usage limit|5-hour limit|weekly limit|session limit/i.test(text)
 
-/** 1.15.1: a prompt the engine dropped at a limit. */
-export const isLimitDrop = (drop: string | undefined): boolean => drop !== undefined && /limit/i.test(drop)
+/** 1.15.1: tools that may leave background work the engine lists only at its next Stop (crons, wake-ups, workflows, monitors, MCP). */
+const BACKGROUND_TOOLS = new Set(['CronCreate', 'ScheduleWakeup', 'Workflow', 'Monitor', 'RemoteTrigger', 'Agent', 'Task'])
+let bgToolSinceStop = false
+
+/** From the tool.call hook: such a tool since the last Stop makes that Stop's list too old for a limit restart. */
+export function noteToolName(tool: string): void {
+  if (BACKGROUND_TOOLS.has(tool) || tool.startsWith('mcp__')) bgToolSinceStop = true
+}
 
 export const LIMIT_FAILED_NOTE = (reason: string): string => `restart: Claude's own limit stops the normal login — the restart on a key failed (${reason}); it tries again in a minute`
-export const PROMPT_KEY = 'restart/prompt/' // + session id: a prompt the limit dropped, sent again after the restart on a key
+const LIMIT_PENDING_MS = 5 * 60 * 60_000 // a waiting limit stop older than this is given up (the login's window has reset)
+let limitSince = 0
 
-export async function limitStop($: EngineInterface, dropped?: string): Promise<void> {
-  if (!isInteractive || isPressing) return
+/** `onlyPending`: from a turn's end or the minute retry — acts only when a limit stop waits. Never rejects. */
+export async function limitStop($: EngineInterface, onlyPending = false): Promise<void> {
+  if (onlyPending && !limitPending) return
+  if (!isInteractive) return
+  if (isPressing) {
+    limitPending = true // a stop that came while another runs: tried again
+    return
+  }
   isPressing = true // one limit restart at a time; only this call clears it
   try {
+    const start = await $.clock.now()
+    if (!limitPending) limitSince = start
+    else if (start - limitSince > LIMIT_PENDING_MS) {
+      limitPending = false // the login's window has reset meanwhile: nothing to do
+      return
+    }
     const { run } = await currentRestart($)
     if (run?.loginKey !== undefined) return tellLimit($, LIMIT_ON_KEY) // already a key login: never again
-    const target = await keyLoginTarget($)
-    if (target === undefined) return tellLimit($, LIMIT_NO_KEY)
-    if (await isWindows($)) return tellLimit($, LIMIT_WINDOWS)
+    if (await isWindows($)) return tellLimit($, LIMIT_WINDOWS) // the checks with no side effect first
     if (run === null) return tellLimit($, LIMIT_NO_STARTER)
     const now = await $.clock.now()
     const reason = await busyReason($, now, true)
@@ -299,8 +329,12 @@ export async function limitStop($: EngineInterface, dropped?: string): Promise<v
       limitPending = true
       return tellLimit($, LIMIT_WAITS_NOTE(reason))
     }
+    const target = await keyLoginTarget($) // takes the key (its lease) only now
+    if (target === undefined) {
+      limitPending = false
+      return tellLimit($, LIMIT_NO_KEY)
+    }
     limitPending = false
-    if (dropped !== undefined && dropped.trim() !== '') await $.store.set(PROMPT_KEY + (await $.session.id()), dropped).catch(() => undefined) // the person's prompt comes back after the restart
     const prepared = await prepareRestart($, run.run, now, target)
     const isEnded = await commitRestart($, prepared, LIMIT_RESTART_NOTE(target.label))
     if (!isEnded) limitPending = true // a refused exit: tried again at the next minute check
@@ -363,5 +397,8 @@ export function resetAuto(): void {
   isPrevCleared = false
   limitPending = false
   limitTold = undefined
+  limitTicks = 0
+  limitSince = 0
+  bgToolSinceStop = false
   watched = new Set()
 }

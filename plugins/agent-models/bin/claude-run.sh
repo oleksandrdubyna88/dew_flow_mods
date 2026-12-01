@@ -111,7 +111,9 @@ while :; do
     resume_id=$sid # 1.13.2: the mod tells "session … restored"
   fi
   login_key='' login_token='' # a restart without `login` starts on the normal login again
-  if [ -n "$want_login" ]; then
+  if [ -n "$want_login" ] && [ "$(basename -- "${cmd[0]}")" = claude-as ]; then
+    echo "claude-run: started as claude-as: its own key stays the login (no key login over it)" >&2
+  elif [ -n "$want_login" ]; then
     if command -v jq >/dev/null 2>&1 && [ -r "$keys_file" ]; then
       login_token=$(jq -r --arg l "$want_login" '[.. | objects | select((.label? == $l) and ((.token? | type) == "string"))][0].token // empty' "$keys_file" 2>/dev/null)
     fi

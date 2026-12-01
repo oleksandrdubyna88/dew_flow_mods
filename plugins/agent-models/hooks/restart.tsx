@@ -20,8 +20,8 @@ const restartView = atom({ plugin: 'agent-models', key: 'restartView' } as const
 export const RESTART_LABEL = 'restart'
 export const NO_STARTER = 'restart needs Claude started with claude-run (see the agent-models README)'
 export const AFTER_TURN = 'restart: a turn runs — press again when it ends'
-export const RESTART_NOW_ROW = 'restart now'
-export const CONTINUE_TEXT = 'продолжай автономно' // 1.15.1, the owner: sent once after a restart on a key // 1.15.0: the first row of the restart ▾ list with the starter
+export const RESTART_NOW_ROW = 'restart now' // 1.15.0: the first row of the restart ▾ list with the starter
+export const CONTINUE_TEXT = 'продолжай автономно' // 1.15.1, the owner: sent once after a restart on a key
 export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press restart now again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
 const CONFIRM_MS = 10_000
@@ -113,7 +113,7 @@ export async function detectStarter($: EngineInterface): Promise<void> {
         if (resumed !== undefined && resumed !== '' && isInteractive) {
           if (isLoginKey) {
             note($, `${await restoredText($, resumed)} on key ${loginKey}`) // 1.15.1: Claude's own limit stopped the normal login
-            void goOn($, resumed) // and it goes on by itself, once
+            void goOn($) // and it goes on by itself, once
           } else note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
         }
       }
@@ -127,14 +127,10 @@ export async function detectStarter($: EngineInterface): Promise<void> {
   }
 }
 
-/** 1.15.1: after a restart on a key: the prompt the limit dropped (kept per session), else CONTINUE_TEXT; a refused send is told. Never rejects. */
-async function goOn($: EngineInterface, sid: string): Promise<void> {
-  const key = `restart/prompt/${sid}`
-  const kept = await $.store.get(key).catch(() => undefined)
-  const text = typeof kept === 'string' && kept.trim() !== '' ? kept : CONTINUE_TEXT
-  if (typeof kept === 'string') await $.store.set(key, null).catch(() => undefined) // sent once
+/** 1.15.1: after a restart on a key: CONTINUE_TEXT once (the stopped prompt is in the resumed conversation); a refused send is told. Never rejects. */
+async function goOn($: EngineInterface): Promise<void> {
   try {
-    const r = (await $.prompt.submit({ text, asUser: true })) as { drop?: string } | undefined
+    const r = (await $.prompt.submit({ text: CONTINUE_TEXT, asUser: true })) as { drop?: string } | undefined
     if (r?.drop !== undefined) note($, `restart: the prompt was not sent (${r.drop}) — type it again`)
   } catch (error) {
     note($, `restart: the prompt was not sent (${reasonLine(error)}) — type it again`)

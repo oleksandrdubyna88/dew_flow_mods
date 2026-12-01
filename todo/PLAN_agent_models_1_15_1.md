@@ -55,6 +55,15 @@ Narrowed: yes — the owner's check: all 6 keys answer 403 to /api/oauth/usage, 
   continue text (the owner's own choice, like the wake text), the fixture cast, and "the starter is not changed" (it is: bin/ is
   not in the shaped diff).)
 
+  (The Opus code review of epoch 2 (no blocker): the signal is now a StopFailure `rate_limit` whose text names a usage limit
+  while the last model answer the engine got through the mod was not the keys' own 429 — a stop in the middle of a turn counts,
+  and the engine's other rate_limit stops do not; the prompt-drop signal is removed (no sign the engine drops prompts at the
+  wall; it could fire on any drop with "limit" in it) and with it the kept dropped prompt; a background-type tool (crons,
+  wake-ups, workflows, monitors, agents, MCP) since the last list holds the limit restart until the next Stop; a waiting stop is
+  tried right after the turn ends and every minute whatever the version check, and given up after 5 hours; the no-side-effect
+  checks come before a key is taken; an auto restart of a key login keeps the key login; the starter never puts a key login over
+  a `claude-as` start; the README says the token is in the child's environment.)
+
 ## Goal (the owner's case, 2026-12-01)
 
 A session on key 4 (5h 76% left) on the shared folder: every prompt is refused by the engine itself with "You've hit your 5-hour
