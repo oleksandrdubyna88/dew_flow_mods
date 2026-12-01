@@ -1,10 +1,19 @@
-# PLAN — agent-models mod 1.15.1: the engine's own usage check goes out with the session's key
+# PLAN — agent-models mod 1.15.1: under 5% left switch; at Claude's own limit, restart the session with a key as the login
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round); build next.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/notes.ts`,
+> Status: **EPOCH 2 DRAFT 2026-12-01 (the owner's decision after the scope check); for review.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`, `hooks/register.tsx`, `bin/claude-run.sh`, `hooks/notes.ts`,
 > version 1.15.1, the mod's tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `d4f32cb` (1.15.0).
 > The owner said "yes, do 1.15.1" (2026-12-01). A merge waits while a promotion waits (1.15.0's).
 
 ## Plan changes
+
+> Epoch 2 · draft 2026-12-01 · state: open
+
+  (The owner's check of epoch 1's premise (2026-12-01): all 6 keys answer `403` to `/api/oauth/usage` — a long-lived key has no
+  profile scope, so keying the engine's usage check cannot help these keys, and the engine itself runs that check only for a
+  login with that scope. The owner then asked: "can the mod do way 1 itself — restart with a key as the login, then resume and
+  give the command 'продолжай автономно', like the restart now?" and decided: "yes, do it that way". Epoch 2: the keyed usage
+  call is removed; the 5% rule (Change 1 of epoch 1, with its review fixes) stays; new: the limit restart (design L).)
+
 
 > Epoch 1 · approved 2026-12-01 · by reviewers · state: open
 
@@ -47,43 +56,57 @@ and it stops prompts while that account is at its wall — also after a restart,
 
 ## Design
 
-- **The usage check is keyed too:** in a session on keys (a pick or `auto`), a request of the engine to
-  `https://api.anthropic.com/api/oauth/usage` (any query) goes out with the session's key (`withKey`: the Bearer and the oauth
-  beta), as a model request does. The answer goes back to the engine unchanged (it now reads the key's own windows).
-- **Which key:** the key this session holds now (its entry). A session on keys that holds none yet (a fresh start, a restart)
-  takes one first, by the same rules as a model request (`keyForRequest`: the cap 3, else 6; the order); so the engine's first
-  usage check already reads a key with room. No key can be taken (all out or full): the call goes out untouched (the normal
-  login), as a model request would fall back.
-- **Never more:** other engine calls under `/api/oauth/` (the profile, the account, the organizations, files) stay on the normal
-  login: they are about who the person is. A normal session's calls are never changed. The token is never logged or shown.
-- The usage answer writes no reading and moves no key (it is not a model answer): readings stay as they are (from model answers
-  and probes).
-- **A key that may not read usage** (Change 2): a keyed answer of 401 or 403 is never given to the engine; the check goes again
-  untouched and that key's checks stay untouched for an hour.
-- **Under 5% left (Change 1, the owner):** in `auto`, before a request (a model request or the usage check), a held key with
-  less than 5% left (100 − the larger used window) moves to a key with 5% or more that is not out (the same take rules). The choice
-  and the cap leave the low keys out while another key can be used; all low: the old order. The list's note says
-  `<key> has N% left (under 5%) → <key>`; the top-right message says `key: <old> → <new>`. A picked key (auto off) never moves.
-- Version 1.15.1: `plugin.json`, `MOD_VERSION`, a `WHATS_NEW` line `keys: the engine's own usage check reads the session's key (no
-  more "5-hour limit" stops from the normal login)`.
+### F. Under 5% left (the owner, epoch 1 Change 1, kept)
+
+In `auto`, before a model request, a held key with less than 5% left (100 − the larger used window) moves to a key whose reading
+is confirmed with 5% or more (read, with a window), not out, taken under the usual rules; the low keys are left out while a key
+with more left can be taken (high keys full: a low key with room, never no key). A failed read or no reading keeps the session
+on its key. A picked key (auto off) never moves. The list's note: `<key> has N% left (under 5%) → <key>`.
+
+### L. Claude's own limit: restart the same session with a key as the login (the owner)
+
+- **The stop:** Claude Code stops a prompt with its own "5-hour limit" while the login (an organization account) is at its wall,
+  before any model request — the mod never sees a request. Seen as `classic.StopFailure` with `error: rate_limit` in a main turn
+  in which no model request reached the mod; or a prompt the engine dropped with a limit reason (`prompt.submit` `drop`).
+- **When it acts:** the session is on keys (a pick or `auto`), started by the starter (`claude-run`), its login is not a key yet
+  (`AGENT_MODELS_LOGIN_KEY` absent), and a key can be used (the session's key, else one chosen and taken by the usual rules). No
+  background work may run: the auto restart's checks (no background task or cron in the engine's last list, no agent alive, no
+  command shell child, no typed text), but not its 2-minute quiet wait (the session cannot work anyway). Busy: it waits, says why
+  once, and tries again at each minute check while the stop lasts.
+- **What it does:** a message `restart: Claude's own limit stops the normal login — restarting on key <label>, then it goes on`;
+  the restart marker gets `login: <label>` and `keysFile: <path of keys.json in the folder in use>` (never a token); `exit`.
+- **The starter** (`claude-run.sh`): a marker with `login` → it reads that label's token from `keysFile` with `jq` (the token goes
+  only into the child's environment as `CLAUDE_CODE_OAUTH_TOKEN`, never onto a command line or into output) and passes
+  `AGENT_MODELS_LOGIN_KEY=<label>`; a label of letters, digits, `.`, `_`, `-` only; a missing token → it says so and resumes
+  plainly. A later restart without `login` starts on the normal login again (the `restart ▾` list's `restart now`).
+- **After the resume:** the mod (the starter check, as for `restored`) sees `AGENT_MODELS_LOGIN_KEY`, removes it from its
+  environment, says `restart: session … restored on key <label>`, and sends `продолжай автономно` once. The engine skips its
+  usage check for a key login (no profile scope), so this stop cannot come back; the mod still moves model requests between
+  keys (F, a key at its limit).
+- **No loop:** a session whose login is a key never does this again; it says once that Claude's own limit stops it.
+- Windows: not in this version (the PowerShell starter has no key login yet); the message says so.
+- Removed from epoch 1: the keyed usage call (`keysUsageFetch`, `isUsageRequest`) and its tests.
+- Version 1.15.1: `plugin.json`, `MOD_VERSION`, the `WHATS_NEW` line `keys: under 5% left auto switches; at Claude's own limit the
+  session restarts on a key and goes on`.
 
 ## Tests
 
-- **K30** a session on a key: a usage request (with a query) goes out with the key's Bearer and the oauth beta; the answer comes
-  back unchanged; no reading is written.
-- **K31** a session on keys with no key yet: the usage request takes a key first (the cap holds); all keys out → it goes untouched.
-- **K33** under 5% left auto moves to the key with the most left; all low → it stays; the choice and the cap leave low keys out.
-- **K34** a keyed 403: the untouched retry's answer goes to the engine; within the hour no keyed try. **K30b** the beta and the
-  unchanged answer. **K35** high keys full → a low key with room.
-- **K32** a normal session's usage request and a key session's `/api/oauth/profile` go out untouched; `isUsageRequest` takes only
-  `https://api.anthropic.com/api/oauth/usage` (not another host, not `http:`, not another path).
+- **K33, K35, K36** the 5% rule (kept).
+- **L1** a StopFailure `rate_limit` with no model request seen in the turn, on keys with the starter and nothing running: the marker
+  holds `login` and `keysFile` (no token) and `exit` runs; with a background command it waits and says why; a normal session, a
+  key login (`AGENT_MODELS_LOGIN_KEY`), no starter, a StopFailure after a keyed request: nothing.
+- **L2** the engine's limit drop of a prompt does the same.
+- **L3** after the resume with `AGENT_MODELS_LOGIN_KEY`: the variable leaves, `restored on key` is told, `продолжай автономно` is sent
+  once; X17 allows `classic.StopFailure`.
+- **S3** (tools) the starter: a marker with `login` → the child gets `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT_MODELS_LOGIN_KEY`, the token
+  in no argument and no output; a bad label or no token → a plain resume with a message; the next restart without `login` → no key
+  login.
 
 ## Owner checks (after the release)
 
-1. With the normal login at its 5-hour wall and a key with room, a new prompt in a session on that key goes through (no "5-hour
-   limit" stop).
-3. A key under 5% left is left for another key at the next request (the message `key: <old> → <new>`).
-2. A normal-login session still shows its own limit.
+1. With the normal login at its 5-hour wall and a session on keys started by `claude-run`: the stop restarts the session on a key,
+   it says `restored on key …` and goes on by itself.
+2. A key under 5% left is left for another key at the next request.
 
 ## Definition of done
 
