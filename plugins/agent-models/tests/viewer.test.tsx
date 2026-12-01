@@ -4,7 +4,7 @@ import type { AgentInfo, AgentStatus, On, SessionMessage } from 'claude-code'
 
 import {
   cleanPrompts, clampIndex, EXTRACT, HISTORY_TIMEOUT_MS, LOG_NOTE, parseExtract, personPrompts, SESSION_ID, textRows,
-  VIEWER_NOTE, viewerFixedRows, WRAPPER_TAGS,
+  VIEWER_NOTE, viewerFixedRows, viewerPrompts, WRAPPER_TAGS,
 } from '../hooks/prompts'
 import { CLEAN, DIRTY, FAILURES, logRoad, ok, SID, two } from './transcript-fixtures'
 import { answerWith, MEASURED, world } from './limits-fixtures'
@@ -694,5 +694,39 @@ for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Me
     expect((await ui.find({ type: 'Text', text: /^Message / }))?.text).toBe(header)
     await ui.press({ key: 'close' })
     await ui.unmount()
+  })
+}
+
+// C1, C2 (1.15.5, todo/PLAN_agent_models_1_15_5.md): a slash command typed with text is one message, whole, its lines kept.
+const CMD_TEXT = 'ai conventions\nall works, but slow.\n\n  - point one\n  - point two </command-args> stays\nend'
+const CMD_ROW = `<command-message>feature-dev:feature-dev</command-message>\n<command-name>/feature-dev:feature-dev</command-name>\n<command-args>${CMD_TEXT}</command-args>`
+const CMD_SHOWN = `/feature-dev:feature-dev ${CMD_TEXT}`
+const PLAIN = 'first line\n\n    indented line\nlast line'
+
+test('C1 viewerPrompts: a command with text is one message with every line; only a row led by <command-message>; questions unchanged', () => {
+  expect(viewerPrompts([CMD_ROW])).toEqual([CMD_SHOWN])
+  const reordered = `<command-message>x</command-message>\n<command-args>${CMD_TEXT}</command-args>\n<command-name>/feature-dev:feature-dev</command-name>`
+  expect(viewerPrompts([reordered])).toEqual([CMD_SHOWN])
+  const reminder = `<command-message>x</command-message><command-name>/x</command-name><command-args>keep <system-reminder>typed</system-reminder> all</command-args>`
+  expect(viewerPrompts([reminder])).toEqual(['/x keep <system-reminder>typed</system-reminder> all']) // read raw: nothing typed is lost
+  expect(viewerPrompts(['<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args></command-args>'])).toEqual([])
+  expect(viewerPrompts(['<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>'])).toEqual([]) // a local command
+  expect(viewerPrompts(['<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>   \n  </command-args>'])).toEqual([])
+  expect(viewerPrompts(['<task-notification><command-name>/deploy</command-name><command-args>production</command-args></task-notification>'])).toEqual([])
+  expect(viewerPrompts(['<local-command-stdout>Login successful</local-command-stdout>'])).toEqual([])
+  expect(viewerPrompts([PLAIN])).toEqual([PLAIN])
+  expect(cleanPrompts([CMD_ROW])).toEqual([]) // the last answer questions: a command is no question
+})
+
+for (const road of ['log', 'transcript'] as const) {
+  test(`C2 the ${road} road: a command with text and a plain multi-line prompt are one entry each, drawn whole with their lines`, async ($, on) => {
+    if (road === 'log') logRoad(on, () => ok(JSON.stringify([CMD_ROW, PLAIN])))
+    else withSession(on, () => [u(CMD_ROW), u(PLAIN)])
+    const ui = await open($)
+    expect(await text(ui, /^Message 1 \/ 2/)).toBeDefined()
+    expect((await text(ui, CMD_SHOWN))?.text).toBe(CMD_SHOWN)
+    await ui.press({ key: 'next' })
+    expect((await text(ui, PLAIN))?.text).toBe(PLAIN)
+    await leave(ui)
   })
 }
