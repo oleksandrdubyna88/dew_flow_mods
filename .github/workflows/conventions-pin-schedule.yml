@@ -1,0 +1,30 @@
+# The strict pin check. Ordinary pull requests run `pin-check --warn` (a lagging pin is reported, not failed,
+# because a Dependabot bump PR is usually on its way); this weekly run fails when a pin still lags, which is
+# the alarm for a bump that did not arrive or was left red.
+# Same rules as ci.yml: every action pinned to a full commit sha (tag in a comment), read-only token, no credential.
+name: conventions-pin-schedule
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pin-check:
+    name: conventions · pin check (strict)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only the conventions submodule, shallow; the repository is public, so no token is needed.
+      - name: Fetch the shared rules
+        run: git submodule update --init --depth 1 .agents/conventions
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Pin check (strict)
+        run: node .agents/conventions/tools/pin-check.mjs

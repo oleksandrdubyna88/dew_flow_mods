@@ -1,0 +1,14 @@
+# The shared rules mount follows `branch = release` in .gitmodules: Dependabot opens a bump PR each time a person promotes a
+# new `release` of dew_flow_conventions. No auto-merge is installed here (a fixed autobump stub comes in a later PR).
+version: 2
+updates:
+  - package-ecosystem: gitsubmodule
+    directory: "/"
+    schedule:
+      interval: daily
+    # Only the conventions mount. A code submodule keeps its own, deliberate bump.
+    allow:
+      - dependency-name: ".agents/conventions"
+    # Keeps the PR title valid for the conventional-commit check (pr-title.yml).
+    commit-message:
+      prefix: "chore(rules)"
