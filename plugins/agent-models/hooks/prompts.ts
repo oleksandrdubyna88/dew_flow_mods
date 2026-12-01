@@ -54,9 +54,33 @@ const isWrapper = (text: string): boolean => {
 const isPersonRow = (m: SessionMessage): boolean =>
   m.role === 'user' && (m.toolResults?.length ?? 0) === 0
 
-/** The one clean-up of both roads: reminders and IDE blocks out, trimmed, empty rows and engine wrappers dropped. */
+const COMMAND_NAME = /<command-name>([^<]*)<\/command-name>/
+const ARGS_OPEN = '<command-args>'
+const ARGS_CLOSE = '</command-args>'
+
+/**
+ * 1.15.5 (the owner): a slash command the person typed WITH text, as one message: its name, a space, and the text exactly as
+ * typed (line breaks, indents and blank lines kept; the ends trimmed). The text runs from the first <command-args> to the LAST
+ * </command-args>: the log keeps it raw, so a typed "</command-args>" does not cut it. Undefined: not a command row, or no text.
+ */
+export function commandPrompt(text: string): string | undefined {
+  const name = COMMAND_NAME.exec(text)?.[1]?.trim()
+  const open = text.indexOf(ARGS_OPEN)
+  const close = text.lastIndexOf(ARGS_CLOSE)
+  if (name === undefined || name === '' || open === -1 || close < open + ARGS_OPEN.length) return undefined
+  const args = text.slice(open + ARGS_OPEN.length, close).trim()
+  return args === '' ? undefined : `${name} ${args}`
+}
+
+/**
+ * The one clean-up of both roads: reminders and IDE blocks out, trimmed, empty rows and engine wrappers dropped; 1.15.5: a
+ * slash command with text is kept as `commandPrompt` gives it (one with no text, like /login, stays out).
+ */
 export function cleanPrompts(texts: readonly string[]): string[] {
-  return texts.map(text => stripBlocks(text).trim()).filter(text => text !== '' && !isWrapper(text))
+  return texts
+    .map(text => stripBlocks(text).trim())
+    .map(text => (isWrapper(text) ? (commandPrompt(text) ?? '') : text))
+    .filter(text => text !== '' && !isWrapper(text))
 }
 
 /** What the person typed, oldest first: the user rows without tool results, engine wrappers and reminders. */

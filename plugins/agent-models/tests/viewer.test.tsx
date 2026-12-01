@@ -696,3 +696,33 @@ for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Me
     await ui.unmount()
   })
 }
+
+// C1, C2 (1.15.5, todo/PLAN_agent_models_1_15_5.md): a slash command typed with text is one message, whole, its lines kept.
+const CMD_TEXT = 'ai conventions\nall works, but slow.\n\n  - point one\n  - point two </command-args> stays\nend'
+const CMD_ROW = `<command-message>feature-dev:feature-dev</command-message>\n<command-name>/feature-dev:feature-dev</command-name>\n<command-args>${CMD_TEXT}</command-args>`
+const CMD_SHOWN = `/feature-dev:feature-dev ${CMD_TEXT}`
+const PLAIN = 'first line\n\n    indented line\nlast line'
+
+test('C1 cleanPrompts: a command with text is one message with every line; tags in any order; a command with no text and other wrappers stay out', () => {
+  expect(cleanPrompts([CMD_ROW])).toEqual([CMD_SHOWN])
+  const reordered = `<command-args>${CMD_TEXT}</command-args>\n<command-message>x</command-message>\n<command-name>/feature-dev:feature-dev</command-name>`
+  expect(cleanPrompts([reordered])).toEqual([CMD_SHOWN])
+  expect(cleanPrompts(['<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args></command-args>'])).toEqual([])
+  expect(cleanPrompts(['<command-name>/clear</command-name>\n<command-message>clear</command-message>'])).toEqual([])
+  expect(cleanPrompts(['<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>   \n  </command-args>'])).toEqual([])
+  expect(cleanPrompts(['<local-command-stdout>Login successful</local-command-stdout>', '<task-notification>t</task-notification>'])).toEqual([])
+  expect(cleanPrompts([PLAIN])).toEqual([PLAIN])
+})
+
+for (const road of ['log', 'transcript'] as const) {
+  test(`C2 the ${road} road: a command with text and a plain multi-line prompt are one entry each, drawn whole with their lines`, async ($, on) => {
+    if (road === 'log') logRoad(on, () => ok(JSON.stringify([CMD_ROW, PLAIN])))
+    else withSession(on, () => [u(CMD_ROW), u(PLAIN)])
+    const ui = await open($)
+    expect(await text(ui, /^Message 1 \/ 2/)).toBeDefined()
+    expect((await text(ui, CMD_SHOWN))?.text).toBe(CMD_SHOWN)
+    await ui.press({ key: 'next' })
+    expect((await text(ui, PLAIN))?.text).toBe(PLAIN)
+    await leave(ui)
+  })
+}
