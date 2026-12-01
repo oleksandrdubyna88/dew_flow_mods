@@ -217,8 +217,9 @@ test('WIN_NODE: the first absolute PATH folder with node.exe; a decoy node.exe i
   for (const d of [work, trusted, empty]) fs.mkdirSync(d)
   fs.writeFileSync(path.join(work, 'node.exe'), 'decoy')
   fs.writeFileSync(path.join(trusted, 'node.exe'), 'trusted')
-  const PATH = ['.', 'project', empty, `"${trusted}"`, SYSROOT].join(';')
-  const r = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: root, env: { ...process.env, PATH, PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  // the session folder is `project` (the decoy's): `.` and `..\\project` reach the decoy and are relative; the trusted folder is outside it
+  const PATH = ['.', '..\\project', empty, `"${trusted}"`, SYSROOT].join(';')
+  const r = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH, PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout.trim().toLowerCase(), path.join(trusted, 'node.exe').toLowerCase())
   const none = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH: ['.', empty].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
