@@ -14,7 +14,7 @@ import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, s
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
 import { autoButton, autoLabel, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
-import { syncFolder } from './keys-store'
+import { forgetSharedCheck, syncFolder } from './keys-store'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
@@ -174,6 +174,7 @@ async function runKeysSync($: EngineInterface): Promise<string> {
     const env = { ...(await $.process.hookEnv()), ...(folder.kind === 'shared' ? { CLAUDE_KEYS_OUT: folder.dir } : {}) }
     const r = await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env })
     await refreshKeys($)
+    if (r.exitCode === 0) forgetSharedCheck() // 1.14.0: a first shared keys file makes the folder usable now
     return r.exitCode === 0 ? r.stdout.trim() : `keys-sync failed: ${reasonLine(r.stderr)}`
   } catch (error) {
     return `keys-sync failed: ${reasonLine(error)}`

@@ -329,7 +329,7 @@ async function pressFolder($: EngineInterface): Promise<void> {
     const now = await switchFolder($)
     folderCache = undefined
     if (now.kind !== old.kind) await deleteSession($, old, sid).catch(() => undefined)
-    usedFolder = new Map([...usedFolder, [sid, now]])
+    if (!usedFolder.has(sid)) usedFolder = new Map([...usedFolder, [sid, old]]) // the next request sees the switch (a missing pick goes to auto)
     await update($, keysView, v => ({ ...v, current: undefined, note: undefined }))
     await refreshKeys($)
   } catch (error) {
@@ -356,6 +356,8 @@ export async function keysTick($: EngineInterface): Promise<void> {
     const me = await selfOf($)
     if (entry.pid !== me.pid || entry.pidStart !== me.pidStart) return // another process's (a resume): its own lease
     if (now - entry.at > LEASE_RENEW_MS) return // lapsed (a paused process): others may have filled the key; the next request takes it again
+    const again = await getSession($, f, sid) // a request may have moved the key meanwhile: never write an old one back
+    if (!isSessionEntry(again) || again.key !== entry.key || again.at !== entry.at) return
     await putSession($, f, sid, { ...entry, at: now })
   } catch {
     // a refused write: the next minute tries again; a request after 2 minutes takes the key again
@@ -468,7 +470,8 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
   if (e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
   try {
     await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))
-    await deleteSession($, await folderNow($), await $.session.id())
+    const sid = await $.session.id()
+    await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid)
   } catch {
     // the state or the store refused: the next turn decides again
   }
@@ -662,7 +665,7 @@ async function setMode($: EngineInterface, change: (m: KeyMode) => KeyMode): Pro
     const mode = change(await modeFor($, sid))
     await $.store.set(KEY_STORE.mode + sid, mode)
     if (isNormal(mode)) {
-      await deleteSession($, await folderNow($), sid).catch(() => undefined)
+      await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid).catch(() => undefined)
       await update($, keysView, v => ({ ...v, current: undefined }))
     }
     await refreshKeys($)

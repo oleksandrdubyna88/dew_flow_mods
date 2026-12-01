@@ -46,7 +46,7 @@ export async function sharedReason($: EngineInterface): Promise<string | undefin
     } catch (error) {
       // only a clear answer (no folder, no right) moves to the personal folder; a slow or failed `sh` (a timeout) keeps the shared
       // one and asks again at the next check: a passing hiccup never sends requests to the other folder
-      if (/denied|No such file|Read-only|not a directory/i.test(firstLine(error))) reason = `${STATE_DIR} cannot be written (${firstLine(error)})`
+      if (/denied|No such file|Read-only|not a directory|No space|quota/i.test(firstLine(error))) reason = `${STATE_DIR} cannot be written (${firstLine(error)})`
       else {
         usable = { at: now - CHECK_MS + 5000, reason: undefined } // asked again in 5 s
         return undefined
@@ -268,6 +268,11 @@ export async function liveCounts($: EngineInterface, f: Folder, sid: string): Pr
     }
   }
   return counts
+}
+
+/** After a sync wrote the shared keys file: the folder is asked again at once (not a minute later). */
+export function forgetSharedCheck(): void {
+  usable = undefined
 }
 
 /** For the tests: a new process. */

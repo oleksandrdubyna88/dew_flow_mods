@@ -35,7 +35,15 @@
   the folder it wrote; a pick missing from the new folder after a switch goes to `auto`; the session's entry is removed in the
   folder it was taken in; the guard matches the folder's name anywhere (relative paths, `//`, `..`, globs); a refusal names the
   cap. Declined: the fixed `sh` line as an argv-only chain (no data in the script text; four processes per write), the probe
-  mark's swallowed removal (a 60 s hint), the fixture casts (the repo's pattern), parallel reads (3 keys).)
+  mark's swallowed removal (a 60 s hint), the fixture casts (the repo's pattern), parallel reads (3 keys).
+
+  The full re-review of Change 2 (the coai code round 2, proceed; the Opus re-review: no blocker, plan and code match): the
+  session that presses the folder row also moves a missing pick to `auto`; the minute renewal reads the entry again and never
+  writes an old key back; a full disk or quota moves to the personal folder; a sync that wrote the shared file makes the folder
+  usable at once; the turn's and the normal login's removals use the folder the key was taken in. Declined: a removal or an
+  out merge made atomic across OS users (no compare-and-set exists across them; a removed live entry is taken again under the
+  cap at the session's next request, and a lost out is written again by the next 429), more guard spellings (`claude?keys`,
+  `/home/*/`: the personal guard has the same limits; the guard is a best-effort fence, as in 1.11).)
 
 ## Goal (the owner's words, translated from Russian)
 
@@ -49,7 +57,7 @@
 ### A. Which folder
 
 - **The shared folder** is `/home/claude-keys`. It is used by default when its `keys.json` can be read **and** its `state/`
-  folder can be written (a test file is written and removed once per process). Otherwise the personal folder
+  folder can be written (a test file is written and removed; asked again every minute, and at once after a sync). Otherwise the personal folder
   `~/.config/claude-tokens` is used, as today.
 - **The login list** gets a first row, before `normal login`: `keys: shared /home/claude-keys` or `keys: personal
   ~/.config/claude-tokens`. A press switches between the two for this OS user (`$.store` `keys/folder`: `shared` or
@@ -73,7 +81,7 @@ With the shared folder, the state that more than one OS user must see moves from
   (by `since`) of the file and its own, so a stale read never clears another user's out.
 - `probing.<label>.json`: the probe mark (a cost hint: a double probe costs one 1-token request).
 - `session.<user>.<session id>.json`: one live session on a key: `{ pid, pidStart, host, user, key, at }`. Written by its own
-  session only; removed by any session that finds it dead.
+  session only; another user's entry stops counting when its lease lapses and is removed 12 minutes after (read again first).
 - **A label in a file name** must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`; a key with another label is shown dim in the
   shared folder (`label not usable in a file name`) and never taken there.
 - **A write**: `$.fs.write` would make the file its owner's alone (0600), so every shared write runs one `sh` with the text on
