@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { ids, MIB, pendingOf, recentOf, script, settle, start, turnStart, typedIn, world, writesOf } from './asked-fixtures'
 import type { World } from './asked-fixtures'
 
-// The questions come from the transcript FILE (1.9.0, plan todo/PLAN_agent_models_1_9_0.md, A1-A4, A16, A18, A19): the live chain of
+// The questions come from the transcript FILE (1.9.0, plan research/PLAN_agent_models_1_9_0.md, A1-A4, A16, A18, A19): the live chain of
 // the window read from the file's end, the one deeper read, the byte ends of the lines, the fallback. The file is built here from
 // invented text in the shapes of the engine's own lines; the mod reads it through `session.info`, `fs.stat` and `fs.read`.
 // Tests that assert an absence also assert what IS listed, so none passes against 1.8.1 by listing nothing: A3, A19b.

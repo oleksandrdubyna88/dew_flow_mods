@@ -1,4 +1,4 @@
-// K20-K25 (1.14.0, todo/PLAN_agent_models_1_14_0.md): the shared keys folder with a fake `$` per OS user over one file system
+// K20-K25 (1.14.0, research/PLAN_agent_models_1_14_0.md): the shared keys folder with a fake `$` per OS user over one file system
 // (the test kit's engine `$` has no fs, store, process or session nouns, so the fake is cast to EngineInterface as in
 // keys-fixtures.tsx). A shared write is the `sh` line of keys-store.ts: the fake applies it as `sh` would (the text, mode 660).
 import { expect, test } from 'claude-code/testing'

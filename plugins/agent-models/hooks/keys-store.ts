@@ -1,8 +1,8 @@
-// Where the long-lived keys and their shared state live (1.14.0, todo/PLAN_agent_models_1_14_0.md). The personal folder
+// Where the long-lived keys and their shared state live (1.14.0, research/PLAN_agent_models_1_14_0.md). The personal folder
 // (`~/.config/claude-tokens`, state in this OS user's `$.store`, as in 1.11-1.13) or the shared folder `/home/claude-keys`
 // (state in files under `state/`, so several OS users see the same readings and the same sessions on a key). A shared write is one
 // `sh` with `umask 007`, a temp file, `chmod 660` and `mv` (`$.fs.write` would make the file its owner's alone). This file holds
-// no atom; keys.tsx calls it with the folder of the moment. 1.15.0, Windows (todo/PLAN_agent_models_1_15_0.md): the shared folder is
+// no atom; keys.tsx calls it with the folder of the moment. 1.15.0, Windows (research/PLAN_agent_models_1_15_0.md): the shared folder is
 // %ProgramData%\claude-keys (its ACL checked), a write is one PowerShell call (a temp file, then [IO.File]::Replace), and every
 // session is judged by its lease (no process call per entry).
 import type { EngineInterface } from 'claude-code'

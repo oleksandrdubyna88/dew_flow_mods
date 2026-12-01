@@ -1,6 +1,7 @@
 // The fixed Windows PowerShell snippets of agent-models 1.15.0, run as written in the TypeScript sources:
 //   WIN_PROCESS, WIN_CHILDREN   plugins/agent-models/hooks/procs.ts
 //   WIN_ACL, WIN_WRITE, WIN_REMOVE   plugins/agent-models/hooks/keys-store.ts
+//   WIN_NODE   plugins/agent-models/hooks/prompts.ts (1.15.4)
 // Each is `export const NAME = [ '...', "...", ].join('; ')` or `export const NAME = '...'`; the text is cut out of the source by
 // its export name and evaluated here, so the test runs the real text and not a copy. Data goes in AM_PID / AM_PATH / AM_DIR.
 // Windows only (the job `mods · windows` of ci.yml); anywhere else the tests are skipped. Windows PowerShell 5.1 runs every case
@@ -205,4 +206,30 @@ test('WIN_ACL: a missing folder gives nothing to check ([]) or exit 1; never a f
   const m = run(snippet('keys-store.ts', 'WIN_ACL'), { AM_DIR: path.join(temp(), 'missing') })
   if (m.status === 0) assert.deepEqual(asList(JSON.parse(m.out)), [], m.out)
   else assert.equal(m.status, 1, m.stderr)
+})
+
+test('WIN_NODE: the first absolute PATH folder with node.exe; a decoy node.exe in the current folder and a relative PATH entry are never taken', { skip: SKIP }, () => {
+  const code = snippet('prompts.ts', 'WIN_NODE')
+  const root = temp()
+  const work = path.join(root, 'project')
+  const trusted = path.join(root, 'trusted dir')
+  const empty = path.join(root, 'empty')
+  for (const d of [work, trusted, empty]) fs.mkdirSync(d)
+  fs.writeFileSync(path.join(work, 'node.exe'), 'decoy')
+  fs.writeFileSync(path.join(trusted, 'node.exe'), 'trusted')
+  // the session folder is `project` (the decoy's): `.` and `..\\project` reach the decoy and are relative; the trusted folder is outside it
+  const PATH = ['.', '..\\project', empty, `"${trusted}"`, SYSROOT].join(';')
+  const r = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH, PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout.trim().toLowerCase(), path.join(trusted, 'node.exe').toLowerCase())
+  const none = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH: ['.', empty].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  assert.equal(none.status, 0, none.stderr)
+  assert.equal(none.stdout.trim(), '', 'the decoy in the current folder is not found')
+  const drive = root.slice(0, 2) // C:
+  const rooted = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: root, env: { ...process.env, PATH: [`${root.slice(2)}\\project`, `${drive}project`, empty].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  assert.equal(rooted.status, 0, rooted.stderr)
+  assert.equal(rooted.stdout.trim(), '', '\\project and C:project (drive- or root-relative) are refused')
+  const own = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH: [work, `${work}\\`, trusted].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  assert.equal(own.status, 0, own.stderr)
+  assert.equal(own.stdout.trim().toLowerCase(), path.join(trusted, 'node.exe').toLowerCase(), 'the session folder is skipped also as an absolute entry')
 })

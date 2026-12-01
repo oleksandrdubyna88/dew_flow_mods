@@ -1,4 +1,4 @@
-// The long-lived keys (1.11.0, todo/PLAN_agent_models_1_11_0.md). A session in `normal` mode is never touched: the engine's own
+// The long-lived keys (1.11.0, research/PLAN_agent_models_1_11_0.md). A session in `normal` mode is never touched: the engine's own
 // login goes out and refreshes itself. A session with a picked key, or with `auto` on, has the `Authorization` of each engine model
 // request replaced by its key's token in the `http.fetch` hook. The answer's limit headers become the key's reading in the shared
 // store, and in `auto` a key at its limit is marked out and the SAME request is sent again with the next key, so the turn goes on.

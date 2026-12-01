@@ -1,4 +1,4 @@
-// W1-W5 (1.15.0, todo/PLAN_agent_models_1_15_0.md): the mod on native Windows with a fake `$` (the test kit's engine `$` has no
+// W1-W5 (1.15.0, research/PLAN_agent_models_1_15_0.md): the mod on native Windows with a fake `$` (the test kit's engine `$` has no
 // session, process, fs, env or store nouns, so the fake is cast to EngineInterface as in restart.test.tsx). The fake answers the
 // fixed PowerShell scripts by their text and reads the pid from the environment, as Windows PowerShell would.
 import { expect, test } from 'claude-code/testing'

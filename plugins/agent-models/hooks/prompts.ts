@@ -7,6 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { AgentInfo, EngineInterface, ProcessRunResult, SessionIdentity, SessionMessage, Timer } from 'claude-code'
 
 import type { Account, AgentRow, Login, Viewer } from '../types'
+import { isWindows, runPowershell } from './platform'
 
 // The engine's scan reads `read($, x)` only for an atom written in the same file, so another file reads this one through
 // `currentAccount` (measured 2026-11-10: an imported atom in `read` fails at load).
@@ -548,8 +549,50 @@ async function sessionId($: EngineInterface): Promise<string | undefined> {
   }
 }
 
-// Known limit: `node` (here) and `claude` (the account read) are found through the session's PATH, and the run changes no directory.
-// Written for Linux and macOS VMs; Windows is not tested. A `node` that is not found is a failure of this road: the transcript answers.
+// `node` (here) and `claude` (the account read) are found through the session's PATH, and the run changes no directory. 1.15.4: on
+// Windows a name is looked for in the current folder first (CreateProcess), so there `node` runs by the full path WIN_NODE finds.
+// A `node` that is not found is a failure of this road: the transcript answers.
+
+/**
+ * 1.15.4: node.exe in the first absolute folder of PATH that holds one (a drive or a UNC path; `.` and other relative entries are
+ * skipped, and so is the session's own folder and everything under it, absolute or not); prints its full path, or nothing. Never a
+ * name lookup, never the current folder.
+ */
+export const WIN_NODE = [
+  "$out = ''",
+  "$here = [IO.Path]::GetFullPath([Environment]::CurrentDirectory).TrimEnd([char]92) + [char]92",
+  "foreach ($d in ([string]$env:PATH -split ';')) { $d = $d.Trim().Trim([char]34); if (-not ($d -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)')) { continue }; $full = [IO.Path]::GetFullPath($d).TrimEnd([char]92) + [char]92; if ($full.StartsWith($here, [StringComparison]::OrdinalIgnoreCase)) { continue }; $f = Join-Path $d 'node.exe'; if ([IO.File]::Exists($f)) { $out = [IO.Path]::GetFullPath($f); break } }",
+  '[Console]::Out.Write($out)',
+].join('; ')
+export const NODE_LOOKUP_MS = 5000
+let nodeExe: string | undefined // the full path found ('' : none), once per process
+
+/** The command that starts node: `node` off Windows; on Windows its full path (undefined: none found, the transcript road). Never rejects. */
+export async function nodeCommand($: EngineInterface): Promise<string | undefined> {
+  let isWin: boolean
+  try {
+    isWin = await isWindows($)
+  } catch {
+    return undefined
+  }
+  if (!isWin) return 'node'
+  if (nodeExe === undefined) {
+    try {
+      const r = await runPowershell($, WIN_NODE, {}, undefined, NODE_LOOKUP_MS)
+      const found = r.exitCode === 0 ? r.stdout.trim() : ''
+      nodeExe = /^([A-Za-z]:\\|\\\\)[^\n]*\\node\.exe$/i.test(found) ? found : ''
+    } catch {
+      nodeExe = '' // a failed or timed-out check is no node for this process (a hanging PATH folder costs 5 s once): the transcript answers
+    }
+  }
+  return nodeExe === '' ? undefined : nodeExe
+}
+
+/** For the tests: a new process. */
+export function resetNodeCommand(): void {
+  nodeExe = undefined
+}
+
 // The session log road. The session id goes to EXTRACT, which finds <id>.jsonl itself. There is no stored path: the classic hooks
 // that would have carried one were skipped whenever another plugin answered the event first (measured 2026-11-11, claude 2.1.322).
 // Undefined on ANY failure, an id of the wrong shape included (no process starts): the caller then reads the transcript as before.
@@ -559,7 +602,9 @@ async function logPrompts($: EngineInterface): Promise<string[] | undefined> {
     if (id === undefined) {
       return undefined
     }
-    const texts = parseExtract(await $.process.run(['node', '-e', EXTRACT, '--', id], { timeoutMs: HISTORY_TIMEOUT_MS }))
+    const node = await nodeCommand($)
+    if (node === undefined) return undefined
+    const texts = parseExtract(await $.process.run([node, '-e', EXTRACT, '--', id], { timeoutMs: HISTORY_TIMEOUT_MS }))
     return texts === undefined ? undefined : cleanPrompts(texts)
   } catch {
     return undefined

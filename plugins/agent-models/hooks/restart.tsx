@@ -1,4 +1,4 @@
-// The restart button (1.13.0, todo/PLAN_agent_models_1_13_0.md). A mod can end its session (the built-in `exit`) but cannot start
+// The restart button (1.13.0, research/PLAN_agent_models_1_13_0.md). A mod can end its session (the built-in `exit`) but cannot start
 // Claude again, so the restart needs the starter `bin/claude-run.sh`: it runs `claude` with AGENT_MODELS_RUN (an id for this
 // launch) and AGENT_MODELS_RUN_PID (its pid). This file checks that it is that starter's direct child, keeps the id in `$.state`
 // and removes both variables from its own environment (a `claude` started from a Bash call must never take them for its own). A

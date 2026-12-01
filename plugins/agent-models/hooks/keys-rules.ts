@@ -1,4 +1,4 @@
-// The long-lived keys (1.11.0, todo/PLAN_agent_models_1_11_0.md): pure rules, no `$`, no state. The keys file, the limit headers
+// The long-lived keys (1.11.0, research/PLAN_agent_models_1_11_0.md): pure rules, no `$`, no state. The keys file, the limit headers
 // of an answer, the choice of a key, a session's liveness and the list's row texts. A token is only ever handled here as an
 // argument: nothing in this file stores, prints or returns one except `parseKeys` and the request header it builds.
 
