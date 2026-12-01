@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.15.0: native Windows — the restart, the auto restart, the keys and the shared folder
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); build next.** Scope: `plugins/agent-models/` (`hooks/platform.ts` new, `hooks/procs.ts` new,
+> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); built, in review (PR #21).** Scope: `plugins/agent-models/` (`hooks/platform.ts` new, `hooks/procs.ts` new,
 > `hooks/restart.tsx`, `hooks/auto-restart.tsx`, `hooks/keys.tsx`, `hooks/keys-store.ts`, `hooks/keys-rules.ts`, `hooks/register.tsx`,
 > `bin/claude-run.ps1` new, `bin/claude-run-setup.ps1` new, `bin/claude-keys-sync.ps1` new, `hooks/notes.ts`, version 1.15.0, the mod's tests), `tools/` (the
 > PowerShell starter and set-up tests), `.github/workflows/ci.yml` (a Windows job), `README.md`, `research/module_tests.md`,
@@ -46,7 +46,11 @@
   in (Users, Everyone, INTERACTIVE) never passes — seen on the owner's ProgramData; a failed platform question falls back to the
   environment, then to this mod's own folder (a drive letter is Windows), never to a guess of Linux; a personal sync clears
   `CLAUDE_KEYS_OUT`; a failed `claude.exe --version` is asked again; copy refuses when no profile was found; the test's `pwsh`
-  probe has a timeout. Declined again: the fixture cast and length.)
+  probe has a timeout. Declined again: the fixture cast and length. The Opus re-review (2 blockers, both fixed): the account
+  groups need a number of 1000 or more (never Domain Users); the owner is checked for the folder and `state` only, so a
+  `keys.json` a user synced keeps the folder usable; also the agents' message names `restart now`, and with no policy set a
+  Windows server reads as RemoteSigned. Not this version's: `prompts.ts` starts `node` by name (from before; on Windows a
+  `node.exe` in the project folder could answer first) — a follow-up.)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
@@ -76,7 +80,8 @@ versions are folders in `%USERPROFILE%\.local\share\claude\versions` (`2.1.310`,
 ### A. The platform (`hooks/platform.ts`, new)
 
 - `isWindows($)`: `$.session.info().platform === 'windows'` (cast: absent from the pinned 2.1.330 types), else
-  `$.session.machine().sysname === 'Windows_NT'`; when both fail: not Windows (the Linux path, unchanged). Asked once per process.
+  `$.session.machine().sysname === 'Windows_NT'`, else (not kept) the environment's `OS`, else this mod's own folder (a drive
+  letter is Windows); an answer is kept per process (Change 2).
 - `homeOf($)`: Windows `USERPROFILE` first (Git Bash may set `HOME=/c/Users/x`), else `HOME`; Linux `HOME` as today.
 - `userOf($)`: Windows `USERDOMAIN\USERNAME` (made safe for a file name); Linux `USER`/`LOGNAME` as today.
 - `runtimeDir($)`: Linux as today; Windows `%LOCALAPPDATA%\agent-models` (the starter uses the same).
@@ -137,9 +142,10 @@ time after the call's start (B gives it as an age). A failed check is busy.
   user's too: no process call per entry. A crashed session of this user stops counting within 3 minutes.
 - **The shared folder on Windows** is `%ProgramData%\claude-keys`. The owner sets it up (the README gives the lines): a dedicated
   local group; `icacls` with `/inheritance:r`, the group Modify, Administrators and SYSTEM Full, nobody else; `state\` inside.
-  **The usability check** also reads the folder's ACL (in the same PowerShell call): its owner must be Administrators or SYSTEM, and
-  no entry may grant `Users`, `Authenticated Users` or `Everyone`; else the shared row is dim with the reason (a folder another
-  user made first, or ProgramData's default rights, would expose the tokens).
+  **The usability check** also reads the rights of the folder, `state` and `keys.json` (one PowerShell call): every allow entry
+  must be Administrators, SYSTEM, CREATOR OWNER, this user, or one of this user's account groups (`S-1-5-21-…`, number 1000 or
+  more; never Users, Everyone, Authenticated Users, INTERACTIVE, Domain Users); the folder and `state` must be owned by
+  Administrators or SYSTEM (`keys.json` is made by whoever syncs); else the shared row is dim with the reason (Change 2).
 - **A shared write on Windows:** one PowerShell call with the text on stdin: `[IO.File]::WriteAllText` to a temp file in `state\`
   (it takes the folder's inherited ACL), then `[IO.File]::Replace` over the old file (one step; `Move` when there is none). A remove
   is `[IO.File]::Delete`. The error words that mean "cannot be used" include Windows' (`Access to the path`, `Could not find a part

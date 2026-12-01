@@ -77,7 +77,7 @@ const modOf = (w: World): EngineInterface => {
             const kids = [...w.procs.entries()].filter(([, p]) => p.parent === pid).map(([k, p]) => ({ pid: k, age: 5, args: p.args ?? null, name: p.name ?? null }))
             return json({ me: '9999', kids: [...kids, { pid: '9999', age: 0, args: 'powershell.exe -NoProfile', name: 'powershell.exe' }] })
           }
-          if (script === WIN_ACL) return json([{ path: 'C:\\ProgramData\\claude-keys', owner: w.acl.owner, bad: w.acl.broad }])
+          if (script === WIN_ACL) return json([{ path: 'C:\\ProgramData\\claude-keys', isFile: false, owner: w.acl.owner, bad: w.acl.broad }, { path: 'C:\\ProgramData\\claude-keys\\keys.json', isFile: true, owner: 'S-1-5-21-1-2-3-1001', bad: [] }])
           if (script === WIN_WRITE) {
             w.files.set((init?.env?.AM_PATH ?? '').replace(/\\/g, '/'), { text: init?.stdin ?? '', mtimeMs: w.now })
             return { exitCode: 0, stdout: '', stderr: '' }
@@ -248,6 +248,7 @@ test('W5 the keys on Windows: the shared folder under ProgramData with its ACL c
   const theirs = worldOf({ acl: { owner: 'S-1-5-21-1-2-3-1001', broad: [] } })
   theirs.files.set('C:/ProgramData/claude-keys/keys.json', { text: '[]' })
   expect((await folderOf(fresh(theirs))).sharedReason).toMatch(/not owned by Administrators/)
+  // the default world's keys.json is owned by a user (the one who synced): the folder stays usable (only its rights count)
   // liveness: this user's own entry is judged by its lease (no process call per entry); a new process of w (the folder check is cached per process)
   const $w = fresh(w)
   const f = await folderOf($w)

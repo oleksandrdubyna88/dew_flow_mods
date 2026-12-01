@@ -21,7 +21,7 @@ export const RESTART_LABEL = 'restart'
 export const NO_STARTER = 'restart needs Claude started with claude-run (see the agent-models README)'
 export const AFTER_TURN = 'restart: a turn runs — press again when it ends'
 export const RESTART_NOW_ROW = 'restart now' // 1.15.0: the first row of the restart ▾ list with the starter
-export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press again within 10 s`
+export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press restart now again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
 const CONFIRM_MS = 10_000
 const REFUSED_GRACE_MS = 5_000
@@ -332,7 +332,7 @@ async function profilesOf($: EngineInterface): Promise<string[]> {
 let policyCache: { at: number; policy: string | undefined } | undefined
 
 /** The effective policy without the Process scope (this call runs with -ExecutionPolicy Bypass): the first set scope in precedence order. */
-export const POLICY_SCRIPT = "$l = Get-ExecutionPolicy -List | Where-Object { $_.Scope -ne 'Process' -and [string]$_.ExecutionPolicy -ne 'Undefined' } | Select-Object -First 1; if ($null -ne $l) { [string]$l.ExecutionPolicy } else { 'Undefined' }"
+export const POLICY_SCRIPT = "$l = Get-ExecutionPolicy -List | Where-Object { $_.Scope -ne 'Process' -and [string]$_.ExecutionPolicy -ne 'Undefined' } | Select-Object -First 1; if ($null -ne $l) { [string]$l.ExecutionPolicy } elseif ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { 'Undefined' } else { 'RemoteSigned' }" // none set: Restricted on a Windows client, RemoteSigned on a server
 
 /** 1.15.0: the effective execution policy when it blocks a profile (`Restricted`, `AllSigned`, or none set: Restricted on Windows clients); undefined when scripts run or it cannot be read. Asked once a minute. */
 export async function blockingPolicy($: EngineInterface): Promise<string | undefined> {
