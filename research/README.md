@@ -26,5 +26,7 @@ What this repository is and how it works, once it exists as built. The design re
 | [PLAN_agent_models_1_15_1.md](PLAN_agent_models_1_15_1.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.1: under 5% left switch; at Claude's own limit, restart the session with a key as the login |
 | [PLAN_agent_models_1_15_2.md](PLAN_agent_models_1_15_2.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.2: a key login moves to the next key — at its limit, and under 5% left |
 | [PLAN_agent_models_1_15_3.md](PLAN_agent_models_1_15_3.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.3: the key login on Windows (the limit restart, the key-login moves, `-Key`) |
+| [PLAN_agent_models_1_15_4.md](PLAN_agent_models_1_15_4.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.4: on Windows the `messages` list runs `node` by its full path |
+| [PLAN_agent_models_1_15_5.md](PLAN_agent_models_1_15_5.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.5: a slash command with text is shown in the `messages` list, whole and with its line breaks |
 
 Open work is in [todo](../todo/README.md).
