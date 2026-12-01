@@ -8,8 +8,8 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Tools | `npm ci --ignore-scripts`, then `npm test` (`node --test "tools/*.test.mjs"`) | the repository's own tools in `tools/`, against real git repositories and files in a temp folder, removed in teardown | job `mods · tools` |
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
-At this writing: 183 tools tests (229 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 3, claude-run 15, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 614 mod cases in 32 test files. The commands print the current numbers; do not trust this line over them.
+At this writing: 183 tools tests (233 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 3, claude-run 15, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 617 mod cases in 32 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 614 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 617 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).

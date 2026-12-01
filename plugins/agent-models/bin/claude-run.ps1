@@ -3,6 +3,10 @@
 # Make `claude` a function of it once (the `restart` list does this for you): the profile holds
 #   function claude { & '<plugin>\bin\claude-run.ps1' @args }
 # `claude-run claude-as <label> [args]` runs the long-lived-key starter instead of plain `claude`.
+# 1.15.3: `claude-run -Key <label> [args]` (also --key <label>, --key=<label>) starts on that key as the login; a marker's `login`
+# restarts on that key (its token from the marker's keysFile), and its `goOn` passes AGENT_MODELS_GO_ON=1 to that start only.
+# The token is only in the environment the child inherits (never an argument, never printed); AGENT_MODELS_SHARED_DIR replaces
+# the shared keys folder (for tests only).
 #
 # It passes AGENT_MODELS_RUN (a random id for this launch) and AGENT_MODELS_RUN_PID (its own pid) to the child, and on a
 # resumed launch AGENT_MODELS_RESUMED (the session id it resumes), and on any restart AGENT_MODELS_PREV_RUN (the run id of the
@@ -41,6 +45,15 @@ try {
 $name = 'claude'
 $pre = @()
 $rest = @($args)
+$startKey = '' # 1.15.3: -Key <label>: start on that key as the login
+if ($rest.Count -ge 1 -and ([string]$rest[0] -ceq '--key' -or [string]$rest[0] -ieq '-key')) {
+  if ($rest.Count -lt 2) { Write-Err 'claude-run: --key needs a label'; exit 2 }
+  $startKey = [string]$rest[1]
+  $rest = if ($rest.Count -gt 2) { @($rest[2..($rest.Count - 1)]) } else { @() }
+} elseif ($rest.Count -ge 1 -and ([string]$rest[0]).StartsWith('--key=')) {
+  $startKey = ([string]$rest[0]).Substring(6)
+  $rest = if ($rest.Count -gt 1) { @($rest[1..($rest.Count - 1)]) } else { @() }
+}
 if ($rest.Count -ge 1 -and [string]$rest[0] -ceq 'claude-as') {
   if ($rest.Count -lt 2) { Write-Err 'claude-run: claude-as needs a label'; exit 2 }
   $name = 'claude-as'
@@ -79,6 +92,70 @@ if ($name -eq 'claude') {
 if (Same-Path $real $selfPath) {
   Write-Err "claude-run: '$name' on PATH is this script itself; put the real claude first on PATH"
   exit 2
+}
+
+# 1.15.3: the token of a key: the first object at any depth whose label is the key's and whose token is a string.
+function Find-Token($node, [string]$label) {
+  if ($null -eq $node) { return $null }
+  if ($node -is [System.Array]) {
+    foreach ($x in $node) { $t = Find-Token $x $label; if ($null -ne $t) { return $t } }
+    return $null
+  }
+  if ($node -is [System.Management.Automation.PSCustomObject]) {
+    $l = $node.PSObject.Properties | Where-Object { $_.Name -ceq 'label' } | Select-Object -First 1 # exact names, as jq and the mod
+    $k = $node.PSObject.Properties | Where-Object { $_.Name -ceq 'token' } | Select-Object -First 1
+    if ($null -ne $l -and $null -ne $k -and $l.Value -is [string] -and $l.Value -ceq $label -and $k.Value -is [string]) { return $k.Value }
+    foreach ($p in $node.PSObject.Properties) { $t = Find-Token $p.Value $label; if ($null -ne $t) { return $t } }
+  }
+  return $null
+}
+
+# The token of `label` in `file`; '' when the file is missing, unreadable or broken, or holds no such key. Never printed.
+function Key-Token([string]$label, [string]$file) {
+  try {
+    if ([string]::IsNullOrEmpty($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
+    $j = [IO.File]::ReadAllText($file, (New-Object Text.UTF8Encoding($false))) | ConvertFrom-Json -ErrorAction Stop
+    $t = Find-Token $j $label
+    if ($t -is [string]) { return $t }
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+function Can-Read([string]$file) {
+  try {
+    [IO.File]::OpenRead($file).Dispose()
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+$labelRx = '^[A-Za-z0-9][A-Za-z0-9._-]*\z'
+$loginKey = '' # the key this start is logged in with ('' : the normal login)
+$loginToken = ''
+$goOn = ''
+if ($startKey -ne '') {
+  if ($name -eq 'claude-as') {
+    Write-Err 'claude-run: started as claude-as: --key is not used'
+  } elseif (-not ($startKey -cmatch $labelRx)) {
+    Write-Err "claude-run: --key: '$startKey' is not a key label"
+    exit 2
+  } else {
+    $sharedDir = $env:AGENT_MODELS_SHARED_DIR
+    if ([string]::IsNullOrEmpty($sharedDir)) {
+      $pd = $env:ProgramData
+      if ([string]::IsNullOrEmpty($pd)) { $pd = 'C:\ProgramData' }
+      $sharedDir = Join-Path $pd 'claude-keys'
+    }
+    $startFile = Join-Path $sharedDir 'keys.json'
+    if (-not (Can-Read $startFile)) { $startFile = Join-Path (Join-Path (Join-Path $env:USERPROFILE '.config') 'claude-tokens') 'keys.json' }
+    $loginToken = Key-Token $startKey $startFile
+    if ($loginToken -eq '') { Write-Err "claude-run: --key: no token for key '$startKey' in '$startFile'"; exit 2 }
+    $loginKey = $startKey
+    Write-Err "claude-run: starting on key $startKey"
+  }
 }
 
 # A path value that is relative gets the launch folder in front; a JSON value ({...}) or an absolute path stays.
@@ -133,7 +210,7 @@ function Now-Ms {
   return [double](([DateTime]::UtcNow - (New-Object DateTime 1970, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc))).TotalMilliseconds)
 }
 
-$vars = 'AGENT_MODELS_RUN', 'AGENT_MODELS_RUN_PID', 'AGENT_MODELS_RESUMED', 'AGENT_MODELS_PREV_RUN'
+$vars = 'AGENT_MODELS_RUN', 'AGENT_MODELS_RUN_PID', 'AGENT_MODELS_RESUMED', 'AGENT_MODELS_PREV_RUN', 'AGENT_MODELS_LOGIN_KEY', 'AGENT_MODELS_GO_ON', 'CLAUDE_CODE_OAUTH_TOKEN'
 $saved = @{} # the value each one had in the calling shell; $null: it was not set
 foreach ($v in $vars) { $saved[$v] = [Environment]::GetEnvironmentVariable($v) }
 function Set-Var([string]$k, [string]$v) {
@@ -158,6 +235,16 @@ try {
     Set-Var 'AGENT_MODELS_RUN_PID' ([string]$PID)
     Set-Var 'AGENT_MODELS_RESUMED' $resumeId
     Set-Var 'AGENT_MODELS_PREV_RUN' $prevRun
+    if ($loginToken -ne '') {
+      # 1.15.3: the token only in the environment the child inherits (restored in finally)
+      Set-Var 'CLAUDE_CODE_OAUTH_TOKEN' $loginToken
+      Set-Var 'AGENT_MODELS_LOGIN_KEY' $loginKey
+      Set-Var 'AGENT_MODELS_GO_ON' $goOn
+    } else {
+      Set-Var 'CLAUDE_CODE_OAUTH_TOKEN' ([string]$saved['CLAUDE_CODE_OAUTH_TOKEN']) # the shell's own, as before
+      Set-Var 'AGENT_MODELS_LOGIN_KEY' ''
+      Set-Var 'AGENT_MODELS_GO_ON' ''
+    }
     $global:LASTEXITCODE = 0
     & $real @pre @cur
     $code = $global:LASTEXITCODE
@@ -205,6 +292,26 @@ try {
     $resumed = $true
     $prevRun = $run
     Write-Err "claude-run: restarting session $sid"
+    # 1.15.3: the marker's key login; a restart without one starts on the normal login again
+    $wantLogin = ''
+    $keysFile = ''
+    if ($m.login -is [string] -and $m.login -cmatch $labelRx) { $wantLogin = $m.login }
+    if ($m.keysFile -is [string]) { $keysFile = $m.keysFile }
+    $goOn = if ($m.goOn -eq $true) { '1' } else { '' }
+    $loginKey = ''
+    $loginToken = ''
+    if ($wantLogin -ne '' -and $name -eq 'claude-as') {
+      Write-Err 'claude-run: started as claude-as: its own key stays the login (no key login over it)'
+    } elseif ($wantLogin -ne '') {
+      $loginToken = Key-Token $wantLogin $keysFile
+      if ($loginToken -ne '') {
+        $loginKey = $wantLogin
+        Write-Err "claude-run: restarting on key $wantLogin"
+      } else {
+        Write-Err "claude-run: no token for key '$wantLogin' in '$keysFile': resuming on the normal login (no continue prompt is sent)"
+      }
+    }
+    if ($loginToken -eq '') { $goOn = '' }
   }
 } finally {
   foreach ($v in $vars) { Set-Var $v ([string]$saved[$v]) } # the earlier value back, or the variable removed again

@@ -7,7 +7,7 @@ import type { EngineInterface } from 'claude-code'
 import { LIMIT_KEY_NONE, LIMIT_MOVE_NOTE, LIMIT_NO_STARTER, LIMIT_RESTART_NOTE, LIMIT_WAITS_NOTE, LOW_MOVE_NOTE, autoTick, isLimitStopSignal, lastLimitEntry, limitStop, noteStop, noteToolUse, noteTurnEnd, noteTurnStart, resetAuto, scanLimit } from '../hooks/auto-restart'
 import { keysTick, noteKeysTurn, resetKeysProcess, startKeysTurn } from '../hooks/keys'
 import { resetKeysStore } from '../hooks/keys-store'
-import { resetPlatform } from '../hooks/platform'
+import { PS_UTF8, resetPlatform } from '../hooks/platform'
 import { CONTINUE_TEXT, currentRestart, detectStarter, setRestartBusy } from '../hooks/restart'
 
 const HOME = '/home/u'
@@ -25,6 +25,8 @@ type World = {
   submits: string[]
   ps: string
   now: number
+  platform: string
+  winKids: { pid: string; age: number; args: string; name: string }[]
 }
 
 const worldOf = (extra: Partial<World> = {}): World => ({
@@ -39,6 +41,8 @@ const worldOf = (extra: Partial<World> = {}): World => ({
   submits: [],
   ps: '',
   now: 10_000_000,
+  platform: 'linux',
+  winKids: [],
   ...extra,
 })
 
@@ -46,10 +50,15 @@ const modOf = (w: World): EngineInterface => {
   const state = new Map<string, { value: unknown; version: number }>()
   const fake = {
     plugin: { root: '/plugin' },
-    session: { id: async () => 'sess-l', root: async () => '/work/repo', turns: async () => 3, info: async () => ({ platform: 'linux', state: { status: 'idle' }, transcriptPath: '/t.jsonl' }) },
+    session: { id: async () => 'sess-l', root: async () => '/work/repo', turns: async () => 3, info: async () => ({ platform: w.platform, state: { status: 'idle' }, transcriptPath: '/t.jsonl' }) },
     process: {
       hookEnv: async () => ({ CLAUDE_PID: '4242' }),
-      run: async (argv: string[]) => (argv[0] === 'ps' ? { exitCode: w.ps === '' ? 1 : 0, stdout: w.ps, stderr: '' } : Promise.reject(new Error(`unexpected ${argv[0]}`))),
+      run: async (argv: string[]) =>
+        argv[0] === 'ps'
+          ? { exitCode: w.ps === '' ? 1 : 0, stdout: w.ps, stderr: '' }
+          : /powershell/i.test(argv[0] ?? '')
+            ? { exitCode: 0, stdout: JSON.stringify({ me: '1', kids: w.winKids, parent: '777', start: 's-1' }), stderr: '' } // Windows: the process check and the children
+            : Promise.reject(new Error(`unexpected ${argv[0]}`)),
     },
     env: { get: async (n: string) => w.env.get(n), set: async (n: string, v: string | undefined) => void (v === undefined ? w.env.delete(n) : w.env.set(n, v)) },
     clock: { now: async () => w.now, sleep: async () => undefined },
@@ -265,4 +274,50 @@ test('T3 a limit in the middle of a turn: the turn\'s earlier entry is last at i
   w.files.set('/t.jsonl', [toolUse, JSON.stringify({ type: 'user', timestamp: new Date(w.now).toISOString() }), limitLine(w.now)].join('\n') + '\n')
   await autoTick($, undefined)
   expect(w.commands).toEqual(['exit'])
+})
+
+test('W2 on Windows a key login at its limit moves to another key too (the marker under LOCALAPPDATA)', async () => {
+  const w = worldOf()
+  w.env.set('AGENT_MODELS_RESUMED', 'sess-l')
+  w.env.set('AGENT_MODELS_LOGIN_KEY', 'k4')
+  const $ = await fresh(w) // the starter is found on the Linux path; then the session is a Windows one
+  toWindows(w)
+  await limitStop($, false, w.now + 3_600_000)
+  expect(w.commands).toEqual(['exit'])
+  expect(JSON.parse(w.files.get(WIN_MARKER) ?? '{}')).toMatchObject({ login: 'k1', goOn: true })
+})
+
+const toWindows = (w: World) => {
+  w.platform = 'windows'
+  w.env.set('LOCALAPPDATA', 'C:\\Users\\u\\AppData\\Local')
+  resetPlatform()
+}
+const WIN_MARKER = `C:/Users/u/AppData/Local/agent-models/restart/${RUN}.json`
+
+test('W1 on Windows the normal login at its limit restarts on a key; the mod\'s own PowerShell child is no background work, a person\'s is', async () => {
+  const w = worldOf()
+  const $ = await fresh(w)
+  toWindows(w)
+  w.winKids = [{ pid: '50', age: 1, args: `powershell.exe -NoProfile -Command ${PS_UTF8}Get-Acl x`, name: 'powershell.exe' }]
+  await limitStop($)
+  expect(w.commands).toEqual(['exit'])
+  expect(JSON.parse(w.files.get(WIN_MARKER) ?? '{}')).toMatchObject({ login: 'k4', goOn: true })
+  const busy = worldOf()
+  const $b = await fresh(busy)
+  toWindows(busy)
+  busy.winKids = [{ pid: '51', age: 1, args: 'powershell.exe -File build.ps1', name: 'powershell.exe' }]
+  await limitStop($b)
+  expect(busy.commands).toEqual([])
+})
+
+test('W3 on Windows a hidden key login under 5% left moves when quiet (auto on)', async () => {
+  const w = lowWorld(true)
+  const $ = await fresh(w)
+  toWindows(w)
+  startKeysTurn('t1')
+  await noteKeysTurn($, { turnId: 't1', reason: 'answer', usage: {} })
+  noteTurnEnd(w.now - 200_000)
+  for (let i = 0; i < 300; i += 1) await autoTick($, undefined)
+  expect(w.commands).toEqual(['exit'])
+  expect(JSON.parse(w.files.get(WIN_MARKER) ?? '{}')).toMatchObject({ login: 'k1' })
 })

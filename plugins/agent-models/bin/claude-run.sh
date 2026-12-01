@@ -107,7 +107,7 @@ while :; do
     # the token only in the child's environment: never an argument (ps) and never printed
     CLAUDE_CODE_OAUTH_TOKEN="$login_token" AGENT_MODELS_LOGIN_KEY="$login_key" AGENT_MODELS_GO_ON="$go_on" AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   else
-    AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+    AGENT_MODELS_LOGIN_KEY='' AGENT_MODELS_GO_ON='' AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   fi
   code=$?
   marker="$dir/$run.json"

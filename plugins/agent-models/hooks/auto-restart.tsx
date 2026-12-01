@@ -8,7 +8,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { RestartWork } from '../types'
 import { note } from './notes'
-import { isWindows } from './platform'
+import { isWindows, PS_UTF8 } from './platform'
 import { childrenOf, parseChildren } from './procs'
 import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
@@ -98,7 +98,10 @@ export const isEngineShell = (args: string): boolean => /[\\/]shell-snapshots[\\
 
 /** 1.15.0: a child that may be a command running in the background: an engine shell, or on Windows any bash/sh/PowerShell child (never `cmd.exe`: Windows MCP servers start as `cmd /c npx …`). */
 export const isCommandChild = (c: Child, isWin: boolean): boolean =>
-  isEngineShell(c.args) || (isWin && /^(bash|sh|powershell|pwsh)\.exe$/i.test(c.name ?? ''))
+  isEngineShell(c.args) || (isWin && /^(bash|sh|powershell|pwsh)\.exe$/i.test(c.name ?? '') && !isModPowershell(c.args))
+
+/** 1.15.3: a PowerShell this mod started itself (its checks and writes begin with PS_UTF8): never a person's background command. */
+export const isModPowershell = (args: string): boolean => args.includes(PS_UTF8.trim())
 
 /** The direct children of this Claude (procs.ts: `ps` on Linux, Win32_Process on Windows); undefined when they cannot be read (then nothing counts as quiet). */
 async function childrenNow($: EngineInterface): Promise<Child[] | undefined> {
@@ -278,7 +281,6 @@ export const LIMIT_MOVE_NOTE = (from: string, to: string): string => `restart: k
 export const LIMIT_KEY_NONE = (from: string, why: string): string => `key ${from} is at its limit and no other key can be used now (${why})`
 export const LOW_MOVE_NOTE = (from: string, to: string): string => `restart: key ${from} has under 5% left — restarting on key ${to} while the session is quiet`
 export const LIMIT_NO_KEY = "Claude's own limit stops the normal login and no key can be used now (all out or full)"
-export const LIMIT_WINDOWS = "Claude's own limit stops the normal login — on Windows a restart on a key is not there yet: start Claude as claude-as <key>"
 
 let limitPending = false // a limit stop that waits for the session to be free (tried again each minute)
 const LIMIT_RETRY_TICKS = 30 // the 2 s tick
@@ -367,7 +369,6 @@ export async function limitStop($: EngineInterface, onlyPending = false, resetAt
       isOutMarked = true // 1.15.2: the stopped login key is out at once (other sessions never take it while this one waits)
       await markKeyOut($, run.loginKey, limitReset)
     }
-    if (await isWindows($)) return tellLimit($, LIMIT_WINDOWS) // the checks with no side effect first
     if (run === null) return tellLimit($, LIMIT_NO_STARTER)
     const now = await $.clock.now()
     const reason = await busyReason($, now, 'limit')
@@ -474,7 +475,7 @@ async function lowMoveTick($: EngineInterface): Promise<void> {
   let armed: string | undefined // a marker written and not yet committed
   try {
     const { run } = await currentRestart($)
-    if (run === null || run.loginKey === undefined || (await isWindows($)) || !(await isHiddenAuto($))) return
+    if (run === null || run.loginKey === undefined || !(await isHiddenAuto($))) return // 1.15.3: on Windows too
     if ((await isLoginKeyLow($, run.loginKey)) !== true) return
     if ((await busyReason($, await $.clock.now(), 'move')) !== undefined) return // looked at again in 10 minutes
     const moved = await moveTarget($, run.loginKey, true)

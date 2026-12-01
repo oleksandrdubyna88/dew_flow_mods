@@ -11,6 +11,20 @@
 
   (The owner: "yes, plan and do 1.15.3" (2026-12-01), after "is the Windows part ready too?".)
 
+  Change 1 (2026-12-01, the plan reviews: coai proceed, 5 findings; Opus, 6 findings):
+  - A start without a key login keeps the calling shell's own `CLAUDE_CODE_OAUTH_TOKEN` (as `claude-run.sh`); only the two
+    `AGENT_MODELS_*` login variables are cleared, on every start (the first too). Linux too: the first start passes them empty.
+  - The key lookup matches the property names `label` and `token` exactly (case-sensitive, as jq and the mod) and walks only
+    objects and arrays; a missing, unreadable or broken keys file is no token (the normal login, told).
+  - On Windows a PowerShell this mod started itself (its scripts begin with `PS_UTF8`) is not background work (the lease write
+    and the shared-folder check run beside the limit retry and the 5% move).
+  - The mod tells once when its login key is not in its keys file (`-Key` may read the shared file while the mod uses the personal
+    one): the moves cannot follow that key.
+  - Tests: Windows versions of L1 and F2 (W1, W3), the mod's own PowerShell child (W1), P1 with the marker's forward-slash path, a
+    label differing only in case, a token set before the run, and `claude --key` through the profile function (P2).
+  - Declined: the copy proof (the mod's home is this repo since 1.6.0); the rights check of the shared folder in the starter (the
+    mod does it; a mismatch is told).
+
 ## Goal (the owner, 2026-12-01)
 
 1.15.1 (the restart on a key at Claude's own limit) and 1.15.2 (a key login moves to the next key at its limit or under 5% left;
@@ -52,7 +66,8 @@ and the PowerShell starter `claude-run.ps1` cannot start on a key. 1.15.3 brings
   `login` is the normal login; the token is in no argument and no output; after the script the calling shell has none of the
   three variables.
 - **P2** `-Key k1` / `--key=k1` start on k1 (the shared file when readable); an unknown label exits 2 and says why.
-- **W2** the mod: a Windows key login at its limit moves to another key (the marker names it), as L3 on Linux.
+- **W1, W2, W3** the mod on Windows: the normal login at its limit restarts on a key; a key login at its limit moves on; a hidden
+  key login under 5% left moves when quiet; the mod's own PowerShell child is no background work.
 
 ## Owner checks (after the release, on Windows)
 
