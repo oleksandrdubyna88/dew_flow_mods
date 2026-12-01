@@ -101,7 +101,7 @@ export const isCommandChild = (c: Child, isWin: boolean): boolean =>
   isEngineShell(c.args) || (isWin && /^(bash|sh|powershell|pwsh)\.exe$/i.test(c.name ?? '') && !isModPowershell(c.args))
 
 /** 1.15.3: a PowerShell this mod started itself (its checks and writes begin with PS_UTF8): never a person's background command. */
-export const isModPowershell = (args: string): boolean => args.includes(PS_UTF8.trim())
+export const isModPowershell = (args: string): boolean => args.includes(`-ExecutionPolicy Bypass -Command ${PS_UTF8.trim()}`) || args.includes(`-ExecutionPolicy Bypass -Command "${PS_UTF8.trim()}`)
 
 /** The direct children of this Claude (procs.ts: `ps` on Linux, Win32_Process on Windows); undefined when they cannot be read (then nothing counts as quiet). */
 async function childrenNow($: EngineInterface): Promise<Child[] | undefined> {

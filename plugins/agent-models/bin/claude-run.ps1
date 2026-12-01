@@ -49,10 +49,12 @@ $startKey = '' # 1.15.3: -Key <label>: start on that key as the login
 if ($rest.Count -ge 1 -and ([string]$rest[0] -ceq '--key' -or [string]$rest[0] -ieq '-key')) {
   if ($rest.Count -lt 2) { Write-Err 'claude-run: --key needs a label'; exit 2 }
   $startKey = [string]$rest[1]
+  if ($startKey -eq '') { Write-Err 'claude-run: --key needs a label'; exit 2 }
   $rest = if ($rest.Count -gt 2) { @($rest[2..($rest.Count - 1)]) } else { @() }
 } elseif ($rest.Count -ge 1 -and ([string]$rest[0]).StartsWith('--key=')) {
   $startKey = ([string]$rest[0]).Substring(6)
   $rest = if ($rest.Count -gt 1) { @($rest[1..($rest.Count - 1)]) } else { @() }
+  if ($startKey -eq '') { Write-Err 'claude-run: --key needs a label'; exit 2 }
 }
 if ($rest.Count -ge 1 -and [string]$rest[0] -ceq 'claude-as') {
   if ($rest.Count -lt 2) { Write-Err 'claude-run: claude-as needs a label'; exit 2 }
@@ -102,8 +104,13 @@ function Find-Token($node, [string]$label) {
     return $null
   }
   if ($node -is [System.Management.Automation.PSCustomObject]) {
-    $l = $node.PSObject.Properties | Where-Object { $_.Name -ceq 'label' } | Select-Object -First 1 # exact names, as jq and the mod
-    $k = $node.PSObject.Properties | Where-Object { $_.Name -ceq 'token' } | Select-Object -First 1
+    # exact names, as jq and the mod; a plain loop, never a cmdlet (Module Logging records a cmdlet's parameters)
+    $l = $null
+    $k = $null
+    foreach ($p in $node.PSObject.Properties) {
+      if ($null -eq $l -and $p.Name -ceq 'label') { $l = $p }
+      if ($null -eq $k -and $p.Name -ceq 'token') { $k = $p }
+    }
     if ($null -ne $l -and $null -ne $k -and $l.Value -is [string] -and $l.Value -ceq $label -and $k.Value -is [string]) { return $k.Value }
     foreach ($p in $node.PSObject.Properties) { $t = Find-Token $p.Value $label; if ($null -ne $t) { return $t } }
   }
@@ -114,7 +121,11 @@ function Find-Token($node, [string]$label) {
 function Key-Token([string]$label, [string]$file) {
   try {
     if ([string]::IsNullOrEmpty($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
-    $j = [IO.File]::ReadAllText($file, (New-Object Text.UTF8Encoding($false))) | ConvertFrom-Json -ErrorAction Stop
+    Import-Module Microsoft.PowerShell.Utility -ErrorAction SilentlyContinue # Windows PowerShell 5.1 loads the JSON type with it
+    $err = $null
+    # a method call, not ConvertFrom-Json: Module Logging would record the whole file (every token) as the cmdlet's input
+    $j = [Microsoft.PowerShell.Commands.JsonObject]::ConvertFromJson([IO.File]::ReadAllText($file, (New-Object Text.UTF8Encoding($false))), [ref]$err)
+    if ($null -ne $err) { return '' }
     $t = Find-Token $j $label
     if ($t -is [string]) { return $t }
   } catch {
@@ -132,7 +143,7 @@ function Can-Read([string]$file) {
   }
 }
 
-$labelRx = '^[A-Za-z0-9][A-Za-z0-9._-]*\z'
+$labelRx = '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z' # as the mod's labels (1 to 64 characters)
 $loginKey = '' # the key this start is logged in with ('' : the normal login)
 $loginToken = ''
 $goOn = ''
@@ -214,7 +225,8 @@ $vars = 'AGENT_MODELS_RUN', 'AGENT_MODELS_RUN_PID', 'AGENT_MODELS_RESUMED', 'AGE
 $saved = @{} # the value each one had in the calling shell; $null: it was not set
 foreach ($v in $vars) { $saved[$v] = [Environment]::GetEnvironmentVariable($v) }
 function Set-Var([string]$k, [string]$v) {
-  if ([string]::IsNullOrEmpty($v)) { Remove-Item -LiteralPath "Env:\$k" -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath "Env:\$k" -Value $v }
+  # 1.15.3: a method call, not Set-Item: Module Logging would record the value (a token) as the cmdlet's parameter
+  if ([string]::IsNullOrEmpty($v)) { [Environment]::SetEnvironmentVariable($k, $null) } else { [Environment]::SetEnvironmentVariable($k, $v) }
 }
 
 $cur = @($rest)

@@ -298,14 +298,14 @@ test('W1 on Windows the normal login at its limit restarts on a key; the mod\'s 
   const w = worldOf()
   const $ = await fresh(w)
   toWindows(w)
-  w.winKids = [{ pid: '50', age: 1, args: `powershell.exe -NoProfile -Command ${PS_UTF8}Get-Acl x`, name: 'powershell.exe' }]
+  w.winKids = [{ pid: '50', age: 1, args: `"C:\\Windows\\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "${PS_UTF8}Get-Acl x"`, name: 'powershell.exe' }]
   await limitStop($)
   expect(w.commands).toEqual(['exit'])
   expect(JSON.parse(w.files.get(WIN_MARKER) ?? '{}')).toMatchObject({ login: 'k4', goOn: true })
   const busy = worldOf()
   const $b = await fresh(busy)
   toWindows(busy)
-  busy.winKids = [{ pid: '51', age: 1, args: 'powershell.exe -File build.ps1', name: 'powershell.exe' }]
+  busy.winKids = [{ pid: '51', age: 1, args: `powershell.exe -Command "${PS_UTF8}Start-Sleep 999"`, name: 'powershell.exe' }] // a person's, with the same UTF-8 line
   await limitStop($b)
   expect(busy.commands).toEqual([])
 })

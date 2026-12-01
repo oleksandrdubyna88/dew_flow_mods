@@ -25,6 +25,13 @@
   - Declined: the copy proof (the mod's home is this repo since 1.6.0); the rights check of the shared folder in the starter (the
     mod does it; a mismatch is told).
 
+  (The code reviews, a record: coai proceed — accepted the catalogue naming P1, P2 and a stricter test for the mod's own PowerShell
+  (the start of its command line); declined the ledger form (the plan checker passes it, as 1.15.1/1.15.2), a never-rejecting
+  note's catch (the mod's hook pattern) and "the starter is not changed" twice (bin/ is not in coai's shaped diff). Opus, no
+  high finding; fixed: no cmdlet sees a token (Module Logging records cmdlet parameters: the variables are set and the keys file
+  is parsed by method calls), an empty `--key=` stops with a message, the case test puts `K4` first, labels 1 to 64 characters
+  in both starters as in the mod.)
+
 ## Goal (the owner, 2026-12-01)
 
 1.15.1 (the restart on a key at Claude's own limit) and 1.15.2 (a key login moves to the next key at its limit or under 5% left;

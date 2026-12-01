@@ -373,7 +373,7 @@ for (const shell of SHELLS) {
 for (const shell of SHELLS) {
   const P = (name, fn) => test(`P [${shell.name}] ${name}`, { skip: SKIP }, () => fn(world()))
   const keysOf = (w, file = path.join(w.root, 'keys.json')) => {
-    fs.writeFileSync(file, JSON.stringify({ version: 1, keys: [{ label: 'k4', account: 'a@x', token: 'sk-test-4' }, { label: 'K4', token: 'sk-test-upper' }, { label: 'k1', token: 'sk-test-1' }] }))
+    fs.writeFileSync(file, JSON.stringify({ version: 1, keys: [{ label: 'K4', token: 'sk-test-upper' }, { label: 'k4', account: 'a@x', token: 'sk-test-4' }, { label: 'k1', token: 'sk-test-1' }] }))
     return file.replace(/\\/g, '/') // as the mod writes it in the marker
   }
 
@@ -426,6 +426,9 @@ for (const shell of SHELLS) {
       assert.match(r.stderr, /starting on key k1/)
       assert.ok(!(r.stdout + r.stderr).includes('sk-test'))
     }
+    const empty = w.run(shell, ['--key='], ['- 0'], { env: { AGENT_MODELS_SHARED_DIR: shared } })
+    assert.equal(empty.status, 2)
+    assert.match(empty.stderr, /--key needs a label/)
     const bad = w.run(shell, ['--key', 'k9'], ['- 0'], { env: { AGENT_MODELS_SHARED_DIR: shared } })
     assert.equal(bad.status, 2)
     assert.match(bad.stderr, /no token for key 'k9'/)
