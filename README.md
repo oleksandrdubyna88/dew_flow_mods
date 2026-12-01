@@ -119,7 +119,8 @@ at `wsl --shutdown`). The readings, probe marks and the sessions on each key are
 - **3 sessions per key** while any key has room; when none has room, up to **6** per key; none under 6: the normal login.
 - **Under 5% left** (1.15.1): in `auto` a key with less than 5% left is left for another key at the next request, before it runs out.
 - **The engine's own usage check** (1.15.1) goes out with the session's key too, so a normal login at its 5-hour wall no longer stops
-  prompts in a session on a key.
+  prompts in a session on a key — when the key may read usage (its profile scope). A key that may not (401/403) is never shown to the
+  engine: the check goes on the normal login as before, and then only a session started as `claude-as <key>` avoids that wall.
 - The order: keys with no reading, then the most left; a tie goes to fewer sessions, then the file order.
 - A session of another user or another WSL distribution counts while it renews its entry (every minute; 3 minutes of lease).
 - After the update, restart the sessions still on 1.13 (their entries are in their own user's store); `auto on` (1.13.3) does it.

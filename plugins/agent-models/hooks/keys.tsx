@@ -413,8 +413,11 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   const currentReading = current === undefined ? undefined : await readingOf($, current.label)
   if (current !== undefined && isLow(currentReading, now) && (await hasHighKey($, keys, current.label))) {
     // 1.15.1, the owner: under 5% left, move now to a key with more (never wait for the wall: the engine's own check stops at it)
-    const higher = await nextKey($, sid, keys, new Set([current.label]))
-    if (higher !== undefined && !isLow(await readingOf($, higher.label).catch(() => undefined), await $.clock.now())) {
+    // only keys not known to be low: a low key is never taken and given back (no extra writes, no low-to-low move)
+    const lows: string[] = []
+    for (const k of keys) if (isLow(await readingOf($, k.label).catch(() => undefined), now)) lows.push(k.label)
+    const higher = await nextKey($, sid, keys, new Set([current.label, ...lows]))
+    if (higher !== undefined && (await isConfirmedHigh($, higher.label))) {
       await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
       return higher
     }
@@ -426,6 +429,17 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   }
   const next = await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
+}
+
+/** 1.15.1: the key's reading reads, has a window, and shows LOW_LEFT % or more left (no reading or a failed read: not confirmed). */
+async function isConfirmedHigh($: EngineInterface, label: string): Promise<boolean> {
+  try {
+    const r = await readingOf($, label)
+    const now = await $.clock.now()
+    return leftOf(r, now) !== undefined && !isLow(r, now)
+  } catch {
+    return false // not confirmed: the session stays on its key
+  }
 }
 
 /** 1.15.1: whether another key has LOW_LEFT % or more left and is not out (then a low key is left for it). */
@@ -476,7 +490,8 @@ export async function keysUsageFetch($: EngineInterface, e: { url: string; init?
   const status = isAnswer(keyed) ? keyed.value.status : undefined
   if (status !== 401 && status !== 403) return keyed
   // this key may not read usage (a long-lived key with no profile scope): the engine must never learn a refusal from it
-  usageRefused = new Map([...usageRefused, [tokenHash(chosen.token), (await $.clock.now()) + USAGE_REFUSED_MS]])
+  const at = await Promise.resolve().then(() => $.clock.now()).catch(() => Date.now()) // best effort: the untouched send never waits on it
+  usageRefused = new Map([...usageRefused, [tokenHash(chosen.token), at + USAGE_REFUSED_MS]])
   return next(e)
 }
 

@@ -23,7 +23,13 @@
   left can be taken (high keys full: a low key with room, never no key); a low move lands only on a key the probe shows not low,
   else the session stays; a reading that cannot be read never counts as "more left"; one send per usage call; tests K30b, K34,
   K35. Declined: a faster scan (3-6 keys). Not proven before the release: whether the owner's keys may read usage — the owner
-  checks it with one call (the status only).)
+  checks it with one call (the status only).
+
+  The full re-review of Change 2 (the coai code round 2, proceed; the Opus re-review: no blocker): a low move needs the other
+  key's reading confirmed (read, with a window, 5% or more); a failed read or no reading keeps the session on its key (K36); the
+  low move looks only at keys not known to be low, so it never takes a low key and gives it back; a clock failure never stops
+  the untouched retry after a keyed 401/403; the README says the relief needs the key's profile scope. Noted, not changed: a
+  keyed 429 goes to the engine as the key's own answer (handing back the normal login's wall is the bug fixed here).)
 
 ## Goal (the owner's case, 2026-12-01)
 

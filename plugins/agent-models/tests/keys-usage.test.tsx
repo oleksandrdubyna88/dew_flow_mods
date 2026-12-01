@@ -116,3 +116,15 @@ test('K35 the 5% rule never strands a session: high keys full → a low key with
   expect(chooseKey({ ...base, readings: { k1: r(97), k2: r(10), k3: r(10) }, counts: { k2: 6, k3: 6 } })).toBe('k1')
   expect(capOf({ ...base, readings: { k1: r(97), k2: r(10), k3: r(10) }, counts: { k2: 6, k3: 6 } })).toBe(3)
 })
+
+test('K36 a low key stays when the probe shows the other key low too (or gives no reading)', async ($, on) => {
+  const w = keysWorld(on, { api: (_token: string, isProbe: boolean) => (isProbe ? { status: 200, headers: { 'anthropic-ratelimit-unified-5h-utilization': '0.98', 'anthropic-ratelimit-unified-5h-reset': '2000000000' } } : { status: 200 }) })
+  mode(w, null, true)
+  w.store.set('keys/reading/k1', fresh({ five: 97, week: 20 }, w)) // 3% left, held
+  w.store.set('keys/reading/k2', { at: w.now - 20 * 60_000, fiveHour: { used: 10 } }) // stale: looks high, the probe says 98% used
+  w.store.set('keys/reading/k3', fresh({ five: 99, week: 20 }, w)) // low
+  w.store.set('keys/session/sess-1', { pid: w.pid, pidStart: '7000', key: 'k1', at: w.now })
+  w.procs.set(w.pid, '7000')
+  expect(await send($, w, MODEL_URL)).toBe('tok-one') // stays on k1
+  expect(sessionKey(w, 'sess-1')).toBe('k1')
+})
