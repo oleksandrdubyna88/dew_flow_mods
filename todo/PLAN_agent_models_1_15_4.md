@@ -1,0 +1,39 @@
+# PLAN — agent-models mod 1.15.4: on Windows the `messages` list runs `node` by its full path
+
+> Status: **APPROVED 2026-12-01 (the owner); in review.** Scope: `plugins/agent-models/` (`hooks/prompts.ts`, `hooks/notes.ts`,
+> version 1.15.4, a test, the comments that name the plans moved to `research/`), `research/module_tests.md`,
+> `research/module_marketplace.md`, `todo/README.md`. Parent: the mod at `44427f5` (1.15.3 and the plans promoted, PR #25).
+
+## Plan changes
+
+> Epoch 1 · approved 2026-12-01 · by owner · state: open
+
+  (The owner: "yes, do 4–6" (2026-12-01); this is 6, the follow-up named in the 1.15.0 work.)
+
+## Goal
+
+The `messages` list reads the session log with `node -e <script>` (`hooks/prompts.ts`, `logPrompts`), started by its name. On
+Windows a program started by its name is looked for in the current folder before `PATH` (`CreateProcess`), so a `node.exe` in
+the project folder of the session would run in place of the real one, with the session's rights. On Linux and macOS a name is
+looked for on `PATH` only.
+
+## Design
+
+- On Windows the mod finds `node.exe` once per process with PowerShell's `Get-Command node.exe -CommandType Application`, which
+  looks on `PATH` only (never the current folder), and keeps its full path; it starts `node` by that path. The path must be
+  rooted and end in `\node.exe`; else, or when none is found or the check fails, the list reads the transcript, as it does today
+  when `node` is not there. Linux and macOS: `node` by name, unchanged.
+- The mod's code comments that name `todo/PLAN_agent_models_<x>.md` of the plans moved to `research/` in PR #25 name
+  `research/` (a mod change needs its version, so they wait for this one).
+- Version 1.15.4: `plugin.json`, `MOD_VERSION`, a `WHATS_NEW` line `Windows: the messages list runs node by its full path`.
+
+## Tests
+
+- **N1** Windows: the run gets the full path from the check (once per process: a second read runs no second check); a path that
+  is not rooted, not `node.exe`, or no answer: no run (the transcript road). Linux: `node`, no check.
+- The viewer tests H6/H7 (Linux) stay as they are.
+
+## Definition of done
+
+The tests GREEN in CI; the reviews resolved; the PR merged on green checks; the promotion approved by the owner; this plan moved
+to `research/` as IMPLEMENTED.
