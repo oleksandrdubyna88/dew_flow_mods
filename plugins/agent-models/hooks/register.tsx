@@ -13,7 +13,7 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
-import { autoRow, autoTick, clearLimitStop, isLimitStopSignal, limitStop, noteToolName, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { autoRow, autoTick, clearLimitStop, isLimitStopSignal, limitStop, noteToolUse, scanLimit, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { forgetSharedCheck, syncFolder } from './keys-store'
 import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
@@ -386,7 +386,8 @@ export const register: Register = on => {
   // command holds the auto restart); the call itself is never changed, and with auto off nothing is added.
   on('tool.call', async ($, e, next) => {
     if (isGuardedCall(e.tool, e)) return { deny: GUARD }
-    noteToolName(e.tool) // 1.15.1: a tool that may leave background work the engine lists only at its next Stop
+    const calledAt = await $.clock.now().catch(() => 0)
+    noteToolUse(e.tool, e, calledAt) // 1.15.1: a tool that may leave background work the engine lists only at its next Stop; 1.15.2: the own record
     if (!isWatchedTool(e.tool)) return next(e)
     const startedAt = await $.clock.now().catch(() => undefined)
     const result = await next(e)
@@ -412,7 +413,10 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.agentId === undefined) {
       if (e.reason === 'answer') clearLimitStop() // 1.15.1: the API answered: no limit stop waits
-      else void limitStop($, true) // 1.15.1: a limit stop that waited for this turn's end goes now (only when one waits)
+      else {
+        void limitStop($, true) // 1.15.1: a limit stop that waited for this turn's end goes now (only when one waits)
+        void scanLimit($) // 1.15.2: the transcript says whether Claude's usage limit ended it (the guard may skip StopFailure)
+      }
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
       setWakeBusy(false)
       setRestartBusy(false)

@@ -27,6 +27,7 @@ echo "$(pwd)|$*|$([ "$AGENT_MODELS_RUN_PID" = "$PPID" ] && echo ok || echo bad)"
 echo "\${AGENT_MODELS_RESUMED:-}" >> "${root}/resumed"
 echo "\${AGENT_MODELS_RUN}|\${AGENT_MODELS_PREV_RUN:-}" >> "${root}/runs"
 echo "\${AGENT_MODELS_LOGIN_KEY:-}|\${CLAUDE_CODE_OAUTH_TOKEN:-}" >> "${root}/logins"
+echo "\${AGENT_MODELS_GO_ON:-}" >> "${root}/goon"
 line=$(head -n 1 "$plan"); sed -i '1d' "$plan"
 body=\${line% *}; code=\${line##* }
 if [ "$body" != "-" ]; then
@@ -41,7 +42,7 @@ exit "$code"
   const run = (args, plan) => {
     fs.writeFileSync(path.join(root, 'plan'), plan.join('\n') + '\n')
     // never the real PATH: a test must not reach the real claude
-    const r = spawnSync('bash', [SCRIPT, ...args], { cwd: root, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, XDG_RUNTIME_DIR: runtime }, encoding: 'utf8' })
+    const r = spawnSync('bash', [SCRIPT, ...args], { cwd: root, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: root, XDG_RUNTIME_DIR: runtime, AGENT_MODELS_SHARED_DIR: path.join(root, 'shared') }, encoding: 'utf8' })
     const log = fs.existsSync(path.join(root, 'log')) ? fs.readFileSync(path.join(root, 'log'), 'utf8').trim().split('\n') : []
     return { status: r.status, stderr: r.stderr, log }
   }
@@ -176,4 +177,22 @@ test('S3 1.15.1: a login with no token in the file (or a bad label) resumes on t
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['|', '|', '|'])
   assert.match(r.stderr, /no token for key 'k9'/)
+})
+
+test('S4 1.15.2: goOn in the marker passes AGENT_MODELS_GO_ON=1 to that start only; --key <label> starts on that key\'s token (never printed)', () => {
+  const w = world()
+  const keysFile = path.join(w.root, 'keys.json')
+  fs.writeFileSync(keysFile, JSON.stringify([{ label: 'k4', token: 'sk-secret-4' }, { label: 'k1', token: 'sk-secret-1' }]))
+  fs.mkdirSync(path.join(w.root, 'shared'))
+  fs.copyFileSync(keysFile, path.join(w.root, 'shared', 'keys.json'))
+  const r = w.run(['--key=k1'], [`${marker(w, { login: 'k4', keysFile, goOn: true })} 0`, `${marker(w, { login: 'k4', keysFile })} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['k1|sk-secret-1', 'k4|sk-secret-4', 'k4|sk-secret-4'])
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'goon'), 'utf8').split('\n').slice(0, 3), ['', '1', ''])
+  assert.ok(!r.stderr.includes('sk-secret') && !r.log.join('\n').includes('sk-secret'), 'the token is never printed or an argument')
+  assert.match(r.stderr, /starting on key k1/)
+  const bad = world()
+  const b = bad.run(['--key', 'k9'], ['- 0'])
+  assert.equal(b.status, 2)
+  assert.match(b.stderr, /no token for key 'k9'/)
 })

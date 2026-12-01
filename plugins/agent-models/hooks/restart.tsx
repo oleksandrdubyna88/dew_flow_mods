@@ -13,6 +13,7 @@ import { isNewer, note } from './notes'
 import { PS_UTF8, homeOf, isWindows, powershellPath, ps51Env, runPowershell, runtimeDir, toSlash } from './platform'
 import { parentPid, processInfo } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
+import { currentKeysFile, holdLoginKey } from './keys'
 
 const restartRun = atom({ plugin: 'agent-models', key: 'restartRun' } as const, null as RestartRun)
 const restartView = atom({ plugin: 'agent-models', key: 'restartView' } as const, {} as RestartView)
@@ -95,12 +96,14 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     const resumed = await $.env.get('AGENT_MODELS_RESUMED') // 1.13.2: set by the starter on a resumed launch
     const prev = await $.env.get('AGENT_MODELS_PREV_RUN') // 1.13.3: set by the starter on any restart
     const loginKey = await $.env.get('AGENT_MODELS_LOGIN_KEY') // 1.15.1: the starter logged this process in with that key
+    const goOnFlag = await $.env.get('AGENT_MODELS_GO_ON') // 1.15.2: set by the starter after a limit move only
     if (run === undefined || runPid === undefined) return
     await $.env.set('AGENT_MODELS_RUN', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RUN_PID', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RESUMED', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_PREV_RUN', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_LOGIN_KEY', undefined).catch(() => undefined)
+    await $.env.set('AGENT_MODELS_GO_ON', undefined).catch(() => undefined)
     try {
       const pid = (await $.process.hookEnv()).CLAUDE_PID
       const info = pid === undefined ? undefined : await processInfo($, pid) // 1.15.0: /proc on Linux, Win32_Process on Windows
@@ -110,10 +113,11 @@ export async function detectStarter($: EngineInterface): Promise<void> {
         const isLoginKey = loginKey !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(loginKey)
         await update($, restartRun, () => ({ run, ...(prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { prev } : {}), ...(isLoginKey ? { loginKey } : {}) })) // 1.13.3: the run it follows; 1.15.1: the key login
         await labelAuto($) // 1.13.3: the button's label from the start (never rejects)
+        if (isLoginKey) void holdLoginKey($, loginKey) // 1.15.2: the session holds its login key's place
         if (resumed !== undefined && resumed !== '' && isInteractive) {
           if (isLoginKey) {
-            note($, `${await restoredText($, resumed)} on key ${loginKey}`) // 1.15.1: Claude's own limit stopped the normal login
-            void goOn($) // and it goes on by itself, once
+            note($, `${await restoredText($, resumed)} on key ${loginKey}`) // 1.15.1: a restart on a key
+            if (goOnFlag === '1') void goOn($) // 1.15.2: after a limit move only, it goes on by itself, once
           } else note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
         }
       }
@@ -247,14 +251,15 @@ export async function pressRestart($: EngineInterface): Promise<void> {
  * was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended).
  */
 export async function restartNow($: EngineInterface, run: string, now: number, text: string): Promise<boolean> {
-  return commitRestart($, await prepareRestart($, run, now), text)
+  const loginKey = (await currentRestart($)).run?.loginKey // 1.15.2: a key login stays one (no continue prompt)
+  return commitRestart($, await prepareRestart($, run, now, loginKey === undefined ? undefined : { label: loginKey, keysFile: await currentKeysFile($) }), text)
 }
 
 /** 1.13.3: a marker ready to write: its path and text. */
 export type PreparedRestart = { path: string; text: string }
 
 /** The marker's path and text, read before the last checks (so the gap from them to the exit is one write). Rejects on a read that fails. */
-export async function prepareRestart($: EngineInterface, run: string, now: number, login?: { label: string; keysFile: string }): Promise<PreparedRestart> {
+export async function prepareRestart($: EngineInterface, run: string, now: number, login?: { label: string; keysFile: string; goOn?: boolean }): Promise<PreparedRestart> {
   const path = `${await runtimeDir($)}/restart/${run}.json` // 1.15.0: %LOCALAPPDATA%\agent-models on Windows, as the PowerShell starter
   const marker = {
     sessionId: await $.session.id(),
@@ -263,6 +268,7 @@ export async function prepareRestart($: EngineInterface, run: string, now: numbe
     at: now,
     turns: await $.session.turns(),
     ...(login === undefined ? {} : { login: login.label, keysFile: login.keysFile }), // 1.15.1: the starter logs in with that key (never a token here)
+    ...(login?.goOn === true ? { goOn: true } : {}), // 1.15.2: only a limit move sends the continue prompt
   }
   return { path, text: JSON.stringify(marker) }
 }
