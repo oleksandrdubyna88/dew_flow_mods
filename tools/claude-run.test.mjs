@@ -185,7 +185,7 @@ test('S4 1.15.2: goOn in the marker passes AGENT_MODELS_GO_ON=1 to that start on
   fs.writeFileSync(keysFile, JSON.stringify([{ label: 'k4', token: 'sk-secret-4' }, { label: 'k1', token: 'sk-secret-1' }]))
   fs.mkdirSync(path.join(w.root, 'shared'))
   fs.copyFileSync(keysFile, path.join(w.root, 'shared', 'keys.json'))
-  const r = w.run(['--key', 'k1'], [`${marker(w, { login: 'k4', keysFile, goOn: true })} 0`, `${marker(w, { login: 'k4', keysFile })} 0`, '- 0'])
+  const r = w.run(['--key=k1'], [`${marker(w, { login: 'k4', keysFile, goOn: true })} 0`, `${marker(w, { login: 'k4', keysFile })} 0`, '- 0'])
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['k1|sk-secret-1', 'k4|sk-secret-4', 'k4|sk-secret-4'])
   assert.deepEqual(fs.readFileSync(path.join(w.root, 'goon'), 'utf8').split('\n').slice(0, 3), ['', '1', ''])

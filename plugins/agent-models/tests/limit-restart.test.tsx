@@ -253,3 +253,16 @@ test('F2 a hidden key login under 5% left moves to a key with 5% or more when qu
     } else expect(w.commands).toEqual([])
   }
 })
+
+test('T3 a limit in the middle of a turn: the turn\'s earlier entry is last at its end, the limit entry comes a tick later', async () => {
+  const w = worldOf()
+  const $ = await fresh(w)
+  await noteTurnStart($)
+  const toolUse = JSON.stringify({ type: 'assistant', timestamp: new Date(w.now).toISOString(), message: { content: [{ type: 'tool_use' }] } })
+  w.files.set('/t.jsonl', toolUse + '\n')
+  await scanLimit($)
+  expect(w.commands).toEqual([])
+  w.files.set('/t.jsonl', [toolUse, JSON.stringify({ type: 'user', timestamp: new Date(w.now).toISOString() }), limitLine(w.now)].join('\n') + '\n')
+  await autoTick($, undefined)
+  expect(w.commands).toEqual(['exit'])
+})

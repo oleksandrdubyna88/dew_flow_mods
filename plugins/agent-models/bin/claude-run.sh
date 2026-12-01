@@ -21,6 +21,9 @@ if [ "${1:-}" = "--key" ]; then
   [ $# -ge 2 ] || { echo "claude-run: --key needs a label" >&2; exit 2; }
   start_key=$2
   shift 2
+elif [[ "${1:-}" == --key=* ]]; then
+  start_key=${1#--key=}
+  shift
 fi
 cmd=(claude)
 if [ "${1:-}" = "claude-as" ]; then
@@ -146,9 +149,9 @@ while :; do
     fi
     if [ -n "$login_token" ]; then
       login_key=$want_login
-      echo "claude-run: restarting on key $want_login (Claude's own limit stopped the normal login)" >&2
+      echo "claude-run: restarting on key $want_login" >&2
     else
-      echo "claude-run: no token for key '$want_login' in '$keys_file' (or no jq): resuming on the normal login" >&2
+      echo "claude-run: no token for key '$want_login' in '$keys_file' (or no jq): resuming on the normal login (no continue prompt is sent)" >&2
     fi
   fi
   resumed=1

@@ -14,7 +14,7 @@ import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
-import { currentKeysFile, everSawModelRequest, isHiddenAuto, isLoginKeyLow, keepLoginKey, keyLoginTarget, markKeyOut, moveTarget } from './keys'
+import { currentKeysFile, everSawModelRequest, isHiddenAuto, lastModelAnswer, isLoginKeyLow, keepLoginKey, keyLoginTarget, markKeyOut, moveTarget } from './keys'
 import { currentTasks } from './tasks'
 import { currentWake } from './wake'
 
@@ -134,8 +134,8 @@ export async function busyReason($: EngineInterface, now: number, mode: BusyMode
   if (quietFrom === undefined) quietFrom = now
   if (mode !== 'limit' && now - quietFrom < QUIET_MS) return 'the last turn ended under 2 minutes ago' // 1.15.1: a limit stop cannot work anyway
   if (mode !== 'auto' && !stopSeen) {
-    // 1.15.2: no Stop list in this process (an organization's guard skips the classic hooks): the mod's own view of the tools
-    if (isWorkUnknown) return NO_LIST
+    // 1.15.2: no Stop list in this process (an organization's guard skips the classic hooks): the mod's own view of the tools;
+    // the child processes are read live below (an unread one is busy there), so a past failed read does not hold for good
     const own = ownWorkReason(now)
     if (own !== undefined) return own
   } else {
@@ -363,6 +363,10 @@ export async function limitStop($: EngineInterface, onlyPending = false, resetAt
       return
     }
     const { run } = await currentRestart($)
+    if (run?.loginKey !== undefined && !isOutMarked) {
+      isOutMarked = true // 1.15.2: the stopped login key is out at once (other sessions never take it while this one waits)
+      await markKeyOut($, run.loginKey, limitReset)
+    }
     if (await isWindows($)) return tellLimit($, LIMIT_WINDOWS) // the checks with no side effect first
     if (run === null) return tellLimit($, LIMIT_NO_STARTER)
     const now = await $.clock.now()
@@ -374,11 +378,7 @@ export async function limitStop($: EngineInterface, onlyPending = false, resetAt
     let target: { label: string; keysFile: string }
     let text: string
     if (run.loginKey !== undefined) {
-      // 1.15.2: a key login at its own limit: that key is out (once), and the session moves to another key, never back to it
-      if (!isOutMarked) {
-        isOutMarked = true
-        await markKeyOut($, run.loginKey, limitReset)
-      }
+      // 1.15.2: a key login at its own limit (marked out above): the session moves to another key, never back to it
       const moved = await moveTarget($, run.loginKey)
       if ('none' in moved) {
         limitPending = false
@@ -431,7 +431,7 @@ export function lastLimitEntry(text: string, since: number): { resetsAt?: number
     }
     if (o === null || typeof o !== 'object' || o.type !== 'assistant' || o.isSidechain === true) continue
     const at = Date.parse(typeof o.timestamp === 'string' ? o.timestamp : '')
-    if (!Number.isFinite(at) || at < since - 5000) return undefined // the turn wrote none yet
+    if (!Number.isFinite(at) || at < since - 1000) return undefined // the turn wrote none yet (an older turn's, also before a restart)
     if (o.isApiErrorMessage !== true || o.apiError !== 'usage_limit_reached') return null
     const quota = o.quotaLimits as { resetsAt?: unknown } | undefined
     const reset = quota?.resetsAt
@@ -456,9 +456,9 @@ async function scanOnce($: EngineInterface): Promise<void> {
     const offset = Math.max(0, size - 65_536)
     const text = size > offset ? await $.fs.read(path, { offset, length: size - offset }) : ''
     const found = lastLimitEntry(offset > 0 ? text.slice(text.indexOf('\n') + 1) : text, s.since)
-    if (found === undefined) return // not written yet: the next tick reads again
+    if (found === undefined || (found === null && scan !== undefined)) return // not written yet (a turn's earlier entry is last): the next tick reads again
     scan = undefined
-    if (found !== null) await limitStop($, false, found.resetsAt)
+    if (found !== null && lastModelAnswer() !== 429) await limitStop($, false, found.resetsAt) // the keys' own 429 is the keys' to handle
   } catch {
     // unread: the next tick tries again (until the tries are used)
   }
@@ -469,27 +469,29 @@ async function lowMoveTick($: EngineInterface): Promise<void> {
   lowTicks += 1
   if (lowTicks < LOW_TICKS) return
   lowTicks = 0
-  if (!isInteractive || isPressing) return
-  const { run } = await currentRestart($)
-  if (run === null || run.loginKey === undefined || (await isWindows($)) || !(await isHiddenAuto($))) return
-  if ((await isLoginKeyLow($, run.loginKey)) !== true) return
-  if ((await busyReason($, await $.clock.now(), 'move')) !== undefined) return // looked at again in 10 minutes
-  isPressing = true
+  if (!isInteractive || isPressing || limitPending) return // a waiting limit move goes first (it sends the continue prompt)
+  isPressing = true // before the first wait: a limit retry of the next tick never runs beside it
+  let armed: string | undefined // a marker written and not yet committed
   try {
+    const { run } = await currentRestart($)
+    if (run === null || run.loginKey === undefined || (await isWindows($)) || !(await isHiddenAuto($))) return
+    if ((await isLoginKeyLow($, run.loginKey)) !== true) return
+    if ((await busyReason($, await $.clock.now(), 'move')) !== undefined) return // looked at again in 10 minutes
     const moved = await moveTarget($, run.loginKey, true)
     if ('none' in moved) return // no key with 5% or more: it stays
     const prepared = await prepareRestart($, run.run, await $.clock.now(), moved)
+    armed = prepared.path
     await $.fs.write(prepared.path, prepared.text)
     const last = await busyReason($, await $.clock.now(), 'move') // all again, the prompt box last
-    if (last !== undefined || isRestartBusy()) {
-      await $.fs.write(prepared.path, '{}').catch(() => undefined) // the starter takes an emptied marker for none
-      await keepLoginKey($) // the session's entry goes back to its own key
-      return
-    }
-    if (!(await commitRestart($, prepared, LOW_MOVE_NOTE(run.loginKey, moved.label), true))) await keepLoginKey($)
+    if (last !== undefined || isRestartBusy() || limitPending) return
+    if (await commitRestart($, prepared, LOW_MOVE_NOTE(run.loginKey, moved.label), true)) armed = undefined
   } catch {
-    await keepLoginKey($)
+    // nothing ended: the marker is emptied below
   } finally {
+    if (armed !== undefined) {
+      await $.fs.write(armed, '{}').catch(() => undefined) // the starter takes an emptied marker for none
+      await keepLoginKey($) // the session's entry goes back to its own key
+    }
     isPressing = false
   }
 }

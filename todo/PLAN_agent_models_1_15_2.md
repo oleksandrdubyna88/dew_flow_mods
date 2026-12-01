@@ -47,6 +47,14 @@
   - Declined: the copy proof (the mod's home is this repo since 1.6.0); removing the token from Claude's environment (as with
     `claude-as` since 1.11, documented in the README; an engine test of unsetting it was not conclusive).
 
+  (The code reviews, a record: coai proceed — accepted a new exclusion set, the login key out before any wait, the marker emptied
+  on every failed path, a refused probe told; declined the copy proof, a real-engine scenario (it needs the owner's login), "the
+  starter is not changed" twice (bin/ is not in coai's shaped diff) and a long last line (the limit entry is a short line). Opus,
+  8 findings, all fixed: the scan keeps reading while a mid-turn limit entry may still come (T3); the 5% move waits for a limit
+  move and takes the guard at once; the login key is held only while no request is seen; no stuck busy state without a Stop
+  list; the keys' own 429 never starts it; a 1 s window for the turn's entry; a key with an out is taken only after a fresh
+  answer cleared it; `--key=label`.)
+
 ## Goal (the owner, 2026-12-01)
 
 On ai2-dev2 every login is an organization account (`orgmeter.com`, and `fasttask.net` = the organization "Global Tech"), and

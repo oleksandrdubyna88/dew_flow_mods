@@ -189,7 +189,7 @@ async function probe($: EngineInterface, key: Key): Promise<number | undefined> 
       headers: withKey({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, key.token),
       body: JSON.stringify({ model: PROBE_MODEL, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
     })
-    probeFailed = false
+    probeFailed = r.status !== 200 && r.status !== 429 // 1.15.2: a refusal (a 403) is told once by the 5% move
     if (r.status === 200 || r.status === 429) await noteAnswer($, key, r.status, r.headers, true, now)
     return r.status
   } catch {
@@ -509,7 +509,7 @@ export async function holdLoginKey($: EngineInterface, label: string): Promise<v
 /** Takes the held login key again when this process's own entry is not on it (a failed take, a lapse, a move held back). Never rejects. */
 export async function keepLoginKey($: EngineInterface): Promise<void> {
   try {
-    if (loginHeld === undefined) return
+    if (loginHeld === undefined || everSawEngine) return // requests seen: the keys take them (no hold that flips with them)
     const sid = await $.session.id()
     const f = await folderNow($)
     usedFolder = new Map([...usedFolder, [sid, f]]) // the tick renews its lease
@@ -547,12 +547,14 @@ export async function moveTarget($: EngineInterface, from: string, onlyHigh = fa
   const sid = await $.session.id()
   const file = await loadKeys($)
   if ('error' in file) return { none: file.error }
-  const exclude = new Set([from])
-  if (onlyHigh) {
-    await probeStale($, file.keys, exclude)
-    for (const k of file.keys) if (!(await isConfirmedHigh($, k.label))) exclude.add(k.label)
+  await probeStale($, file.keys, new Set([from]))
+  const kept: string[] = []
+  for (const k of file.keys) {
+    const r = await readingOf($, k.label).catch(() => undefined)
+    if (r?.out !== undefined) kept.push(k.label) // an out (also a passed one) with no fresh answer after it: a 200 clears it
+    else if (onlyHigh && !(await isConfirmedHigh($, k.label))) kept.push(k.label)
   }
-  const next = await nextKey($, sid, file.keys, exclude)
+  const next = await nextKey($, sid, file.keys, new Set([from, ...kept]))
   if (next === undefined || !isFileLabel(next.label)) return { none: noKeyLeft(await soonestReset($, file.keys)) }
   return { label: next.label, keysFile: await keysPath($) }
 }
