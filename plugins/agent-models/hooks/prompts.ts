@@ -54,16 +54,26 @@ const isWrapper = (text: string): boolean => {
 const isPersonRow = (m: SessionMessage): boolean =>
   m.role === 'user' && (m.toolResults?.length ?? 0) === 0
 
+/** The one clean-up of both roads: reminders and IDE blocks out, trimmed, empty rows and engine wrappers dropped. */
+export function cleanPrompts(texts: readonly string[]): string[] {
+  return texts.map(text => stripBlocks(text).trim()).filter(text => text !== '' && !isWrapper(text))
+}
+
+const COMMAND_LEAD = '<command-message>' // how a plugin or skill command the person typed is logged; a local one (/model) starts with <command-name>
 const COMMAND_NAME = /<command-name>([^<]*)<\/command-name>/
 const ARGS_OPEN = '<command-args>'
 const ARGS_CLOSE = '</command-args>'
 
 /**
  * 1.15.5 (the owner): a slash command the person typed WITH text, as one message: its name, a space, and the text exactly as
- * typed (line breaks, indents and blank lines kept; the ends trimmed). The text runs from the first <command-args> to the LAST
- * </command-args>: the log keeps it raw, so a typed "</command-args>" does not cut it. Undefined: not a command row, or no text.
+ * typed (line breaks, indents and blank lines kept; the ends trimmed). Only a row that starts with <command-message> (a
+ * notification that quotes command tags is no command); read from the raw row, before any block is stripped; the text runs from
+ * the first <command-args> to the LAST </command-args> (the log keeps it raw, so a typed closing tag does not cut it).
+ * Undefined: not such a row, or no text.
  */
-export function commandPrompt(text: string): string | undefined {
+export function commandPrompt(raw: string): string | undefined {
+  const text = raw.trim()
+  if (!text.startsWith(COMMAND_LEAD)) return undefined
   const name = COMMAND_NAME.exec(text)?.[1]?.trim()
   const open = text.indexOf(ARGS_OPEN)
   const close = text.lastIndexOf(ARGS_CLOSE)
@@ -73,19 +83,19 @@ export function commandPrompt(text: string): string | undefined {
 }
 
 /**
- * The one clean-up of both roads: reminders and IDE blocks out, trimmed, empty rows and engine wrappers dropped; 1.15.5: a
- * slash command with text is kept as `commandPrompt` gives it (one with no text, like /login, stays out).
+ * 1.15.5: the prompts of the `messages` list (both roads): `cleanPrompts`, and a slash command typed with text as `commandPrompt`
+ * gives it. The `last answer` questions keep `cleanPrompts` alone (a command is no question there).
  */
-export function cleanPrompts(texts: readonly string[]): string[] {
-  return texts
-    .map(text => stripBlocks(text).trim())
-    .map(text => (isWrapper(text) ? (commandPrompt(text) ?? '') : text))
-    .filter(text => text !== '' && !isWrapper(text))
+export function viewerPrompts(texts: readonly string[]): string[] {
+  return texts.flatMap(raw => {
+    const command = commandPrompt(raw)
+    return command === undefined ? cleanPrompts([raw]) : [command]
+  })
 }
 
 /** What the person typed, oldest first: the user rows without tool results, engine wrappers and reminders. */
 export function personPrompts(messages: readonly SessionMessage[]): string[] {
-  return cleanPrompts(messages.filter(isPersonRow).map(m => m.text))
+  return viewerPrompts(messages.filter(isPersonRow).map(m => m.text))
 }
 
 /** The rows a text takes when each line wraps at `columns`. */
@@ -629,7 +639,7 @@ async function logPrompts($: EngineInterface): Promise<string[] | undefined> {
     const node = await nodeCommand($)
     if (node === undefined) return undefined
     const texts = parseExtract(await $.process.run([node, '-e', EXTRACT, '--', id], { timeoutMs: HISTORY_TIMEOUT_MS }))
-    return texts === undefined ? undefined : cleanPrompts(texts)
+    return texts === undefined ? undefined : viewerPrompts(texts)
   } catch {
     return undefined
   }

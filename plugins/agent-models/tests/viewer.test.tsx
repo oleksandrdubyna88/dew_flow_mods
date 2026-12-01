@@ -4,7 +4,7 @@ import type { AgentInfo, AgentStatus, On, SessionMessage } from 'claude-code'
 
 import {
   cleanPrompts, clampIndex, EXTRACT, HISTORY_TIMEOUT_MS, LOG_NOTE, parseExtract, personPrompts, SESSION_ID, textRows,
-  VIEWER_NOTE, viewerFixedRows, WRAPPER_TAGS,
+  VIEWER_NOTE, viewerFixedRows, viewerPrompts, WRAPPER_TAGS,
 } from '../hooks/prompts'
 import { CLEAN, DIRTY, FAILURES, logRoad, ok, SID, two } from './transcript-fixtures'
 import { answerWith, MEASURED, world } from './limits-fixtures'
@@ -703,15 +703,19 @@ const CMD_ROW = `<command-message>feature-dev:feature-dev</command-message>\n<co
 const CMD_SHOWN = `/feature-dev:feature-dev ${CMD_TEXT}`
 const PLAIN = 'first line\n\n    indented line\nlast line'
 
-test('C1 cleanPrompts: a command with text is one message with every line; tags in any order; a command with no text and other wrappers stay out', () => {
-  expect(cleanPrompts([CMD_ROW])).toEqual([CMD_SHOWN])
-  const reordered = `<command-args>${CMD_TEXT}</command-args>\n<command-message>x</command-message>\n<command-name>/feature-dev:feature-dev</command-name>`
-  expect(cleanPrompts([reordered])).toEqual([CMD_SHOWN])
-  expect(cleanPrompts(['<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args></command-args>'])).toEqual([])
-  expect(cleanPrompts(['<command-name>/clear</command-name>\n<command-message>clear</command-message>'])).toEqual([])
-  expect(cleanPrompts(['<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>   \n  </command-args>'])).toEqual([])
-  expect(cleanPrompts(['<local-command-stdout>Login successful</local-command-stdout>', '<task-notification>t</task-notification>'])).toEqual([])
-  expect(cleanPrompts([PLAIN])).toEqual([PLAIN])
+test('C1 viewerPrompts: a command with text is one message with every line; only a row led by <command-message>; questions unchanged', () => {
+  expect(viewerPrompts([CMD_ROW])).toEqual([CMD_SHOWN])
+  const reordered = `<command-message>x</command-message>\n<command-args>${CMD_TEXT}</command-args>\n<command-name>/feature-dev:feature-dev</command-name>`
+  expect(viewerPrompts([reordered])).toEqual([CMD_SHOWN])
+  const reminder = `<command-message>x</command-message><command-name>/x</command-name><command-args>keep <system-reminder>typed</system-reminder> all</command-args>`
+  expect(viewerPrompts([reminder])).toEqual(['/x keep <system-reminder>typed</system-reminder> all']) // read raw: nothing typed is lost
+  expect(viewerPrompts(['<command-name>/login</command-name>\n<command-message>login</command-message>\n<command-args></command-args>'])).toEqual([])
+  expect(viewerPrompts(['<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>'])).toEqual([]) // a local command
+  expect(viewerPrompts(['<command-message>x</command-message>\n<command-name>/x</command-name>\n<command-args>   \n  </command-args>'])).toEqual([])
+  expect(viewerPrompts(['<task-notification><command-name>/deploy</command-name><command-args>production</command-args></task-notification>'])).toEqual([])
+  expect(viewerPrompts(['<local-command-stdout>Login successful</local-command-stdout>'])).toEqual([])
+  expect(viewerPrompts([PLAIN])).toEqual([PLAIN])
+  expect(cleanPrompts([CMD_ROW])).toEqual([]) // the last answer questions: a command is no question
 })
 
 for (const road of ['log', 'transcript'] as const) {

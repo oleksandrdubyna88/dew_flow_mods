@@ -11,6 +11,13 @@
   (The owner, 2026-12-01: "each message in messages must keep its formatting and be shown whole, not line by line" — about a
   long prompt that seemed cut into 8 messages with its line breaks gone.)
 
+  Change 1 (2026-12-01, the code reviews: coai proceed, 5 findings; Opus, 2 findings): a command is shown in the `messages`
+  list only (`viewerPrompts`, both roads); the `last answer` questions keep `cleanPrompts` unchanged (a command counted as a question
+  could switch that list to its fallback, and could settle another prompt's sending entry); only a row that starts with
+  `<command-message>` is a command (a plugin or skill command the person typed; a local one like `/model opus` starts with
+  `<command-name>` and stays out, as does a notification that quotes command tags); the text is read from the raw row, before
+  reminder blocks are stripped, so nothing typed is lost.
+
 ## Goal
 
 Seen on AI1 dev3 (2026-12-01, session `29b4ce2a…`): the owner's long prompt (40 lines) was the text of a slash command,
