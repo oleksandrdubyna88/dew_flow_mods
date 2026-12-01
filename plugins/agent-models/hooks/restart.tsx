@@ -230,10 +230,13 @@ export async function prepareRestart($: EngineInterface, run: string, now: numbe
   return { path, text: JSON.stringify(marker) }
 }
 
-/** Writes the prepared marker and runs `exit`. False when the exit was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended). */
-export async function commitRestart($: EngineInterface, prepared: PreparedRestart, text: string): Promise<boolean> {
+/**
+ * Writes the prepared marker (unless `isWritten`: 1.13.3 writes it before its last checks) and runs `exit`. False when the exit
+ * was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended).
+ */
+export async function commitRestart($: EngineInterface, prepared: PreparedRestart, text: string, isWritten = false): Promise<boolean> {
   const { path } = prepared
-  await $.fs.write(path, prepared.text)
+  if (!isWritten) await $.fs.write(path, prepared.text)
   say($, text)
   try {
     await $.command.run({ command: 'exit' })

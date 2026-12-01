@@ -2,7 +2,8 @@
 
 > Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); build next.** Scope:
 > `plugins/agent-models/` (`hooks/auto-restart.tsx` new, `hooks/restart.tsx`, `bin/claude-run.sh` (one variable), `hooks/register.tsx`, `hooks/answer.tsx` (the row width), `hooks/notes.ts`, `types/index.d.ts`, version 1.13.3, the mod's
-> tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `eab5448` (1.13.2). The owner allowed
+> tests), `README.md`, `research/module_tests.md`, `todo/README.md`, `research/module_marketplace.md`, and in `tools/`: `claude-run.test.mjs`,
+> `agent-models-extract.test.mjs` (X17), `type-baseline.json`. Parent: the mod at `eab5448` (1.13.2). The owner allowed
 > building, merging and deploying autonomously (2026-11-30); a merge waits while a promotion waits (it tags only main's tip).
 
 ## Plan changes
@@ -28,10 +29,18 @@
   list; X17 allows `classic.Stop` alone); no list, a Stop without both lists, or a list that could not be recorded is busy; the
   loop record is kept by run (`restart/autoFor` = `{ <run>: { needs, loaded, at } }`, the last 20), so other sessions never
   replace it; the previous run and a refused exit are kept in `$.state` (a hot reload keeps them); a note typed in the closed
-  tasks view holds it; the marker is built before the last checks and the turn is checked once more before the write; `ps` that
-  ends other than 0, or 1 with no output, is busy; the button's label is read from the store at the start; a told countdown that
+  tasks view holds it; the marker is built before the last checks and the turn is checked once more before the write; `ps`
+  that ends 0 is read, 1 with no output means no child, any other end is busy; the button's label is read from the store at the start; a told countdown that
   is held says why (`restart: auto waits — <reason> …`); the Bash/Monitor children are followed only while auto is on. Declined:
   a real-product scenario (the real HOME) and the fixture cast (the engine's type; the repo's standing pattern).
+
+  The full re-review of Change 2 (the coai code round 2, proceed; the Opus re-review: no blocker, plan and code match): each
+  run's loop record under its own key (`restart/autoFor/<run>`: no session writes another's; the previous run's record is
+  removed once the process runs the newest version); a record that cannot be read holds it; the marker is written before the
+  last checks and emptied when they hold it; children not readable after a Bash or Monitor call are busy until the next Stop;
+  a failure after the countdown is told and stops the automatic tries; any agent that has not ended (also an idle subagent)
+  holds it. Declined again: the real-product scenario and the fixture cast (as above), and "the starter does not pass the
+  previous run" (false: the shaped diff leaves out `bin/`; S1 1.13.3 tests it).
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
@@ -64,14 +73,15 @@ The minute check of 1.13.0 (`restartTick`) finds `needs` (a newer Claude Code or
    `classic.Stop` (an interrupted turn may have none): busy until the next one. A finished background job wakes the session, so
    its own turn ends with a new list.
 3. `$.session.info().state.status` is `idle` (a missing state is busy).
-4. `$.agent.list()` answers and shows no agent `pending`, `running` or `waiting`, and no teammate that has not ended (a teammate
-   waiting for a message is `idle` but alive). A refused list is busy.
+4. `$.agent.list()` answers and shows no agent that has not ended (`completed`, `failed`, `killed`): an `idle` subagent or
+   teammate waits for a message, alive. A refused list is busy.
 5. **The process check (a second net):** no child of `CLAUDE_PID` is a shell the engine started for a command (`ps -ww -o
    pid=,etimes=,args= --ppid <pid>`: `shell-snapshots/snapshot-` anywhere in the line), and no child that a Bash or Monitor call
-   left running (its pid, noted after the call: an `exec` keeps the pid). A failed `ps` is busy.
+   left running (its pid, noted after the call while auto is on: an `exec` keeps the pid; PowerShell calls too). A failed `ps`
+   is busy; children not readable after such a call are busy until the next Stop.
 6. The mod's own wake is not due within 10 minutes (the restart starts its hour again).
-7. The mod's tasks view is closed, no note is being edited, and no typed note waits in its add field (that text lives in this
-   process).
+7. The mod's tasks view is closed, no note is being edited or being sent, and no typed note waits in its add field (that text
+   lives in this process).
 8. Last, right before the exit: the prompt box is empty (`$.prompt.read().text === ''`). This is read after every other check,
    so the gap to the exit is one marker write. A draft on another surface (a remote bridge) is not seen: out of scope.
 
@@ -87,8 +97,9 @@ The starter passes one more variable on a restart: `AGENT_MODELS_PREV_RUN`, the 
 resume and for a plain new start alike). The mod reads it with the other three (the same parent check), keeps it in `$.state`
 with the run id, and removes it.
 
-Before the exit the store adds to `restart/autoFor` = `{ <run>: { needs, loaded, at } }` (this process's run id, the `needs`, the
-versions this process loaded; the last 20 runs). A process whose `PREV_RUN` is a recorded run, with the same `needs` and the same loaded versions, is an automatic
+Before the exit the store keeps `restart/autoFor/<run>` = `{ needs, loaded, at }` (this process's run id, the `needs`, the
+versions this process loaded); a process that runs the newest version removes its previous run's record. A process whose
+`PREV_RUN` is a recorded run, with the same `needs` and the same loaded versions, is an automatic
 restart that did not load the update (the starter ran another `claude`, or another copy of the mod was loaded): it never
 restarts automatically for that `needs`, and tells once: `restart: auto did not load <what> — press restart by hand`. Other
 sessions have other runs and their own entries, so they neither hold nor free it. A refused exit stops the automatic restart
@@ -118,7 +129,9 @@ in that process, also after a hot reload (`$.state`; the button still works). A 
   due in 5 minutes; the tasks view open; text in the prompt box. A blocker at the second check starts the count again.
 - **A4** the recheck before the exit: the newer version gone → no exit; auto turned off between → no exit.
 - **A5** no loop: a process whose `PREV_RUN` is the recorded run with the same `needs` and loaded versions → no exit, told once;
-  another session (another run) restarts; a refused exit removes the record.
+  another session (another run) restarts and writes only its own record; a refused exit stops the automatic tries, also after a
+  hot reload. A5b a record that cannot be read holds it; A5c a failure after the countdown is told; A5d the marker is emptied
+  when the last checks hold it.
 - **A6** the press turns the store over and tells; no `auto` button without the starter; a `-p` run never restarts.
 - **A7** `isEngineShell`: the engine's snapshot shell counts (also behind a wrapper); `coai-mcp`, `creds-mcp`, a plain `bash` do
   not. `parseChildren` reads the `ps` lines.

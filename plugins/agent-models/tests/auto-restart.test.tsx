@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import {
-  AUTO_BLIND_NOTE, AUTO_FOR_KEY, AUTO_KEY, AUTO_OFF_NOTE, AUTO_ON_NOTE, NO_LIST, autoHeldText, autoLabel, autoSoonText, autoStuckText, autoTick, busyReason,
+  AUTO_BLIND_NOTE, AUTO_KEY, AUTO_OFF_NOTE, AUTO_ON_NOTE, NO_LIST, autoFailedText, autoForKey, autoHeldText, autoLabel, autoSoonText, autoStuckText, autoTick, busyReason,
   isEngineShell, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, parseChildren, pressAuto, resetAuto, setAutoInteractive,
 } from '../hooks/auto-restart'
 import { currentRestart, detectStarter, restartTick, setRestartBusy } from '../hooks/restart'
@@ -36,6 +36,8 @@ type World = {
   draft: string
   now: number
   exitRefused?: string
+  storeReadFails?: (key: string) => boolean
+  writeFails?: (path: string) => boolean
 }
 
 const worldOf = (extra: Partial<World> = {}): World => ({
@@ -88,7 +90,7 @@ const modOf = (w: World): EngineInterface => {
       },
     },
     store: {
-      get: async (key: string) => w.store.get(key),
+      get: async (key: string) => (w.storeReadFails?.(key) === true ? Promise.reject(new Error('store down')) : w.store.get(key)),
       set: async (key: string, value: unknown) => void w.store.set(key, value),
     },
     fs: {
@@ -96,7 +98,10 @@ const modOf = (w: World): EngineInterface => {
         const text = w.files.get(path)
         return text === undefined ? Promise.reject(new Error('ENOENT')) : text
       },
-      write: async (path: string, text: string) => void w.files.set(path, text),
+      write: async (path: string, text: string) => {
+        if (w.writeFails?.(path) === true) throw new Error('EROFS')
+        w.files.set(path, text)
+      },
     },
     state: {
       get: async (ref: { key: string }) => w.state.get(ref.key) ?? { value: undefined, version: 0 },
@@ -151,7 +156,7 @@ test('A2 auto on and quiet: the first check tells, the second writes the marker,
   await minute(w, $)
   expect(w.commands).toEqual(['exit'])
   expect(JSON.parse(w.files.get(MARKER)!)).toMatchObject({ sessionId: 'sess-a', cwd: '/work/repo', turns: 3 })
-  expect(w.store.get(AUTO_FOR_KEY)).toEqual({ [RUN]: { needs: NEEDS, loaded: LOADED, at: w.now } })
+  expect(w.store.get(autoForKey(RUN))).toEqual({ needs: NEEDS, loaded: LOADED, at: w.now })
   expect((await currentRestart($)).view.auto).toBe(true)
 })
 
@@ -168,6 +173,7 @@ const blockers: [string, string, (w: World, $: EngineInterface) => Promise<void>
   ['the state is absent', 'the session is not known', w => void (w.info = {})],
   ['an agent runs', 'an agent runs', w => void (w.agents = [{ status: 'running' }])],
   ['a teammate waits for a message', 'an agent runs', w => void (w.agents = [{ status: 'idle', teammateId: 'a@team' }])],
+  ['an idle subagent (a message wakes it)', 'an agent runs', w => void (w.agents = [{ status: 'idle' }])],
   ['the agent list is refused', 'the agents are not known', w => void (w.agents = new Error('no'))],
   ['an engine shell child', 'a background command runs', w => void (w.ps = `  901 4000 ${MCP}\n  950 30 ${SNAPSHOT_SHELL}\n`)],
   ['ps failed', 'the background commands are not known', w => void (w.ps = new Error('ENOENT'))],
@@ -306,23 +312,23 @@ test('A8 a hot reload keeps the Stop list and the previous run ($.state); a fail
   expect(await busyReason($, w.now)).toBe(NO_LIST) // the older (quiet) list is not trusted after a failed record
 })
 
-test('A5 no loop: the restart that did not load the version never restarts for it again and tells once; records are kept by run', async () => {
+test('A5 no loop: the restart that did not load the version never restarts for it again and tells once; each run has its own record', async () => {
   const { w, $ } = await quietWorld({}, PREV)
-  w.store.set(AUTO_FOR_KEY, { [PREV]: { needs: NEEDS, loaded: LOADED, at: 1 } })
+  w.store.set(autoForKey(PREV), { needs: NEEDS, loaded: LOADED, at: 1 })
+  w.store.set(autoForKey('ffffeeeeddddcccc'), { needs: NEEDS, loaded: LOADED, at: 2 }) // another session's: it changes nothing here
   await minute(w, $)
   await minute(w, $)
-  // another session's automatic restart adds its record: this one stays held
-  w.store.set(AUTO_FOR_KEY, { ...(w.store.get(AUTO_FOR_KEY) as object), ffffeeeeddddcccc: { needs: NEEDS, loaded: LOADED, at: 2 } })
   await minute(w, $)
   expect(w.commands).toEqual([])
   expect(w.toasts.filter(t => t === autoStuckText(WHAT))).toHaveLength(1)
-  // another session (its prev is not a recorded run) restarts, and its record joins the others
+  // another session (its prev has no record) restarts and writes its own record only
   const other = await quietWorld({}, '1111222233334444')
-  other.w.store.set(AUTO_FOR_KEY, { [PREV]: { needs: NEEDS, loaded: LOADED, at: 1 } })
+  other.w.store.set(autoForKey(PREV), { needs: NEEDS, loaded: LOADED, at: 1 })
   await minute(other.w, other.$)
   await minute(other.w, other.$)
   expect(other.w.commands).toEqual(['exit'])
-  expect(Object.keys(other.w.store.get(AUTO_FOR_KEY) as object).sort()).toEqual([RUN, PREV].sort())
+  expect(other.w.store.get(autoForKey(RUN))).toEqual({ needs: NEEDS, loaded: LOADED, at: other.w.now })
+  expect(other.w.store.get(autoForKey(PREV))).toEqual({ needs: NEEDS, loaded: LOADED, at: 1 })
   // a refused exit: no more automatic tries in this process, also after a hot reload
   const refused = await quietWorld({ exitRefused: 'a dialog is open' })
   await minute(refused.w, refused.$)
@@ -334,6 +340,52 @@ test('A5 no loop: the restart that did not load the version never restarts for i
   await minute(refused.w, refused.$)
   await minute(refused.w, refused.$)
   expect(soonCount(refused.w)).toBe(1)
+})
+
+test('A5b a record that cannot be read holds it (never a second try on an unknown); a loaded version clears the previous record', async () => {
+  const { w, $ } = await quietWorld({ storeReadFails: key => key === autoForKey(PREV) }, PREV)
+  await minute(w, $)
+  await minute(w, $)
+  expect(soonCount(w)).toBe(0)
+  expect(w.commands).toEqual([])
+  w.storeReadFails = undefined
+  w.store.set(autoForKey(PREV), { needs: NEEDS, loaded: LOADED, at: 1 })
+  w.links = [`${HOME}/.local/share/claude/versions/2.1.332\n`] // nothing newer: this process runs the newest
+  await minute(w, $)
+  expect(w.store.get(autoForKey(PREV))).toBeNull()
+})
+
+test('A5c a failure after the countdown (the marker cannot be written) is told and stops the automatic tries', async () => {
+  const { w, $ } = await quietWorld({ writeFails: path => path === MARKER })
+  await minute(w, $)
+  await minute(w, $)
+  expect(w.commands).toEqual([])
+  expect(w.toasts.at(-1)).toBe(autoFailedText('EROFS'))
+  expect((await currentRestart($)).view.autoFailed).toBe(true)
+})
+
+test('A5d the marker is written before the last checks and emptied when they hold it', async () => {
+  const { w, $ } = await quietWorld()
+  await minute(w, $)
+  let reads = 0
+  ;($ as unknown as { prompt: { read: () => Promise<{ text: string; cursor: number }> } }).prompt.read = async () => {
+    reads += 1
+    return { text: reads >= 2 ? 'typed just now' : '', cursor: 0 } // empty at the first check of this minute, a draft at the last
+  }
+  await minute(w, $)
+  expect(w.commands).toEqual([])
+  expect(w.files.get(MARKER)).toBe('{}')
+  expect(w.toasts.at(-1)).toBe(autoHeldText('the prompt box holds a draft'))
+})
+
+test('A3f a Bash call whose children cannot be read holds it until the engine lists the work again', async () => {
+  const { w, $ } = await quietWorld()
+  w.ps = new Error('ps gone')
+  await noteToolCall($, w.now)
+  w.ps = `  901 4000 ${MCP}\n`
+  expect(await busyReason($, w.now)).toBe(NO_LIST)
+  await noteStop($, { background_tasks: [], session_crons: [] })
+  expect(await busyReason($, w.now)).toBeUndefined()
 })
 
 test('A9 the label comes from the store at the start (not a minute later)', async () => {

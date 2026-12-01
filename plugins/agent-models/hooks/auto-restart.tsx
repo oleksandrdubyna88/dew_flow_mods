@@ -8,7 +8,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { RestartWork } from '../types'
 import { note } from './notes'
-import { ACCOUNT_COLOR } from './prompts'
+import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
 import { currentTasks } from './tasks'
@@ -24,7 +24,6 @@ export const AUTO_ON_NOTE = 'restart: auto on — when a newer Claude or mod is 
 export const AUTO_OFF_NOTE = 'restart: auto off'
 export const QUIET_MS = 120_000
 export const WAKE_NEAR_MS = 600_000
-const KEEP_RUNS = 20
 const MAX_WATCHED = 64
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell'])
 const ENDED = new Set(['completed', 'failed', 'killed'])
@@ -34,6 +33,7 @@ export const AUTO_BLIND_NOTE = 'restart: auto waits — the engine has not liste
 export const autoSoonText = (what: string): string => `restart: auto in 1 minute — ${what} is installed; press auto to stop`
 export const autoNowText = (what: string): string => `restart: auto — loading ${what}; the session ends now and comes back`
 export const autoStuckText = (what: string): string => `restart: auto did not load ${what} — press restart by hand`
+export const autoFailedText = (reason: string): string => `restart: auto failed (${reason}) — press restart by hand`
 export const autoHeldText = (reason: string): string => `restart: auto waits — ${reason}; it starts again when the session is quiet`
 
 let isInteractive = true
@@ -43,7 +43,8 @@ let toldStuck: string | undefined
 let isBlindTold = false // the AUTO_BLIND_NOTE, once per process
 let isPressing = false
 let isWatching = false // auto on with the starter: Bash and Monitor calls are followed
-let isWorkUnknown = false // a Stop that could not be recorded: busy until one is
+let isWorkUnknown = false // a Stop that could not be recorded, or the children after a Bash/Monitor call not read: busy until the next Stop
+let isPrevCleared = false // the previous run's record, removed once this process runs the version it was for
 let watched: ReadonlySet<string> = new Set() // pids of children a Bash/Monitor call left running (a background command)
 
 /** The tools whose calls may leave a background command; followed only while auto is on with the starter (no cost otherwise). */
@@ -113,13 +114,16 @@ export async function noteToolCall($: EngineInterface, startedAt: number): Promi
   try {
     const now = await $.clock.now()
     const children = await childrenNow($)
-    if (children === undefined) return // the snapshot-shell test at the check still sees it
+    if (children === undefined) {
+      isWorkUnknown = true // a job that `exec`ed may hide from the shell test: busy until the engine lists the work again
+      return
+    }
     const since = Math.ceil((now - startedAt) / 1000) + 1
     const alive = new Set(children.map(c => c.pid))
     const fresh = children.filter(c => c.age <= since && !/^\S*\bps\s/.test(c.args)).map(c => c.pid)
     watched = new Set([...watched].filter(pid => alive.has(pid)).concat(fresh).slice(-MAX_WATCHED))
   } catch {
-    // nothing learned: the checks stay as they were
+    isWorkUnknown = true // nothing learned: busy until the next Stop
   }
 }
 
@@ -138,7 +142,7 @@ export async function busyReason($: EngineInterface, now: number): Promise<strin
   if (info?.state?.status !== 'idle') return `the session is ${info?.state?.status ?? 'not known'}`
   const agents = await $.agent.list().catch(() => undefined)
   if (agents === undefined) return 'the agents are not known'
-  if (agents.some(a => a.status === 'pending' || a.status === 'running' || a.status === 'waiting' || (a.teammateId !== undefined && !ENDED.has(a.status)))) return 'an agent runs'
+  if (agents.some(a => !ENDED.has(a.status))) return 'an agent runs' // an idle subagent or teammate is alive: a message wakes it
   const children = await childrenNow($)
   if (children === undefined) return 'the background commands are not known'
   watched = new Set([...watched].filter(pid => children.some(c => c.pid === pid))) // an ended pid leaves
@@ -155,12 +159,15 @@ async function isAutoOn($: EngineInterface): Promise<boolean> {
   return (await $.store.get(AUTO_KEY).catch(() => undefined)) === true
 }
 
-/** The store's record of the automatic restarts, by the run that ended: what it restarted for and the versions it had loaded. */
-type AutoFor = Record<string, { needs: string; loaded: string; at: number }>
+/** The store's record of one automatic restart, under its own key per run (no other session writes it): what it restarted for and the versions it had loaded. */
+type AutoFor = { needs: string; loaded: string; at: number }
 
-async function autoForOf($: EngineInterface): Promise<AutoFor> {
-  const v = await $.store.get(AUTO_FOR_KEY).catch(() => undefined)
-  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as AutoFor) : {}
+export const autoForKey = (run: string): string => `${AUTO_FOR_KEY}/${run}`
+
+/** The record of `run`; undefined when there is none. Rejects when the store cannot be read (the guard then holds). */
+async function autoForOf($: EngineInterface, run: string): Promise<AutoFor | undefined> {
+  const v = (await $.store.get(autoForKey(run))) as Partial<AutoFor> | null | undefined
+  return typeof v?.needs === 'string' && typeof v.loaded === 'string' ? (v as AutoFor) : undefined
 }
 
 /** A countdown that was told and is now held says why (once per hold). */
@@ -180,12 +187,21 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
     await showAuto($, isOn)
     const { run, view } = await currentRestart($)
     isWatching = isOn && isInteractive && run !== null
+    if (run !== null && run.prev !== undefined && check.needs === undefined && !isPrevCleared) {
+      isPrevCleared = true // this process runs the newest version: the previous run's record is done with
+      await $.store.set(autoForKey(run.prev), null).catch(() => undefined)
+    }
     if (!isWatching || run === null || view.autoFailed === true || check.needs === undefined) {
       armedFor = undefined
       return
     }
     const what = check.what ?? check.needs
-    const done = run.prev === undefined ? undefined : (await autoForOf($))[run.prev]
+    let done: AutoFor | undefined
+    try {
+      done = run.prev === undefined ? undefined : await autoForOf($, run.prev)
+    } catch {
+      return hold($, 'the record of the last automatic restart cannot be read') // unknown: never a second try
+    }
     if (done !== undefined && done.needs === check.needs && done.loaded === loadedText()) {
       // this process is the automatic restart for this very version, and it did not load: never again for it
       armedFor = undefined
@@ -207,14 +223,24 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
     if (again.needs !== check.needs) return hold($, 'the newer version is no longer installed')
     if (!(await isAutoOn($))) return hold($, 'auto was turned off')
     const now = await $.clock.now()
-    const record = await autoForOf($)
-    const kept = Object.entries(record).filter(([k]) => k !== run.run).slice(-(KEEP_RUNS - 1))
-    await $.store.set(AUTO_FOR_KEY, { ...Object.fromEntries(kept), [run.run]: { needs: check.needs, loaded: loadedText() ?? '', at: now } })
-    const prepared = await prepareRestart($, run.run, now)
+    let prepared: Awaited<ReturnType<typeof prepareRestart>>
+    try {
+      await $.store.set(autoForKey(run.run), { needs: check.needs, loaded: loadedText() ?? '', at: now })
+      prepared = await prepareRestart($, run.run, now)
+      await $.fs.write(prepared.path, prepared.text) // written before the last checks: the gap to the exit is nothing but the checks' answer
+    } catch (error) {
+      armedFor = undefined
+      note($, autoFailedText(reasonLine(error)))
+      await markAutoFailed($)
+      return
+    }
     const last = await busyReason($, await $.clock.now()) // all again, the prompt box last
-    if (last !== undefined || isRestartBusy()) return hold($, last ?? 'a turn runs')
+    if (last !== undefined || isRestartBusy()) {
+      await $.fs.write(prepared.path, '{}').catch(() => undefined) // the starter takes an emptied marker for none
+      return hold($, last ?? 'a turn runs')
+    }
     armedFor = undefined
-    const isEnded = await commitRestart($, prepared, autoNowText(what))
+    const isEnded = await commitRestart($, prepared, autoNowText(what), true)
     if (!isEnded) await markAutoFailed($) // in $.state: a hot reload does not try again; the button still works by hand
   } catch {
     armedFor = undefined // a failed step ends nothing; the count starts again
@@ -262,5 +288,6 @@ export function resetAuto(): void {
   isPressing = false
   isWatching = false
   isWorkUnknown = false
+  isPrevCleared = false
   watched = new Set()
 }
