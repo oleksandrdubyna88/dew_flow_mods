@@ -276,8 +276,8 @@ test('A6 the press turns the choice over for the OS user and tells; a -p run nev
   await pressAuto($)
   expect(w.store.get(AUTO_KEY)).toBe(true)
   expect(w.toasts.at(-1)).toBe(AUTO_ON_NOTE)
-  expect(autoLabel(true)).toBe('auto on')
-  expect(autoLabel(undefined)).toBe('auto off')
+  expect(autoLabel(true)).toBe('auto: on')
+  expect(autoLabel(undefined)).toBe('auto: off')
   setAutoInteractive(false)
   try {
     await minute(w, $)

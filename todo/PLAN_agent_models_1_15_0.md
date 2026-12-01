@@ -24,6 +24,12 @@
   case-blind guard with Windows roots, a real `.exe` fake in CI under both shells, a 5.1 random source. Facts seen: no Git and
   no `creds` on the owner's Windows, `bash.exe` on PATH is WSL's, `pwsh` is a store stub, the profile is in OneDrive.)
 
+  Change 1 (2026-12-01, the owner, after trying 1.13.3: "auto on/off must be inside the restart menu, like login or last
+  answer: I press it, it opens, there are 2 buttons — restart now, and auto mode on/off"): `restart` is always a list
+  (`restart ▾`, ▴ open; the mark `restart ↑ <v> ▾`). With the starter it holds `restart now` and the auto row
+  (`auto: off` / `● auto: on`, as the login list's auto row); without the starter the set-up rows, as before. The separate
+  `auto` button leaves the account row. Test U6.)
+
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
 "Add Windows support after the releases of 1.14.0 and 1.13.3." Asked for the scope, the owner chose **"Everything on

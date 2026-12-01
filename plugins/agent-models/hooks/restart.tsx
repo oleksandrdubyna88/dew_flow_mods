@@ -20,6 +20,7 @@ const restartView = atom({ plugin: 'agent-models', key: 'restartView' } as const
 export const RESTART_LABEL = 'restart'
 export const NO_STARTER = 'restart needs Claude started with claude-run (see the agent-models README)'
 export const AFTER_TURN = 'restart: a turn runs — press again when it ends'
+export const RESTART_NOW_ROW = 'restart now' // 1.15.0: the first row of the restart ▾ list with the starter
 export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
 const CONFIRM_MS = 10_000
@@ -438,8 +439,19 @@ export async function pressCopy($: EngineInterface, surface?: RenderEvent['surfa
   }
 }
 
-export function restartList($: EngineInterface, e: RenderEvent, short: string) {
+/** 1.15.0 (the owner): with the starter the list holds `restart now` and the auto row (drawn by register.tsx from auto-restart.tsx). */
+export function restartList($: EngineInterface, e: RenderEvent, short: string, run: RestartRun = null, auto: unknown = null) {
   const { Box, Button, Text } = $.ui.resolve(e)
+  if (run !== null) {
+    return (
+      <Box flexDirection="column">
+        <Button key="restart-now" label={RESTART_NOW_ROW} onPress={() => void closeRestartList($).then(() => pressRestart($))}>
+          <Text color={ACCOUNT_COLOR}>{RESTART_NOW_ROW}</Text>
+        </Button>
+        {auto as never}
+      </Box>
+    )
+  }
   const isWin = short === WINDOWS_SHORT // 1.15.0: restartRc names the PowerShell profile on Windows
   const setupRow = isWin ? PS_SETUP_ROW : SETUP_ROW(short)
   const copyRow = isWin ? PS_COPY_ROW : COPY_ROW
@@ -471,15 +483,15 @@ export async function restartRc($: EngineInterface): Promise<string> {
   }
 }
 
-/** The button's label for this draw: `restart`, or `restart ↑ <version>` when a newer version is installed; without the starter, with ▾ (▴ open). */
-export const restartLabel = (view: RestartView, run: RestartRun = { run: '' }): string =>
-  `${view.needs ?? RESTART_LABEL}${run === null ? (view.isOpen === true ? ' ▴' : ' ▾') : ''}`
+/** The button's label for this draw: `restart ▾` (▴ open), or `restart ↑ <version> ▾` when a newer version is installed. 1.15.0 (the owner): always a list, with or without the starter. */
+export const restartLabel = (view: RestartView, _run: RestartRun = { run: '' }): string =>
+  `${view.needs ?? RESTART_LABEL}${view.isOpen === true ? ' ▴' : ' ▾'}`
 
 export function restartButton($: EngineInterface, e: RenderEvent, run: RestartRun, view: RestartView, closeOthers: () => Promise<unknown>) {
   const { Button, Text } = $.ui.resolve(e)
   const label = restartLabel(view, run)
   return (
-    <Button key="restart" label={label} onPress={() => void (run === null ? toggleRestartList($, closeOthers) : pressRestart($))}>
+    <Button key="restart" label={label} onPress={() => void toggleRestartList($, closeOthers)}>
       <Text color={view.needs !== undefined ? ACCOUNT_COLOR : undefined}>{label}</Text>
     </Button>
   )

@@ -21,8 +21,8 @@ const restartWork = atom({ plugin: 'agent-models', key: 'restartWork' } as const
 
 export { AUTO_KEY }
 export const AUTO_FOR_KEY = 'restart/autoFor'
-export const AUTO_ON_LABEL = 'auto on'
-export const AUTO_OFF_LABEL = 'auto off'
+export const AUTO_ON_LABEL = 'auto: on' // 1.15.0: a row of the restart ▾ list, as the login list's auto row
+export const AUTO_OFF_LABEL = 'auto: off'
 export const AUTO_ON_NOTE = 'restart: auto on — when a newer Claude or mod is installed, the session restarts by itself once it is quiet'
 export const AUTO_OFF_NOTE = 'restart: auto off'
 export const QUIET_MS = 120_000
@@ -266,12 +266,13 @@ export async function pressAuto($: EngineInterface): Promise<void> {
 /** The label of the auto button. */
 export const autoLabel = (isOn: boolean | undefined): string => (isOn === true ? AUTO_ON_LABEL : AUTO_OFF_LABEL)
 
-export function autoButton($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], isOn: boolean | undefined) {
+/** 1.15.0 (the owner): the auto row inside the `restart ▾` list, marked when on (as the login list's auto row). */
+export function autoRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], isOn: boolean | undefined) {
   const { Button, Text } = $.ui.resolve(e)
-  const label = autoLabel(isOn)
+  const label = `${isOn === true ? '● ' : '  '}${autoLabel(isOn)}`
   return (
     <Button key="restart-auto" label={label} onPress={() => void pressAuto($)}>
-      <Text color={isOn === true ? ACCOUNT_COLOR : undefined} dimColor={isOn !== true}>{label}</Text>
+      <Text color={isOn === true ? ACCOUNT_COLOR : undefined}>{label}</Text>
     </Button>
   )
 }

@@ -83,8 +83,8 @@ The mod works in Claude Code on native Windows too.
 
 ### Automatic restart (1.13.3)
 
-With the starter, `auto off` stands after `restart`; a press turns it to `auto on` for every session of this OS user. With
-`auto on`, when a newer Claude Code or mod is installed, a session restarts by itself (the same restart as the button) only
+With the starter, `restart ▾` opens a list (1.15.0): `restart now`, and `auto: off` / `● auto: on`; a press on the auto row
+turns it over for every session of this OS user. With `auto on`, when a newer Claude Code or mod is installed, a session restarts by itself (the same restart as the button) only
 when it is quiet at two minute checks in a row:
 - no turn runs, and the last one ended 2 minutes ago or more;
 - the engine's own list of background work is empty (background commands, subagents, monitors, workflows) and no wake-up,

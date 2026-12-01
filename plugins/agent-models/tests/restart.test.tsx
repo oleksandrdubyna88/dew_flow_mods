@@ -348,3 +348,31 @@ test("M2 a newer installed version is told once: restart to load it", async () =
   await tickMinute($)
   expect(w.toasts.filter(t => t.includes("is installed"))).toEqual(["agent-models: Claude Code 2.1.334 is installed — press restart to load it"])
 })
+
+// 1.15.0 (the owner, 2026-12-01): with the starter, restart ▾ opens a list with `restart now` and the auto row
+test('U6 with the starter restart ▾ opens restart now and the auto row; the auto row turns auto over', async ($, on) => {
+  const env = new Map([['AGENT_MODELS_RUN', RUN], ['AGENT_MODELS_RUN_PID', '777'], ['HOME', HOME]])
+  on('env.get', (_, e) => ({ value: env.get(e.name) }))
+  on('env.set', (_, e) => {
+    env.delete(e.name)
+    return { value: undefined }
+  })
+  on('process.hookEnv', () => ({ value: { CLAUDE_PID: '4242' } }))
+  on('fs.read', (_, e) => (e.path === '/proc/4242/stat' ? { value: stat(777) } : { deny: 'ENOENT' }))
+  await wakeWorld($, on)
+  const ui = await mountBand($)
+  for (let i = 0; i < 20 && env.has('AGENT_MODELS_RUN'); i += 1) await new Promise(r => setTimeout(r, 10)) // the starter check at the start
+  await ui.redraw()
+  expect((await ui.find({ type: 'Button', key: 'restart' }))?.props.label).toBe('restart ▾')
+  expect(await ui.find({ type: 'Button', key: 'restart-auto' })).toBeUndefined() // no separate auto button in the row
+  await ui.press({ key: 'restart' })
+  await ui.redraw()
+  expect((await ui.find({ type: 'Button', key: 'restart-now' }))?.props.label).toBe('restart now')
+  expect((await ui.find({ type: 'Button', key: 'restart-auto' }))?.props.label).toBe('  auto: off')
+  expect(await ui.find({ type: 'Button', key: 'restart-setup' })).toBeUndefined()
+  await ui.press({ key: 'restart-auto' })
+  await new Promise(r => setTimeout(r, 20))
+  await ui.redraw()
+  expect((await ui.find({ type: 'Button', key: 'restart-auto' }))?.props.label).toBe('● auto: on')
+  await ui.unmount()
+})
