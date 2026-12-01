@@ -173,7 +173,7 @@ export type KeysView = {
 
 /** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. 1.13.3: `prev` the run id of
  * the launch it follows (a restart), kept here so a hot reload keeps it. */
-export type RestartRun = { run: string; prev?: string } | null
+export type RestartRun = { run: string; prev?: string; loginKey?: string } | null // 1.15.1: loginKey the key this process is logged in with (a limit restart)
 
 /** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents; 1.13.1: `isOpen` the set-up list (no starter). */
 export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean; auto?: boolean; autoFailed?: boolean } // 1.13.3: `auto` the auto button as last read from the store; `autoFailed` an exit refused in this process (no more automatic tries)

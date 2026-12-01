@@ -13,7 +13,7 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
-import { autoRow, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { autoRow, autoTick, clearLimitStop, limitStop, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { forgetSharedCheck, syncFolder } from './keys-store'
 import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
@@ -21,8 +21,7 @@ import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteracti
 import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn,
-} from './keys'
+  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn, turnSawModelRequest } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
 const rows = atom({ plugin: 'agent-models', key: 'rows' } as const, [] as AgentRow[])
@@ -396,12 +395,18 @@ export const register: Register = on => {
     void noteStop($, e)
     return next(e)
   })
+  // 1.15.1 (the owner): Claude's own 5-hour limit of the normal login ends a main turn that sent no model request: restart on a key
+  on('classic.StopFailure', async ($, e, next) => {
+    if (e.error === 'rate_limit' && turnSawModelRequest() === false) void limitStop($)
+    return next(e)
+  })
 
   on('command.run', { command: 'keys-sync' }, async $ => ({ text: await runKeysSync($) }))
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) {
+      if (turnSawModelRequest() === true || e.reason === 'answer') clearLimitStop() // 1.15.1: the API answered: no limit stop waits
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
       setWakeBusy(false)
       setRestartBusy(false)
@@ -439,6 +444,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const at = submitSize($) // the file's length BEFORE the engine stores an idle prompt's line
     const result = await next(e)
+    if (result.drop !== undefined && /limit/i.test(result.drop) && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void limitStop($) // 1.15.1: Claude's own limit dropped it
     void noteSubmit($, e, result, at) // not awaited: a slow transcript read never delays the prompt; it never rejects
     if (result.drop === undefined && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void noteWakeActivity($) // 1.12.0: a prompt of the person
     return result

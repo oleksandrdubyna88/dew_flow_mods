@@ -14,6 +14,7 @@ import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
+import { keyLoginTarget } from './keys'
 import { currentTasks } from './tasks'
 import { currentWake } from './wake'
 
@@ -125,15 +126,21 @@ export async function noteToolCall($: EngineInterface, startedAt: number): Promi
 }
 
 /** Why the session is not quiet now, or undefined when it is. Every question it cannot answer is a reason; the prompt box is read last. */
-export async function busyReason($: EngineInterface, now: number): Promise<string | undefined> {
+export async function busyReason($: EngineInterface, now: number, isLimitStop = false): Promise<string | undefined> {
   if (isRestartBusy()) return 'a turn runs'
   if (quietFrom === undefined) quietFrom = now
-  if (now - quietFrom < QUIET_MS) return 'the last turn ended under 2 minutes ago'
+  if (!isLimitStop && now - quietFrom < QUIET_MS) return 'the last turn ended under 2 minutes ago' // 1.15.1: a limit stop cannot work anyway
   const work = await read($, restartWork).catch(() => undefined)
-  if (isWorkUnknown || work === undefined || work === null || work.isUnknown === true) return NO_LIST
-  if (work.turnAt !== undefined && (work.stopAt ?? -1) <= work.turnAt) return NO_LIST // a turn with no Stop list after it
-  if (work.tasks > 0) return 'background work runs'
-  if (work.crons > 0) return 'a wake-up or cron is scheduled'
+  if (!isLimitStop) {
+    if (isWorkUnknown || work === undefined || work === null || work.isUnknown === true) return NO_LIST
+    if (work.turnAt !== undefined && (work.stopAt ?? -1) <= work.turnAt) return NO_LIST // a turn with no Stop list after it
+  }
+  if (work === undefined || work === null) {
+    // 1.15.1, a limit stop: no list yet (a turn stopped before any request ran nothing); the process check below still holds
+  } else {
+    if (work.tasks > 0) return 'background work runs'
+    if (work.crons > 0) return 'a wake-up or cron is scheduled'
+  }
   // `state` is in the engine since 2.1.33x (not in the pinned 2.1.330 types); absent, the session counts as busy
   const info = (await $.session.info().catch(() => undefined)) as { state?: { status?: string } } | undefined
   if (info?.state?.status !== 'idle') return `the session is ${info?.state?.status ?? 'not known'}`
@@ -181,6 +188,7 @@ function hold($: EngineInterface, reason: string): void {
 export async function autoTick($: EngineInterface, check: RestartCheck | undefined): Promise<void> {
   try {
     if (check === undefined) return // no check this tick
+    if (limitPending) await limitStop($) // 1.15.1: a limit stop that waited for the session to be free
     const isOn = await isAutoOn($)
     await showAuto($, isOn)
     const { run, view } = await currentRestart($)
@@ -245,6 +253,58 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
   }
 }
 
+export const LIMIT_RESTART_NOTE = (label: string): string => `restart: Claude's own limit stops the normal login — restarting on key ${label}, then it goes on`
+export const LIMIT_WAITS_NOTE = (reason: string): string => `restart: Claude's own limit stops the normal login — a restart on a key waits: ${reason}`
+export const LIMIT_NO_STARTER = "Claude's own limit stops the normal login — start Claude with claude-run to restart on a key by itself (or start it as claude-as <key>)"
+export const LIMIT_ON_KEY = "Claude's own limit stops this session although it is logged in with a key — wait for the reset or press restart now"
+export const LIMIT_NO_KEY = "Claude's own limit stops the normal login and no key can be used now (all out or full)"
+export const LIMIT_WINDOWS = "Claude's own limit stops the normal login — on Windows a restart on a key is not there yet: start Claude as claude-as <key>"
+
+let limitPending = false // a limit stop that waits for the session to be free (tried again at each minute check)
+let limitTold: string | undefined // the last limit message, once until another one
+
+function tellLimit($: EngineInterface, text: string): void {
+  if (limitTold === text) return
+  if (note($, `agent-models: ${text}`)) limitTold = text
+}
+
+/**
+ * 1.15.1 (the owner): Claude Code stopped a prompt at its own 5-hour limit of the normal login (a turn that sent no model request).
+ * A session on keys with the starter restarts on a key as its login (the marker's `login`), when nothing runs in the background;
+ * the restored session goes on by itself (restart.tsx). Never rejects.
+ */
+export async function limitStop($: EngineInterface): Promise<void> {
+  try {
+    if (!isInteractive || isPressing) return
+    const { run } = await currentRestart($)
+    if (run?.loginKey !== undefined) return tellLimit($, LIMIT_ON_KEY) // already a key login: never again
+    const target = await keyLoginTarget($)
+    if (target === undefined) return tellLimit($, LIMIT_NO_KEY)
+    if (await isWindows($)) return tellLimit($, LIMIT_WINDOWS)
+    if (run === null) return tellLimit($, LIMIT_NO_STARTER)
+    const now = await $.clock.now()
+    const reason = await busyReason($, now, true)
+    if (reason !== undefined) {
+      limitPending = true
+      return tellLimit($, LIMIT_WAITS_NOTE(reason))
+    }
+    limitPending = false
+    isPressing = true // one restart at a time
+    const prepared = await prepareRestart($, run.run, now, target)
+    await commitRestart($, prepared, LIMIT_RESTART_NOTE(target.label))
+  } catch {
+    // a failed step ends nothing; a pending stop is tried again at the next minute check
+  } finally {
+    isPressing = false
+  }
+}
+
+/** A finished main turn that reached the API: the limit stop is over (nothing waits). */
+export function clearLimitStop(): void {
+  limitPending = false
+  limitTold = undefined
+}
+
 /** The `auto` button: turns the choice over for every session of this OS user. Never rejects. */
 export async function pressAuto($: EngineInterface): Promise<void> {
   if (!isInteractive || isPressing) return
@@ -288,5 +348,7 @@ export function resetAuto(): void {
   isWatching = false
   isWorkUnknown = false
   isPrevCleared = false
+  limitPending = false
+  limitTold = undefined
   watched = new Set()
 }

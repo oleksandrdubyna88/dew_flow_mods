@@ -34,7 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
-  ['1.15.1', 'keys: the engine\'s own usage check reads the session\'s key; under 5% left auto moves to another key'],
+  ['1.15.1', 'keys: under 5% left auto switches; at Claude\'s own limit the session restarts on a key and goes on'],
   ['1.15.0', 'Windows: restart (PowerShell starter), auto restart, keys and the shared folder C:\\ProgramData\\claude-keys'],
   ['1.14.0', 'keys: the shared folder /home/claude-keys by default; 3 sessions per key, 6 when none has room'],
   ['1.13.3', 'auto restart: with auto on, a newer Claude or mod is loaded by itself when the session is quiet'],

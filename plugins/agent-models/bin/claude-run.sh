@@ -70,10 +70,16 @@ safe_args() {
 args=("$@")
 resume_id='' # never one from the calling shell
 prev_run='' # 1.13.3: the run id restarted after (the mod's loop guard)
+login_key='' login_token='' # 1.15.1: a restart on a key as the login (Claude's own limit stopped the normal login)
 while :; do
   run=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
   started=$(date +%s)
-  AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+  if [ -n "$login_token" ]; then
+    # the token only in the child's environment: never an argument (ps) and never printed
+    CLAUDE_CODE_OAUTH_TOKEN="$login_token" AGENT_MODELS_LOGIN_KEY="$login_key" AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+  else
+    AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+  fi
   code=$?
   marker="$dir/$run.json"
   if [ "${resumed:-0}" = 1 ] && [ "$code" -ne 0 ] && [ $(($(date +%s) - started)) -lt 5 ]; then
@@ -87,6 +93,8 @@ while :; do
   cwd=$(printf '%s' "$m" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')
   at=$(printf '%s' "$m" | sed -n 's/.*"at":\([0-9]*\).*/\1/p')
   turns=$(printf '%s' "$m" | sed -n 's/.*"turns":\([0-9]*\).*/\1/p')
+  want_login=$(printf '%s' "$m" | sed -n 's/.*"login":"\([A-Za-z0-9][A-Za-z0-9._-]*\)".*/\1/p')
+  keys_file=$(printf '%s' "$m" | sed -n 's/.*"keysFile":"\([^"]*\)".*/\1/p')
   now=$(($(date +%s) * 1000))
   [ -n "$sid" ] && [ -n "$at" ] && [ $((now - at)) -le 120000 ] || exit "$code"
   if [ -n "$cwd" ] && ! cd "$cwd" 2>/dev/null; then
@@ -101,6 +109,18 @@ while :; do
   else
     args=(--resume "$sid" "${kept[@]+"${kept[@]}"}")
     resume_id=$sid # 1.13.2: the mod tells "session … restored"
+  fi
+  login_key='' login_token='' # a restart without `login` starts on the normal login again
+  if [ -n "$want_login" ]; then
+    if command -v jq >/dev/null 2>&1 && [ -r "$keys_file" ]; then
+      login_token=$(jq -r --arg l "$want_login" '[.. | objects | select((.label? == $l) and ((.token? | type) == "string"))][0].token // empty' "$keys_file" 2>/dev/null)
+    fi
+    if [ -n "$login_token" ]; then
+      login_key=$want_login
+      echo "claude-run: restarting on key $want_login (Claude's own limit stopped the normal login)" >&2
+    else
+      echo "claude-run: no token for key '$want_login' in '$keys_file' (or no jq): resuming on the normal login" >&2
+    fi
   fi
   resumed=1
   prev_run=$run # 1.13.3: the next process knows which run it follows

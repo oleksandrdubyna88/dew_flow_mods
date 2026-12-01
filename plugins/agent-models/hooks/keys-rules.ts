@@ -12,7 +12,6 @@ export const READING_EVERY_MS = 60_000 // a reading that moved less than a point
 export const OUT_FALLBACK_MS = 60 * 60_000 // an out with no reset header and no retry-after lasts this long
 export const MODEL_HOST = 'api.anthropic.com'
 export const MODEL_PATH = '/v1/messages'
-export const USAGE_PATH = '/api/oauth/usage' // 1.15.1: the engine's own usage check of the logged-in account
 export const LOW_LEFT = 5 // 1.15.1, the owner: under 5% left a key is switched away from in auto, before it runs out
 export const OAUTH_BETA = 'oauth-2025-04-20'
 
@@ -82,16 +81,6 @@ export const isModelRequest = (url: string): boolean => {
   try {
     const u = new URL(url)
     return u.protocol === 'https:' && u.host === MODEL_HOST && u.pathname === MODEL_PATH
-  } catch {
-    return false
-  }
-}
-
-/** 1.15.1: the engine's own usage check (any query: `?at_wall=1`, `?skip_spend=1`). */
-export const isUsageRequest = (url: string): boolean => {
-  try {
-    const u = new URL(url)
-    return u.protocol === 'https:' && u.host === MODEL_HOST && u.pathname === USAGE_PATH
   } catch {
     return false
   }

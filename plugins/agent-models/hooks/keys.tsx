@@ -16,7 +16,7 @@ import type { EngineInterface, HttpInit } from 'claude-code'
 
 import type { KeyReadingView, KeyRowView, KeysView, KeysFolderView } from '../types'
 import {
-  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, isUsageRequest, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
+  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import { clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, liveCounts as countLive, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
@@ -368,7 +368,8 @@ export async function keysTick($: EngineInterface): Promise<void> {
 
 /** For the tests: a new process (the module's caches start over). */
 export function resetKeysProcess(): void {
-  usageRefused = new Map()
+  turn = undefined
+  lastTurnSawEngine = undefined
   folderCache = undefined
   usedFolder = new Map()
   fileCache = undefined
@@ -463,41 +464,23 @@ export const lowText = (from: string, r: Reading | undefined, now: number, to: s
   `${from} has ${Math.max(0, Math.round(leftOf(r, now) ?? 0))}% left (under ${LOW_LEFT}%) → ${to}`
 
 /**
- * 1.15.1: the engine's own usage check (`/api/oauth/usage`) in a session on keys goes out with the session's key, so the engine's
- * limit is the key's, not the normal login's (an organization account at its wall stopped every prompt before any request). A key is
- * taken first if the session holds none (the same rules as a model request). Never refused: when no key can be used, the check
- * goes out untouched. The answer goes back unchanged; no reading is written from it.
+ * 1.15.1, epoch 2 (the owner): the key a session on keys would log in with when Claude's own limit stops its normal login — the
+ * session's key, else one chosen and taken by the usual rules — and the keys file it is in (the starter reads the token there).
+ * undefined: not on keys, no keys file, or no key can be used.
  */
-export async function keysUsageFetch($: EngineInterface, e: { url: string; init?: HttpInit }, next: (e: unknown) => Promise<unknown>): Promise<unknown> {
-  let chosen: Key | undefined
-  try {
-    const sid = await $.session.id()
-    await carryClear($, sid)
-    const mode = await modeFor($, sid)
-    if (!isNormal(mode)) {
-      const file = await loadKeys($)
-      const got = 'error' in file ? undefined : await keyForRequest($, sid, mode, file.keys)
-      if (got !== undefined && !('deny' in got) && !isUsageRefused(got, await $.clock.now())) {
-        chosen = got
-        tellKey($, sid, got.label)
-      }
-    }
-  } catch {
-    chosen = undefined // a failed choice: the check goes out untouched, as before 1.15.1
-  }
-  if (chosen === undefined) return next(e) // one send, outside the choice's catch: never sent twice
-  const keyed = await next({ ...e, init: { ...e.init, headers: withKey(e.init?.headers, chosen.token) } })
-  const status = isAnswer(keyed) ? keyed.value.status : undefined
-  if (status !== 401 && status !== 403) return keyed
-  // this key may not read usage (a long-lived key with no profile scope): the engine must never learn a refusal from it
-  const at = await Promise.resolve().then(() => $.clock.now()).catch(() => Date.now()) // best effort: the untouched send never waits on it
-  usageRefused = new Map([...usageRefused, [tokenHash(chosen.token), at + USAGE_REFUSED_MS]])
-  return next(e)
+export async function keyLoginTarget($: EngineInterface): Promise<{ label: string; keysFile: string } | undefined> {
+  const sid = await $.session.id()
+  const mode = await modeFor($, sid)
+  if (isNormal(mode)) return undefined
+  const file = await loadKeys($)
+  if ('error' in file) return undefined
+  const chosen = await keyForRequest($, sid, mode, file.keys)
+  if ('deny' in chosen || !isFileLabel(chosen.label)) return undefined
+  return { label: chosen.label, keysFile: await keysPath($) }
 }
 
-const USAGE_REFUSED_MS = 60 * 60_000
-let usageRefused: ReadonlyMap<string, number> = new Map() // per token hash: until when its usage check goes untouched
-const isUsageRefused = (key: Key, now: number): boolean => (usageRefused.get(tokenHash(key.token)) ?? 0) > now
+/** Whether the main turn now (or the last one) saw a model request reach this mod; undefined when no turn was heard. */
+export const turnSawModelRequest = (): boolean | undefined => turn?.sawEngine ?? lastTurnSawEngine
 
 /** A reading as numbers for the draw: `left` per window (a passed reset is 100% left), or the out that counts now. */
 export const readingView = (r: Reading | undefined, now: number, hash: string): KeyReadingView => {
@@ -527,6 +510,7 @@ async function showCurrent($: EngineInterface, key: Key, reading: Reading | unde
 
 export const GUARD_HIDDEN = "the organization's guard hides model requests from this mod: keys cannot be used in this session (log in with a personal account to use them)"
 let turn: { id: string; sawEngine: boolean } | undefined // the main-loop turn this module heard start
+let lastTurnSawEngine: boolean | undefined // 1.15.1: the last finished main turn's
 
 /** The main loop's turn starts: nothing seen in it yet. */
 export function startKeysTurn(turnId: string): void {
@@ -552,6 +536,7 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
   const heard = turn
   if (heard === undefined || heard.id !== e.turnId) return // a turn this module did not hear start (or a newer one already started)
   turn = undefined
+  lastTurnSawEngine = heard.sawEngine // 1.15.1: a StopFailure after the turn still knows whether a request went out
   if (e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
   try {
     await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))
@@ -567,7 +552,6 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
  * login unseen); after an answer came back, the answer is always returned and the bookkeeping has its own guard.
  */
 export async function keysFetch($: EngineInterface, e: { url: string; init?: HttpInit }, next: (e: unknown) => Promise<unknown>): Promise<unknown> {
-  if (isUsageRequest(e.url)) return keysUsageFetch($, e, next) // 1.15.1
   if (!isModelRequest(e.url)) return next(e)
   let isKeyed = false
   let isSending = false // from here on a failure is the request's own, never retried or refused by this hook
