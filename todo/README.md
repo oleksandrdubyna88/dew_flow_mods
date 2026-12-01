@@ -8,8 +8,6 @@ this folder holds this repository's side of it.
 
 | Plan | Status | Scope |
 |---|---|---|
-| [PLAN_agent_models_1_15_4.md](PLAN_agent_models_1_15_4.md) | approved (2026-12-01) | mod 1.15.4: on Windows the messages list runs node by its full path |
-| [PLAN_agent_models_1_15_5.md](PLAN_agent_models_1_15_5.md) | approved (2026-12-01) | mod 1.15.5: a slash command with text is shown whole in the messages list |
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
 
 ## Follow-ups (no plan yet)

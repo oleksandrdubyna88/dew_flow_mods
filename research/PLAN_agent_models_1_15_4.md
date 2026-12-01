@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.15.4: on Windows the `messages` list runs `node` by its full path
 
-> Status: **APPROVED 2026-12-01 (the owner); in review.** Scope: `plugins/agent-models/` (`hooks/prompts.ts`, `hooks/notes.ts`,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.15.4 on 2026-12-01 (PR #26, `43f00ab`, tag `agent-models--v1.15.4`). Deviations: 1 change after approval, recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (the owner); in review.) Scope: `plugins/agent-models/` (`hooks/prompts.ts`, `hooks/notes.ts`,
 > version 1.15.4, a test, the comments that name the plans moved to `research/`), `research/module_tests.md`,
 > `research/module_marketplace.md`, `todo/README.md`. Parent: the mod at `44427f5` (1.15.3 and the plans promoted, PR #25).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by owner · state: open
+> Epoch 1 · approved 2026-12-01 · by owner · state: closed
 
   (The owner: "yes, do 4–6" (2026-12-01); this is 6, the follow-up named in the 1.15.0 work.)
 

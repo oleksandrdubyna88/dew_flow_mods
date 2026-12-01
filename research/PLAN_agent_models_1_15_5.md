@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.15.5: a slash command with text is shown in the `messages` list, whole and with its line breaks
 
-> Status: **APPROVED 2026-12-01 (the owner); in review.** Scope: `plugins/agent-models/` (`hooks/prompts.ts` `cleanPrompts`,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.15.5 on 2026-12-01 (PR #27, `60fc440`, tag `agent-models--v1.15.5`). Deviations: 1 change after approval, recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (the owner); in review.) Scope: `plugins/agent-models/` (`hooks/prompts.ts` `cleanPrompts`,
 > `hooks/notes.ts`, version 1.15.5, tests), `research/module_tests.md`, `research/module_marketplace.md`, `todo/README.md`.
 > Parent: the mod at `43f00ab` (1.15.4).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by owner · state: open
+> Epoch 1 · approved 2026-12-01 · by owner · state: closed
 
   (The owner, 2026-12-01: "each message in messages must keep its formatting and be shown whole, not line by line" — about a
   long prompt that seemed cut into 8 messages with its line breaks gone.)
