@@ -18,6 +18,11 @@
   (Built: the printed union of one type-baseline message changed order when `prompts.ts` began to import `platform.ts`; the entry's
   text was replaced, its count unchanged.)
 
+  (The code reviews, a record: coai proceed — accepted skipping the session's own folder and what is under it also as an absolute
+  PATH entry, and keeping a failed check for the process; declined the ledger form twice (the plan checker passes it) and the test's
+  cast (the mod's fake-engine pattern). Opus: the thrown check kept (a hanging UNC folder costs 5 s once), the test also refuses
+  `\project` and `C:project`; the same name lookup of `claude` (the account read, the status line) is a follow-up in `todo/README.md`.)
+
 ## Goal
 
 The `messages` list reads the session log with `node -e <script>` (`hooks/prompts.ts`, `logPrompts`), started by its name. On

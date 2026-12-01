@@ -45,5 +45,7 @@ test('N1 Windows: a path that is not absolute, not node.exe, no answer or a fail
     fresh()
     const w = fakeOf('windows', answer)
     expect(await nodeCommand(w.$)).toBeUndefined()
+    expect(await nodeCommand(w.$)).toBeUndefined()
+    expect(w.runs).toHaveLength(1) // a failure is kept for the process: no second check
   }
 })

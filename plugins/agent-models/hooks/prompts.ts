@@ -554,12 +554,14 @@ async function sessionId($: EngineInterface): Promise<string | undefined> {
 // A `node` that is not found is a failure of this road: the transcript answers.
 
 /**
- * 1.15.4: node.exe in the first absolute folder of PATH that holds one (a drive or a UNC path; `.` and other relative entries, which
- * would be the session's folder, are skipped); prints its full path, or nothing. Never a name lookup, never the current folder.
+ * 1.15.4: node.exe in the first absolute folder of PATH that holds one (a drive or a UNC path; `.` and other relative entries are
+ * skipped, and so is the session's own folder and everything under it, absolute or not); prints its full path, or nothing. Never a
+ * name lookup, never the current folder.
  */
 export const WIN_NODE = [
   "$out = ''",
-  "foreach ($d in ([string]$env:PATH -split ';')) { $d = $d.Trim().Trim([char]34); if (-not ($d -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)')) { continue }; $f = Join-Path $d 'node.exe'; if ([IO.File]::Exists($f)) { $out = [IO.Path]::GetFullPath($f); break } }",
+  "$here = [IO.Path]::GetFullPath([Environment]::CurrentDirectory).TrimEnd([char]92) + [char]92",
+  "foreach ($d in ([string]$env:PATH -split ';')) { $d = $d.Trim().Trim([char]34); if (-not ($d -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)')) { continue }; $full = [IO.Path]::GetFullPath($d).TrimEnd([char]92) + [char]92; if ($full.StartsWith($here, [StringComparison]::OrdinalIgnoreCase)) { continue }; $f = Join-Path $d 'node.exe'; if ([IO.File]::Exists($f)) { $out = [IO.Path]::GetFullPath($f); break } }",
   '[Console]::Out.Write($out)',
 ].join('; ')
 export const NODE_LOOKUP_MS = 5000
@@ -567,17 +569,23 @@ let nodeExe: string | undefined // the full path found ('' : none), once per pro
 
 /** The command that starts node: `node` off Windows; on Windows its full path (undefined: none found, the transcript road). Never rejects. */
 export async function nodeCommand($: EngineInterface): Promise<string | undefined> {
+  let isWin: boolean
   try {
-    if (!(await isWindows($))) return 'node'
-    if (nodeExe === undefined) {
+    isWin = await isWindows($)
+  } catch {
+    return undefined
+  }
+  if (!isWin) return 'node'
+  if (nodeExe === undefined) {
+    try {
       const r = await runPowershell($, WIN_NODE, {}, undefined, NODE_LOOKUP_MS)
       const found = r.exitCode === 0 ? r.stdout.trim() : ''
       nodeExe = /^([A-Za-z]:\\|\\\\)[^\n]*\\node\.exe$/i.test(found) ? found : ''
+    } catch {
+      nodeExe = '' // a failed or timed-out check is no node for this process (a hanging PATH folder costs 5 s once): the transcript answers
     }
-    return nodeExe === '' ? undefined : nodeExe
-  } catch {
-    return undefined // a failed check is no node: the transcript answers (tried again in a new process)
   }
+  return nodeExe === '' ? undefined : nodeExe
 }
 
 /** For the tests: a new process. */

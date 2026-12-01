@@ -224,4 +224,11 @@ test('WIN_NODE: the first absolute PATH folder with node.exe; a decoy node.exe i
   const none = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH: ['.', empty].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
   assert.equal(none.status, 0, none.stderr)
   assert.equal(none.stdout.trim(), '', 'the decoy in the current folder is not found')
+  const drive = root.slice(0, 2) // C:
+  const rooted = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: root, env: { ...process.env, PATH: [`${root.slice(2)}\\project`, `${drive}project`, empty].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  assert.equal(rooted.status, 0, rooted.stderr)
+  assert.equal(rooted.stdout.trim(), '', '\\project and C:project (drive- or root-relative) are refused')
+  const own = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], { cwd: work, env: { ...process.env, PATH: [work, `${work}\\`, trusted].join(';'), PSModulePath: PS51_MODULES }, encoding: 'utf8', timeout: 60000 })
+  assert.equal(own.status, 0, own.stderr)
+  assert.equal(own.stdout.trim().toLowerCase(), path.join(trusted, 'node.exe').toLowerCase(), 'the session folder is skipped also as an absolute entry')
 })

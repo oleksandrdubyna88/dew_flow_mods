@@ -16,4 +16,5 @@ this folder holds this repository's side of it.
 | Follow-up | Why | Who decides |
 |---|---|---|
 | agent-models: the tasks lists of other sessions | 1.10.0 keeps each session's notes in the store until the owner removes them. Nothing shows or cleans the lists of sessions that are never resumed; at the store's limit an add is refused and the line counts the other sessions' lists | the owner |
+| agent-models: `claude` by its full path on Windows | 1.15.4 runs `node` by the full path WIN_NODE finds; the account read and the status line (`hooks/prompts.ts`, `STATUS_ARGV`) still start `claude` by its name, which on Windows is looked for in the session's folder first (the Opus code review of 1.15.4) | the owner |
 | SonarCloud for this repository | Not set up on purpose. The first version ran a job that executed pull request code before the step that receives `SONAR_TOKEN`, and `.agents/PROJECT.md` says "No credential in CI". Two ways remain: SonarCloud's automatic analysis (no job here), or a job that runs on `push` to `main` only and runs no pull request code | the owner |
