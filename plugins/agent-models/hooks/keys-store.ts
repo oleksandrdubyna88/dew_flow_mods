@@ -78,8 +78,9 @@ const CANNOT_USE = /denied|No such file|Read-only|not a directory|No space|quota
 
 // 1.15.0, Windows: the folder's owner and any entry for Users, Authenticated Users or Everyone, by SID (names differ by language).
 export const WIN_ACL = [
-  'try { $mine = @([Security.Principal.WindowsIdentity]::GetCurrent().Groups | ForEach-Object { $_.Value }) + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-  "$ok = @('S-1-5-32-544', 'S-1-5-18', 'S-1-3-0') + $mine",
+  'try { $id = [Security.Principal.WindowsIdentity]::GetCurrent()',
+  "$groups = @($id.Groups | ForEach-Object { $_.Value } | Where-Object { $_ -match '^S-1-5-21-' -and $_ -notmatch '-(513|514|515)$' })",
+  "$ok = @('S-1-5-32-544', 'S-1-5-18', 'S-1-3-0', $id.User.Value) + $groups",
   '$out = @(); foreach ($p in @($env:AM_DIR, (Join-Path $env:AM_DIR "state"), (Join-Path $env:AM_DIR "keys.json"))) { if (-not (Test-Path -LiteralPath $p)) { continue }; $acl = Get-Acl -LiteralPath $p -ErrorAction Stop',
   "$bad = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Allow' -and $ok -notcontains $_.IdentityReference.Value } | ForEach-Object { $n = $_.IdentityReference.Value; try { $n = $_.IdentityReference.Translate([Security.Principal.NTAccount]).Value } catch {}; $n })",
   '$out += [pscustomobject]@{ path = $p; owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value; bad = $bad } }',
@@ -88,7 +89,8 @@ export const WIN_ACL = [
 
 /**
  * 1.15.0, Windows: why the rights would expose the tokens (undefined: the folder, `state` and `keys.json` let in only
- * Administrators, SYSTEM, CREATOR OWNER and this user's own groups, and Administrators or SYSTEM own them).
+ * Administrators, SYSTEM, CREATOR OWNER, this user and this user's own account groups — local or domain `S-1-5-21-…`, never a
+ * broad one such as Everyone, Users, Authenticated Users, INTERACTIVE, Domain Users — and Administrators or SYSTEM own them).
  */
 async function aclProblem($: EngineInterface, dir: string): Promise<string | undefined> {
   const r = await runPowershell($, WIN_ACL, { AM_DIR: win(dir) }).catch((error: unknown) => ({ exitCode: 1, stdout: '', stderr: firstLine(error) }))

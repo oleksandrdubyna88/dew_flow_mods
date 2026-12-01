@@ -29,10 +29,13 @@ export async function isWindows($: EngineInterface): Promise<boolean> {
     windowsCache = is
     return is
   }
+  // not kept: the engine may answer later. The environment, else this mod's own folder (a drive letter is Windows)
+  const os = await Promise.resolve().then(() => $.env.get('OS')).catch(() => undefined)
+  if (os !== undefined) return os === 'Windows_NT'
   try {
-    return (await $.env.get('OS')) === 'Windows_NT' // not kept: the engine may answer later
+    return /^[A-Za-z]:[\\/]/.test($.plugin.root)
   } catch {
-    return false
+    return false // nothing says Windows
   }
 }
 

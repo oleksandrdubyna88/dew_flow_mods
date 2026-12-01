@@ -38,7 +38,7 @@ const lc = (s) => s.toLowerCase() // Windows paths: the case may differ between 
 // The shells: Windows PowerShell 5.1 always; PowerShell 7 only when `pwsh` really runs (a store stub does not).
 const shells = () => {
   const list = [{ name: 'powershell', exe: WINPS }]
-  const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSHOME'], { encoding: 'utf8' })
+  const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSHOME'], { encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL' })
   const home = r.status === 0 ? r.stdout.trim() : ''
   if (home && fs.existsSync(path.join(home, 'pwsh.exe'))) list.push({ name: 'pwsh', exe: path.join(home, 'pwsh.exe') })
   return list

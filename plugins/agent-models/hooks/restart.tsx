@@ -161,7 +161,7 @@ async function windowsClaudeVersion($: EngineInterface, home: string): Promise<s
   if (exeSeen !== undefined && exeSeen.size === st.size && exeSeen.mtimeMs === st.mtimeMs) return exeSeen.version
   const r = await $.process.run([exe.replace(/\//g, '\\'), '--version'], { timeoutMs: 10_000 }).catch(() => undefined)
   const version = r?.exitCode === 0 ? /(\d+\.\d+\.\d+)/.exec(r.stdout)?.[1] : undefined
-  exeSeen = { size: st.size, mtimeMs: st.mtimeMs, version }
+  if (version !== undefined) exeSeen = { size: st.size, mtimeMs: st.mtimeMs, version } // a failed check is asked again next minute
   return version
 }
 
@@ -432,6 +432,10 @@ export async function pressCopy($: EngineInterface, surface?: RenderEvent['surfa
       return
     }
     if (p.profiles !== undefined) {
+      if (p.profiles.length === 0) {
+        say($, 'restart: not copied: no PowerShell profile path was found')
+        return
+      }
       const text = p.profiles.map(profile => psSetupLine({ setup: p.setup, profile, starter: p.starter ?? '' })).join('; ')
       const r = await $.ui.copy({ text, surface })
       const policy = await blockingPolicy($)

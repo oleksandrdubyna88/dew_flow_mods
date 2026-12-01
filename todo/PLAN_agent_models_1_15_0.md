@@ -39,7 +39,14 @@
   doubled in PowerShell words; the set-up reads a UTF-16 profile by its byte order mark; the starter's ids end with `\z` and its
   variables get their earlier values back; a Windows CI test runs the five fixed scripts for real (`tools/win-snippets.test.mjs`).
   Declined: the fixture cast, the fixture's length and the catalogue's counts (the repo's standing patterns); 8.3 short names
-  and backtick escapes in the guard (a best-effort fence, as on Linux); the 5.1 policy also deciding the pwsh profile (noted).)
+  and backtick escapes in the guard (a best-effort fence, as on Linux); the 5.1 policy also deciding the pwsh profile (noted).
+
+  The full re-review of Change 2 (the coai code round 2, proceed): the allow-list keeps only Administrators, SYSTEM, CREATOR
+  OWNER, this user and this user's account groups (`S-1-5-21-…`, never Domain Users/Guests/Computers), so a broad group the user is
+  in (Users, Everyone, INTERACTIVE) never passes — seen on the owner's ProgramData; a failed platform question falls back to the
+  environment, then to this mod's own folder (a drive letter is Windows), never to a guess of Linux; a personal sync clears
+  `CLAUDE_KEYS_OUT`; a failed `claude.exe --version` is asked again; copy refuses when no profile was found; the test's `pwsh`
+  probe has a timeout. Declined again: the fixture cast and length.)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 

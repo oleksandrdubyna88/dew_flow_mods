@@ -173,7 +173,7 @@ async function runKeysSync($: EngineInterface): Promise<string> {
   try {
     const folder = await syncFolder($) // 1.14.0: the folder in use, or the set-up shared one before its first keys file (group-readable)
     const isWin = await isWindows($) // 1.15.0: Windows runs the PowerShell port (never a `bash.exe`: on PATH it is WSL's)
-    const out: Record<string, string> = folder.kind === 'shared' ? { CLAUDE_KEYS_OUT: isWin ? folder.dir.replace(/\//g, '\\') : folder.dir } : {}
+    const out: Record<string, string> = { CLAUDE_KEYS_OUT: folder.kind === 'shared' ? (isWin ? folder.dir.replace(/\//g, '\\') : folder.dir) : '' } // empty: the personal folder, never one the environment brought
     const env = { ...(await $.process.hookEnv()), ...out }
     const r = isWin
       ? await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${$.plugin.root}\\bin\\claude-keys-sync.ps1`], { timeoutMs: SYNC_TIMEOUT_MS, env })

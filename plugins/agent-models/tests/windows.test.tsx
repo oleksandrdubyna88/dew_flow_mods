@@ -159,6 +159,8 @@ test('W1 the platform: Windows by info().platform, else machine(); USERPROFILE b
   $f.session.machine = () => Promise.reject(new Error('not bound'))
   failing.env.set('OS', 'Windows_NT')
   expect(await isWindows($f as unknown as EngineInterface)).toBe(true)
+  failing.env.delete('OS') // no OS either: this mod's own folder (C:/plugin) says Windows, never a guess of Linux
+  expect(await isWindows($f as unknown as EngineInterface)).toBe(true)
 })
 
 test('W2 process facts on Windows: parent and start, gone, the children without the check itself, the pid in the environment only', async () => {
