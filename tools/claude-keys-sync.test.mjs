@@ -31,7 +31,7 @@ test('K13 sync writes the keys file 0600 with trimmed tokens and prints only the
   const w = world(`cat <<'JSON'\n${ENTRY}\nJSON`)
   const r = w.run()
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout.trim(), 'synced 2 keys: a, b')
+  assert.equal(r.stdout.trim(), `synced 2 keys into ${w.dir}: a, b`)
   assert.ok(!r.stdout.includes('tok-'), 'no token in the output')
   const file = path.join(w.dir, 'keys.json')
   assert.equal(fs.statSync(file).mode & 0o777, 0o600)

@@ -42,9 +42,15 @@ export async function sharedReason($: EngineInterface): Promise<string | undefin
     try {
       const probe = `${STATE_DIR}/.check.${(await userOf($))}`
       await writeShared($, probe, String(now))
-      await removeShared($, probe).catch(() => undefined)
+      await removeShared($, probe).catch(() => undefined) // a leftover check file is never counted (it starts with a dot)
     } catch (error) {
-      reason = `${STATE_DIR} cannot be written (${firstLine(error)})`
+      // only a clear answer (no folder, no right) moves to the personal folder; a slow or failed `sh` (a timeout) keeps the shared
+      // one and asks again at the next check: a passing hiccup never sends requests to the other folder
+      if (/denied|No such file|Read-only|not a directory/i.test(firstLine(error))) reason = `${STATE_DIR} cannot be written (${firstLine(error)})`
+      else {
+        usable = { at: now - CHECK_MS + 5000, reason: undefined } // asked again in 5 s
+        return undefined
+      }
     }
   } catch (error) {
     reason = /ENOENT/.test(String(error)) ? `no ${SHARED_DIR}/${KEYS_FILE}` : `${SHARED_DIR}/${KEYS_FILE} cannot be read (${firstLine(error)})`
@@ -62,6 +68,17 @@ export async function folderOf($: EngineInterface): Promise<Folder> {
   if (choice === 'personal') return { kind: 'personal', dir: personal }
   const reason = await sharedReason($)
   return reason === undefined ? { kind: 'shared', dir: SHARED_DIR } : { kind: 'personal', dir: personal, sharedReason: reason }
+}
+
+/**
+ * 1.14.0, `/keys-sync`: the folder its keys file goes to. The shared one when this user did not choose the personal one and the
+ * shared `state/` exists (the owner set it up), also before its first `keys.json`: the first sync fills it.
+ */
+export async function syncFolder($: EngineInterface): Promise<Folder> {
+  const f = await folderOf($)
+  if (f.kind === 'shared' || (await $.store.get(FOLDER_KEY).catch(() => undefined)) === 'personal') return f
+  const isSetUp = await $.fs.exists(STATE_DIR).catch(() => false)
+  return isSetUp ? { kind: 'shared', dir: SHARED_DIR } : f
 }
 
 /** The press on the folder row: the other folder for this OS user (the shared one only when it can be used). Returns the folder now in use. */
@@ -198,7 +215,17 @@ async function sessionsOf($: EngineInterface, f: Folder, now: number): Promise<S
     const m = /^session\.([^.]+)\.(.+)\.json$/.exec(x.name)
     if (m === null) continue
     const e = await readJson($, path)
-    seen.push({ id: `${m[1]}.${m[2]}`, entry: isSessionEntry(e) ? e : undefined, mtimeMs: x.mtimeMs, remove: () => removeShared($, path) })
+    const judged = isSessionEntry(e) ? e.at : undefined
+    seen.push({
+      id: `${m[1]}.${m[2]}`,
+      entry: isSessionEntry(e) ? e : undefined,
+      mtimeMs: x.mtimeMs,
+      remove: async () => {
+        // read again right before: an entry its owner renewed (or a broken file now whole) stays
+        const again = await readJson($, path)
+        if (isSessionEntry(again) ? again.at === judged : judged === undefined) await removeShared($, path)
+      },
+    })
   }
   return seen
 }

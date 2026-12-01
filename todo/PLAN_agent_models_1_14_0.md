@@ -24,7 +24,18 @@
   Change 1 (2026-12-01, during the build): `$.fs.remove` is not in the pinned 2.1.330 engine, so a shared remove is `rm -f`
   through `$.process.run`, like the write; a probe-mark path is built only for a label fit for a file name (a bad label could
   have named a path outside `state/`); a reading that cannot be read only sets the cap and never refuses a request; the lease
-  tick counts ticks (the 2 s tick asks the clock only when a shared key is held).)
+  tick counts ticks (the 2 s tick asks the clock only when a shared key is held).
+
+  Change 2 (2026-12-01, the code reviews: the coai code round and the Opus code review; a second change, so a full re-review of
+  the plan and the code follows before the merge): the tick never renews a lapsed lease (a paused session takes its key again at
+  its next request, under the cap); the take computes its cap from the count after its own write, over the folder's usable keys
+  (never over the keys a lost race skipped); room counts the real entries only (a broken file still counts on every key at the
+  take); a removal reads the entry again and keeps one its owner renewed; a passing write failure (a timeout) never moves the
+  folder; `/keys-sync` fills a set-up shared folder (`state/` there, no personal choice) before its first `keys.json` and names
+  the folder it wrote; a pick missing from the new folder after a switch goes to `auto`; the session's entry is removed in the
+  folder it was taken in; the guard matches the folder's name anywhere (relative paths, `//`, `..`, globs); a refusal names the
+  cap. Declined: the fixed `sh` line as an argv-only chain (no data in the script text; four processes per write), the probe
+  mark's swallowed removal (a 60 s hint), the fixture casts (the repo's pattern), parallel reads (3 keys).)
 
 ## Goal (the owner's words, translated from Russian)
 
@@ -82,9 +93,9 @@ With the shared folder, the state that more than one OS user must see moves from
   `/proc` entry means gone.
 - **Any other session** (another user: `hidepid` may hide its pid; another host; an unknown host) is live while its `at` is
   under 3 minutes old. It is never removed because of this `/proc`.
-- **The lease:** a session on a key writes its `at` again every minute (the 2 s tick). Before a keyed request, a session whose
-  own last write is over 2 minutes old (a paused or suspended process) takes its key again (the take below); a refused take
-  moves it like a key with no room.
+- **The lease:** a session on a key writes its `at` again every minute (the 2 s tick), only while its own last write is under 2
+  minutes old. Before a keyed request, a session whose own last write is older (a paused or suspended process) takes its key
+  again (the take below); a refused take moves it like a key with no room.
 
 ### D. How many sessions per key (the owner's rule)
 
@@ -92,8 +103,8 @@ With the shared folder, the state that more than one OS user must see moves from
 - **While any usable key has room**, only keys with room are taken, and the take checks against 3.
 - **When no usable key has room**, a key with fewer than 6 sessions is taken, and the take checks against 6.
 - No key under 6: the normal login, as today (`normal login (no key has room)`).
-- **The take is write-then-count** (as in 1.11): the session writes its own entry, then counts the other live entries, and gives
-  the key back when the count is not under the cap it checked against. Two sessions racing for the last place both see the
+- **The take is write-then-count** (as in 1.11): the session writes its own entry, then counts the other live entries, computes
+  the cap from that count (over the folder's usable keys), and gives the key back when the count is not under it. Two sessions racing for the last place both see the
   other and both give it back (retried at the next request): never one too many.
 - Sessions 4-6 on a key stay there when another key gets room (as today a session never moves without a reason).
 - The list rows show `n/3`, or `n/6` while no key has room. A manual pick follows the same limits. `NO_KEY_LEFT` says "6".
@@ -108,8 +119,9 @@ With the shared folder, the state that more than one OS user must see moves from
 
 - **The guard:** tools never read the shared folder either: a path or a Bash command that names `/home/claude-keys` as a path
   (not followed by `-` or a word character, so `bin/claude-keys-sync.sh` stays readable).
-- **`/keys-sync`** writes `keys.json` into the folder in use; in the shared folder with `umask 007` and mode 0660 (the
-  personal file stays 0600). A user without write access is told why.
+- **`/keys-sync`** writes `keys.json` into the folder in use, or into a set-up shared folder (its `state/` exists, the user did
+  not choose the personal one) before its first `keys.json`; in the shared folder with `umask 007` and mode 0660 (the personal
+  file stays 0600). A user without write access is told why; the output names the folder.
 - **The upgrade:** sessions still on 1.13 keep their entries in their user's `$.store`, which 1.14 in the shared folder does
   not see; the README says to restart them (1.13.3's `auto on` does it by itself).
 - The keys file cache is keyed by path and mtime.

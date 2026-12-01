@@ -116,22 +116,43 @@ async function liveCounts($: EngineInterface, sid: string): Promise<Record<strin
   return countLive($, await folderNow($), sid)
 }
 
-/** Takes `label` for this session: the entry is written first, then counted again; the 4th session gives it back. */
-async function takeKey($: EngineInterface, sid: string, label: string, cap: number): Promise<boolean> {
+/** 1.14.0: the keys a cap is computed over: all but the ones this folder cannot use (a label unfit for a file name in the shared one). */
+const baseExclude = (f: Folder, keys: readonly Key[]): ReadonlySet<string> => new Set(f.kind === 'shared' ? keys.filter(k => !isFileLabel(k.label)).map(k => k.label) : [])
+
+async function readingsOf($: EngineInterface, keys: readonly Key[]): Promise<Record<string, Reading | undefined>> {
+  const readings: Record<string, Reading | undefined> = {}
+  for (const k of keys) readings[k.label] = await readingOf($, k.label).catch(() => undefined) // a reading only sets the cap: an unread one never refuses
+  return readings
+}
+
+/** The cap a take of `label` is held to now (3, or 6 while no usable key has room), from the live counts without this session. */
+async function capFor($: EngineInterface, sid: string, keys: readonly Key[], counts?: Record<string, number>): Promise<number> {
   const f = await folderNow($)
-  if (f.kind === 'shared' && !isFileLabel(label)) return false
+  return capOf({ keys, readings: await readingsOf($, keys), counts: counts ?? (await liveCounts($, sid)), now: await $.clock.now(), exclude: baseExclude(f, keys) })
+}
+
+/**
+ * Takes `label` for this session: the entry is written first, then the others are counted again and the cap is computed from that
+ * count (a key that got room meanwhile brings it back to 3); over it, the session gives the key back. Returns the cap it was held to
+ * when refused, true when taken.
+ */
+async function takeKey($: EngineInterface, sid: string, label: string, keys: readonly Key[]): Promise<true | { cap: number }> {
+  const f = await folderNow($)
+  if (f.kind === 'shared' && !isFileLabel(label)) return { cap: 0 }
   const me = await selfOf($)
   const before = await getSession($, f, sid)
   const mine = { pid: me.pid, pidStart: me.pidStart, key: label, at: await $.clock.now(), ...(f.kind === 'shared' ? { user: me.user, ...(me.host === undefined ? {} : { host: me.host }) } : {}) }
   await putSession($, f, sid, mine)
-  if (countOf(await liveCounts($, sid), label) < cap) return true
+  const counts = await liveCounts($, sid)
+  const cap = await capFor($, sid, keys, counts)
+  if (countOf(counts, label) < cap) return true
   // the 4th: the session keeps what it had (its old key stays counted), or no entry; only while the entry is still the one
   // written here (another request of this session may have taken a key meanwhile)
   const now = await getSession($, f, sid)
-  if (!isSessionEntry(now) || now.key !== mine.key || now.at !== mine.at) return false
+  if (!isSessionEntry(now) || now.key !== mine.key || now.at !== mine.at) return { cap }
   if (isSessionEntry(before)) await putSession($, f, sid, before).catch(() => undefined)
   else await deleteSession($, f, sid).catch(() => undefined)
-  return false
+  return { cap }
 }
 
 /** Whether this session's entry is its own live one (a resume or a crash leaves an entry of another process). */
@@ -221,15 +242,18 @@ async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], ex
     if (!isOut(r, now, tokenHash(k.token)) && (r === undefined || now - r.at > STALE_MS)) await probe($, k)
   }
   const f = await folderNow($)
-  const tried = new Set([...exclude, ...(f.kind === 'shared' ? keys.filter(k => !isFileLabel(k.label)).map(k => k.label) : [])])
+  const base = baseExclude(f, keys)
+  const tried = new Set([...exclude, ...base])
   for (;;) {
     const readings: Record<string, Reading | undefined> = {}
     for (const k of keys) readings[k.label] = await readingOf($, k.label)
-    const choice = { keys, readings, counts: await liveCounts($, sid), now: await $.clock.now(), exclude: tried }
-    const label = chooseKey(choice)
+    const counts = await liveCounts($, sid)
+    const now = await $.clock.now()
+    const cap = capOf({ keys, readings, counts, now, exclude: base }) // never from `tried`: a lost race must not raise the cap to 6
+    const label = chooseKey({ keys, readings, counts, now, exclude: tried }, cap)
     if (label === undefined) return undefined
-    if (await takeKey($, sid, label, capOf(choice))) return keys.find(k => k.label === label)
-    tried.add(label) // a 4th session at the same moment: try the next one
+    if ((await takeKey($, sid, label, keys)) === true) return keys.find(k => k.label === label)
+    tried.add(label) // a race for the last place: try the next one
   }
 }
 
@@ -242,7 +266,7 @@ export async function endKeysSession($: EngineInterface, sid: string, reason: st
   clearedTold = reason === 'clear' ? toldKey.get(sid) : undefined
   toldKey = new Map([...toldKey].filter(([k]) => k !== sid))
   try {
-    await deleteSession($, await folderNow($), sid)
+    await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid)
     usedFolder = new Map([...usedFolder].filter(([k]) => k !== sid))
     const stored = await $.store.get(KEY_STORE.mode + sid)
     carried = reason === 'clear' && stored !== undefined ? { from: sid, mode: modeOf(stored) } : undefined // a saved choice, the normal login too
@@ -331,6 +355,7 @@ export async function keysTick($: EngineInterface): Promise<void> {
     if (!isSessionEntry(entry)) return
     const me = await selfOf($)
     if (entry.pid !== me.pid || entry.pidStart !== me.pidStart) return // another process's (a resume): its own lease
+    if (now - entry.at > LEASE_RENEW_MS) return // lapsed (a paused process): others may have filled the key; the next request takes it again
     await putSession($, f, sid, { ...entry, at: now })
   } catch {
     // a refused write: the next minute tries again; a request after 2 minutes takes the key again
@@ -348,39 +373,40 @@ export function resetKeysProcess(): void {
 }
 
 export const pickGone = (label: string): string => `agent-models: the key ${label} is not in the keys file; pick another key or the normal login`
-export const pickFull = (label: string): string => `agent-models: ${label}: ${FULL}; pick another key or turn auto on`
+export const pickFull = (label: string, cap = ROOM_PER_KEY): string => `agent-models: ${label}: ${cap === 0 ? BAD_LABEL : fullText(cap)}; pick another key or turn auto on`
 
 /**
  * The key this request goes out with; `{ deny }` when the session is on keys but none may be used (the request never goes out on
  * the base login unseen). Every session takes its key through `takeKey`, also after a resume or a crash, so the count holds.
  */
-async function keyForRequest($: EngineInterface, sid: string, mode: KeyMode, keys: readonly Key[]): Promise<Key | { deny: string }> {
+async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMode, keys: readonly Key[]): Promise<Key | { deny: string }> {
+  let mode = chosenMode
   const f = await folderNow($)
   const was = usedFolder.get(sid)
   if (was !== undefined && was.kind !== f.kind) await deleteSession($, was, sid).catch(() => undefined) // 1.14.0: a folder switch gives the old key back
   usedFolder = new Map([...usedFolder, [sid, f]])
   const entry = await getSession($, f, sid)
   const isLeased = f.kind !== 'shared' || !isSessionEntry(entry) || (await $.clock.now()) - entry.at <= LEASE_RENEW_MS // a paused process takes its key again
-  const capNow = async (exclude: ReadonlySet<string> = new Set()) => {
-    const readings: Record<string, Reading | undefined> = {}
-    for (const k of keys) readings[k.label] = await readingOf($, k.label).catch(() => undefined) // a reading only sets the cap: an unread one never refuses the request
-    return capOf({ keys, readings, counts: await liveCounts($, sid), now: await $.clock.now(), exclude })
-  }
   const inUse = isSessionEntry(entry) ? entry.key : undefined
   const byLabel = (label: string | null | undefined) => (label === null || label === undefined ? undefined : keys.find(k => k.label === label))
+  if (!mode.auto && byLabel(mode.pick) === undefined && was !== undefined && was.kind !== f.kind) {
+    mode = { pick: null, auto: true } // 1.14.0: the pick is not in the new folder: auto there
+    await $.store.set(KEY_STORE.mode + sid, mode).catch(() => undefined)
+  }
   if (!mode.auto) {
     const picked = byLabel(mode.pick)
     if (picked === undefined) {
       await update($, keysView, v => ({ ...v, current: undefined })).catch(() => undefined)
       return { deny: pickGone(mode.pick ?? '') }
     }
-    if (!(isLeased && (await isMine($, entry, picked.label))) && !(await takeKey($, sid, picked.label, await capNow()))) return { deny: pickFull(picked.label) }
-    return picked
+    if (isLeased && (await isMine($, entry, picked.label))) return picked
+    const taken = await takeKey($, sid, picked.label, keys)
+    return taken === true ? picked : { deny: pickFull(picked.label, taken.cap) }
   }
   const now = await $.clock.now()
   const current = byLabel(inUse) ?? byLabel(mode.pick)
   if (current !== undefined && !isOut(await readingOf($, current.label), now, tokenHash(current.token))) {
-    if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, await capNow()))) return current
+    if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, keys)) === true) return current
   }
   const next = await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
@@ -543,7 +569,7 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
  * user can still read the file: the remaining risk the plan names.
  */
 /** 1.14.0: the shared keys folder as a path (`/home/claude-keys`, also cut short by a glob), never `claude-keys-sync.sh`. */
-const SHARED_PATH = /\/home\/claude-ke(y(s(?![-\w])|\*)|\*)|\/home\/claude-k\*|\/home\/claude-\*/
+const SHARED_PATH = /claude-ke(ys(?![-\w])|ys?[?*[]|[?*[])|claude-k[?*[]|claude-[?*[]/
 
 export const isGuardedCall = (tool: string, input: unknown): boolean => {
   if (!TOOLS_GUARDED.has(tool)) return false
@@ -581,7 +607,7 @@ export async function refreshKeys($: EngineInterface, isOpening = false): Promis
     const inUse = isSessionEntry(entry) ? entry.key : undefined
     const readingsNow: Record<string, Reading | undefined> = {}
     for (const k of file.keys) readingsNow[k.label] = await readingOf($, k.label)
-    const cap = capOf({ keys: file.keys, readings: readingsNow, counts, now, exclude: new Set(f.kind === 'shared' ? file.keys.filter(k => !isFileLabel(k.label)).map(k => k.label) : []) })
+    const cap = capOf({ keys: file.keys, readings: readingsNow, counts, now, exclude: baseExclude(f, file.keys) })
     const stale: Key[] = []
     const rows: KeyRowView[] = []
     for (const k of file.keys) {
@@ -678,11 +704,9 @@ async function pickKey($: EngineInterface, label: string): Promise<void> {
     const sid = await $.session.id()
     const file = await loadKeys($)
     const keys = 'keys' in file ? file.keys : []
-    const readings: Record<string, Reading | undefined> = {}
-    for (const k of keys) readings[k.label] = await readingOf($, k.label)
-    const cap = capOf({ keys, readings, counts: await liveCounts($, sid), now: await $.clock.now(), exclude: new Set() })
-    if (!(await takeKey($, sid, label, cap))) {
-      await update($, keysView, v => ({ ...v, note: `${label}: ${fullText(cap)}` }))
+    const taken = await takeKey($, sid, label, keys)
+    if (taken !== true) {
+      await update($, keysView, v => ({ ...v, note: `${label}: ${taken.cap === 0 ? BAD_LABEL : fullText(taken.cap)}` }))
       await refreshKeys($)
       return
     }

@@ -51,4 +51,4 @@ chmod "$mode" "$tmp"
 mv -f "$tmp" "$out/keys.json"
 trap - EXIT
 
-printf '%s' "$keys" | jq -r '"synced \(length) keys: " + (map(.label) | join(", "))'
+printf '%s' "$keys" | jq -r --arg out "$out" '"synced \(length) keys into \($out): " + (map(.label) | join(", "))'

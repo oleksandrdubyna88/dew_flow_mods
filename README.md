@@ -78,7 +78,7 @@ chgrp -R claude-keys /home/claude-keys
 chmod 2770 /home/claude-keys /home/claude-keys/state       # setgid, no sticky bit
 ```
 
-Then `/keys-sync` (or a copy by hand) writes `/home/claude-keys/keys.json` as 0660. Every process of every group member can read
+Then `/keys-sync` (or a copy by hand) writes `/home/claude-keys/keys.json` as 0660 (the first sync fills the set-up folder). Every process of every group member can read
 the tokens. Not on a Windows drive (`/mnt/c`: drvfs without `metadata` shows every file as 0777) and not in `/mnt/wsl` (cleared
 at `wsl --shutdown`). The readings, probe marks and the sessions on each key are files in `state/`, written group-readable.
 

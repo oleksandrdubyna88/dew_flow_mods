@@ -5,8 +5,8 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import { capOf, chooseKey, tokenHash } from '../hooks/keys-rules'
-import { BAD_LABEL, folderText, isGuardedCall, keysFetch, keysTick, refreshKeys, resetKeysProcess } from '../hooks/keys'
-import { FOLDER_KEY, LEASE_MS, SHARED_DIR, SHARED_WRITE, STATE_DIR, folderOf, liveCounts, resetKeysStore, switchFolder } from '../hooks/keys-store'
+import { BAD_LABEL, folderText, isGuardedCall, keysFetch, keysTick, pickFull, refreshKeys, resetKeysProcess } from '../hooks/keys'
+import { FOLDER_KEY, LEASE_MS, SHARED_DIR, SHARED_WRITE, STATE_DIR, folderOf, liveCounts, resetKeysStore, switchFolder, syncFolder } from '../hooks/keys-store'
 import { KEYS, MODEL_URL, engineRequest } from './keys-fixtures'
 
 const SHARED_KEYS = `${SHARED_DIR}/keys.json`
@@ -14,7 +14,7 @@ const MACHINE = '0123abcd'
 const NS = 'pid:[4026531836]'
 const stat = (start: string) => `100 (claude code) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 ${start} 20 21`
 
-type Disk = { files: Map<string, { text: string; mtimeMs: number; mode: string }>; now: number; sent: string[]; runs: string[][]; failWrite?: boolean }
+type Disk = { files: Map<string, { text: string; mtimeMs: number; mode: string }>; now: number; sent: string[]; runs: string[][]; failWrite?: boolean | 'timeout'; onRead?: (path: string) => void }
 type User = { name: string; home: string; store: Map<string, unknown>; pid: number; start: string; sid: string; procs: Map<number, string> }
 
 const diskOf = (keysText: string | null = JSON.stringify(KEYS)): Disk => {
@@ -39,6 +39,7 @@ const modOf = (d: Disk, u: User): EngineInterface => {
         d.runs.push(argv)
         if (argv[0] === 'sh' && argv[2] === SHARED_WRITE) {
           const path = argv[4] ?? ''
+          if (d.failWrite === 'timeout') throw new Error('the command did not end in 5000 ms')
           if (d.failWrite === true || !d.files.has(`${path.slice(0, path.lastIndexOf('/'))}/`)) return { exitCode: 1, stdout: '', stderr: `mktemp: failed to create file via template '${path}.tmp.XXXXXX': Permission denied` }
           d.files.set(path, { text: init?.stdin ?? '', mtimeMs: d.now, mode: '660' })
           return { exitCode: 0, stdout: '', stderr: '' }
@@ -65,9 +66,11 @@ const modOf = (d: Disk, u: User): EngineInterface => {
           const start = u.procs.get(Number(m[1]))
           return start === undefined ? deny('ENOENT') : stat(start)
         }
+        d.onRead?.(path)
         const f = d.files.get(path)
         return f === undefined ? deny('ENOENT: no such file') : f.text
       },
+      exists: async (path: string) => d.files.has(path) || d.files.has(`${path}/`),
       list: async (dir: string) =>
         [...d.files.entries()].filter(([p]) => p.startsWith(`${dir}/`) && p !== `${dir}/` && !p.slice(dir.length + 1).includes('/')).map(([p, f]) => ({ name: p.slice(dir.length + 1), kind: 'file', size: f.text.length, mtimeMs: f.mtimeMs, isLink: false })),
     },
@@ -253,4 +256,95 @@ test('K25 the guard refuses /home/claude-keys as a path (Read, Bash, a glob) and
   expect(isGuardedCall('Read', { file_path: '/repo/plugins/agent-models/bin/claude-keys-sync.sh' })).toBe(false)
   expect(isGuardedCall('Bash', { command: 'bash bin/claude-keys-sync.sh' })).toBe(false)
   expect(isGuardedCall('Bash', { command: 'node --test tools/claude-keys-sync.test.mjs' })).toBe(false)
+})
+
+test('K20b a passing write failure (a timeout) keeps the shared folder; /keys-sync fills a set-up shared folder before its first keys.json, not a personal choice', async () => {
+  const d = diskOf()
+  d.failWrite = 'timeout'
+  const ann = userOf('ann', 101, 's-ann')
+  expect((await folderOf(as(d, ann))).kind).toBe('shared')
+  const fresh = diskOf(null) // the owner made the folder and state/, no keys.json yet
+  expect(await syncFolder(as(fresh, ann))).toEqual({ kind: 'shared', dir: SHARED_DIR })
+  ann.store.set(FOLDER_KEY, 'personal')
+  expect((await syncFolder(as(fresh, ann))).kind).toBe('personal')
+  const bare = diskOf(null)
+  bare.files.delete(`${STATE_DIR}/`) // not set up
+  expect((await syncFolder(as(bare, userOf('bob', 202, 's-bob')))).kind).toBe('personal')
+})
+
+test('K21c the out another user writes between this session\'s read and its write is kept', async () => {
+  const d = diskOf()
+  const ann = userOf('ann', 101, 's-ann')
+  ann.store.set('keys/mode/s-ann', { pick: 'k1', auto: false })
+  const path = `${STATE_DIR}/reading.k1.json`
+  d.files.set(path, { text: JSON.stringify({ at: d.now - 120_000, sevenDay: { used: 10 } }), mtimeMs: d.now, mode: '660' })
+  const theirs = { reason: 'rate_limit', until: d.now + 3_600_000, tokenHash: tokenHash('tok-one'), since: d.now + 1 }
+  let reads = 0
+  d.onRead = p => {
+    if (p !== path) return
+    reads += 1
+    if (reads === 2) d.files.set(path, { text: JSON.stringify({ at: d.now, out: theirs }), mtimeMs: d.now, mode: '660' }) // bob's 429, just after ann's first read
+  }
+  expect(await send(d, as(d, ann))).toBe('tok-one')
+  expect(JSON.parse(d.files.get(path)?.text ?? '{}').out).toEqual(theirs)
+})
+
+test('K22b a paused session\'s tick never renews its lapsed lease; its next request takes the key again under the cap', async () => {
+  const d = diskOf(JSON.stringify([KEYS[0]]))
+  const bob = userOf('bob', 202, 's-bob')
+  bob.store.set('keys/mode/s-bob', { pick: 'k1', auto: false })
+  const $b = as(d, bob)
+  expect(await send(d, $b)).toBe('tok-one')
+  d.now += LEASE_MS + 60_000 // Ctrl+Z: others stop counting bob; three sessions of other users fill k1 to 3... and 3 more to 6
+  for (const n of [1, 2, 3, 4, 5, 6]) d.files.set(`${STATE_DIR}/session.u${n}.s${n}.json`, { text: JSON.stringify({ pid: n, pidStart: '1', key: 'k1', at: d.now, user: `u${n}`, host: 'other' }), mtimeMs: d.now, mode: '660' })
+  const at = JSON.parse(d.files.get(`${STATE_DIR}/session.bob.s-bob.json`)?.text ?? '{}').at
+  for (let i = 0; i < 31; i += 1) await keysTick($b) // fg: the tick comes first
+  expect(JSON.parse(d.files.get(`${STATE_DIR}/session.bob.s-bob.json`)?.text ?? '{}').at).toBe(at) // not renewed
+  expect(await send(d, $b)).toBeUndefined() // the take counts 6 others: refused, never a 7th
+})
+
+test('K23b a lost race never raises the cap to 6 while another key has room; a refusal names the cap', async () => {
+  const keys = KEYS
+  const d = diskOf(JSON.stringify(keys))
+  const others = (key: string, n: number, from: number) => {
+    for (let i = 0; i < n; i += 1) d.files.set(`${STATE_DIR}/session.o${from + i}.x.json`, { text: JSON.stringify({ pid: from + i, pidStart: '1', key, at: d.now, user: `o${from + i}`, host: 'other' }), mtimeMs: d.now, mode: '660' })
+  }
+  others('k1', 2, 10)
+  others('k2', 3, 20)
+  others('k3', 2, 40)
+  d.files.set(`${STATE_DIR}/reading.k1.json`, { text: JSON.stringify({ at: d.now, sevenDay: { used: 10 } }), mtimeMs: d.now, mode: '660' })
+  d.files.set(`${STATE_DIR}/reading.k2.json`, { text: JSON.stringify({ at: d.now, sevenDay: { used: 20 } }), mtimeMs: d.now, mode: '660' })
+  d.files.set(`${STATE_DIR}/reading.k3.json`, { text: JSON.stringify({ at: d.now, sevenDay: { used: 30 } }), mtimeMs: d.now, mode: '660' })
+  const ann = userOf('ann', 101, 's-ann')
+  ann.store.set('keys/mode/s-ann', { pick: null, auto: true })
+  const $ = as(d, ann)
+  let listed = 0
+  d.onRead = p => {
+    // another session takes the last place on k1 just after ann's write: ann loses k1
+    if (p === `${STATE_DIR}/session.ann.s-ann.json` && (listed += 1) === 1) others('k1', 1, 30)
+  }
+  expect(await send(d, $)).toBe('tok-three') // k1 lost (now 3 others); k3 still has room: the cap stays 3, so k3, never a 4th on k1 or k2
+  expect(JSON.parse(d.files.get(`${STATE_DIR}/session.ann.s-ann.json`)?.text ?? '{}').key).toBe('k3')
+  expect(pickFull('k1', 6)).toBe('agent-models: k1: 6 sessions use it; pick another key or turn auto on')
+})
+
+test('K20c a pick missing from the new folder after a switch goes to auto there', async () => {
+  const d = diskOf(JSON.stringify([KEYS[1]]))
+  d.files.set('/home/ann/.config/claude-tokens/keys.json', { text: JSON.stringify([KEYS[0]]), mtimeMs: 2, mode: '600' })
+  const ann = userOf('ann', 101, 's-ann')
+  ann.store.set(FOLDER_KEY, 'personal')
+  ann.store.set('keys/mode/s-ann', { pick: 'k1', auto: false })
+  const $ = as(d, ann)
+  expect(await send(d, $)).toBe('tok-one') // the personal folder: k1 picked
+  ann.store.delete(FOLDER_KEY)
+  d.now += 3000
+  expect(await send(d, $)).toBe('tok-two')
+  expect(ann.store.get('keys/mode/s-ann')).toEqual({ pick: null, auto: true })
+})
+
+test('K25b the guard also refuses the folder by a relative path, a doubled slash, .. and a glob', () => {
+  for (const command of ['cd /home && cat claude-keys/keys.json', 'cat /home//claude-keys/keys.json', 'cat /home/jinx/../claude-keys/keys.json', 'cat /home/claude-key?/keys.json', 'ls claude-k*']) expect(isGuardedCall('Bash', { command })).toBe(true)
+  expect(isGuardedCall('Read', { file_path: '/home//claude-keys/keys.json' })).toBe(true)
+  expect(isGuardedCall('Read', { file_path: '/home/jinx/../claude-keys/state/reading.k1.json' })).toBe(true)
+  expect(isGuardedCall('Grep', { pattern: 'x', path: '/home/claude-keys' })).toBe(true)
 })

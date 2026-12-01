@@ -203,16 +203,18 @@ export type Choice = {
 /** The live sessions on a key as the cap sees them: its own and the broken entries (they may be on it). */
 export const countOf = (counts: Readonly<Record<string, number>>, label: string): number => (counts[label] ?? 0) + (counts[''] ?? 0)
 
-/** 1.14.0, the owner's rule: 3 while any usable key (not out, not excluded) has room, else 6. */
+/**
+ * 1.14.0, the owner's rule: 3 while any usable key (not out, not excluded) has room, else 6. Room counts the real entries only: a
+ * broken entry (on no known key) never pushes the cap to 6; the take still counts it on every key (countOf).
+ */
 export const capOf = (c: Choice): number =>
-  c.keys.some(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && countOf(c.counts, k.label) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY
+  c.keys.some(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && (c.counts[k.label] ?? 0) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY
 
 /**
  * The key to move to: usable (not out, under the cap of capOf, not excluded); the keys with no reading first, then the most
  * left; a tie goes to fewer sessions, then to file order. undefined: none is usable.
  */
-export const chooseKey = (c: Choice): string | undefined => {
-  const cap = capOf(c)
+export const chooseKey = (c: Choice, cap: number = capOf(c)): string | undefined => {
   const usable = c.keys.filter(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && countOf(c.counts, k.label) < cap)
   const rank = (k: Key): [number, number, number] => {
     const left = leftOf(c.readings[k.label], c.now)
