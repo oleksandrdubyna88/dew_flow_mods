@@ -4,14 +4,15 @@
 #
 # Needs the entry's code-access key in ~/.config/claude-tokens/key (VS Code: right-click the entry, "Enable Code Access...")
 # and VS Code open with the vault unlocked: `creds config -` asks that window. The key goes to creds on stdin, the tokens
-# never reach a command line or the output, and the file is written as tmp + rename with mode 0600, so a session reading it
-# never sees half a file. A failed read leaves the old file as it was. The output names the labels only.
+# never reach a command line or the output, and the file is written as tmp + rename with mode 0600 (0660 in the shared folder
+# CLAUDE_KEYS_OUT, 1.14.0), so a session reading it never sees half a file. A failed read leaves the old file as it was. The output names the labels only.
 #
 # Run by the mod's /keys-sync, or by hand: bash <plugin>/bin/claude-keys-sync.sh
 set -euo pipefail
 
 dir="${CLAUDE_TOKENS_DIR:-$HOME/.config/claude-tokens}"
-keyfile="$dir/key"
+keyfile="$dir/key" # the vault key stays personal, also when the keys file goes to the shared folder
+out="${CLAUDE_KEYS_OUT:-$dir}" # 1.14.0: the folder in use (the shared /home/claude-keys: group-readable, 0660)
 
 fail() {
   echo "claude-keys-sync: $1" >&2
@@ -34,13 +35,20 @@ unset config
 count=$(printf '%s' "$keys" | jq 'length')
 [ "$count" -gt 0 ] || fail "the entry holds no key (no object with a label and a token)"
 
-umask 077
-mkdir -p "$dir"
-tmp=$(mktemp "$dir/keys.json.XXXXXX")
+if [ "$out" = "$dir" ]; then
+  umask 077
+  mode=600
+  mkdir -p "$out"
+else
+  umask 007
+  mode=660
+  [ -d "$out" ] && [ -w "$out" ] || fail "cannot write $out (the shared keys folder: ask its owner for the group's write right)"
+fi
+tmp=$(mktemp "$out/.keys.json.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 printf '%s\n' "$keys" > "$tmp"
-chmod 600 "$tmp"
-mv -f "$tmp" "$dir/keys.json"
+chmod "$mode" "$tmp"
+mv -f "$tmp" "$out/keys.json"
 trap - EXIT
 
-printf '%s' "$keys" | jq -r '"synced \(length) keys: " + (map(.label) | join(", "))'
+printf '%s' "$keys" | jq -r --arg out "$out" '"synced \(length) keys into \($out): " + (map(.label) | join(", "))'

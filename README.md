@@ -63,6 +63,30 @@ load the new version (another `claude` on the PATH, another copy of the mod) is 
 does not send its list (a turn stopped by hand), it says that auto waits until the next answered turn. A countdown that was
 told and then held (a draft, a new command) says why.
 
+### Shared keys folder (1.14.0)
+
+Several OS users can share the keys: the folder `/home/claude-keys` is used by default when its `keys.json` can be read and its
+`state/` folder can be written; else the personal `~/.config/claude-tokens`, as before. The first row of the `login ▾` list says
+which (`keys: shared /home/claude-keys`, or `keys: personal … (shared: <why not>)`); a press switches for this OS user.
+
+The owner sets it up once (as root; `claude-keys` is the group of the users who share the keys):
+
+```
+groupadd claude-keys && usermod -aG claude-keys <user>     # for each user; then log in again
+mkdir -p /home/claude-keys/state
+chgrp -R claude-keys /home/claude-keys
+chmod 2770 /home/claude-keys /home/claude-keys/state       # setgid, no sticky bit
+```
+
+Then `/keys-sync` (or a copy by hand) writes `/home/claude-keys/keys.json` as 0660 (the first sync fills the set-up folder). Every process of every group member can read
+the tokens. Not on a Windows drive (`/mnt/c`: drvfs without `metadata` shows every file as 0777) and not in `/mnt/wsl` (cleared
+at `wsl --shutdown`). The readings, probe marks and the sessions on each key are files in `state/`, written group-readable.
+
+- **3 sessions per key** while any key has room; when none has room, up to **6** per key; none under 6: the normal login.
+- The order: keys with no reading, then the most left; a tie goes to fewer sessions, then the file order.
+- A session of another user or another WSL distribution counts while it renews its entry (every minute; 3 minutes of lease).
+- After the update, restart the sessions still on 1.13 (their entries are in their own user's store); `auto on` (1.13.3) does it.
+
 ### Long-lived keys (1.11.0)
 
 The `login ▾` button opens a list:
