@@ -16,6 +16,12 @@ launch=$(pwd) # relative path arguments are read against this folder, also after
 dir="${XDG_RUNTIME_DIR:-$HOME/.cache}/agent-models/restart"
 mkdir -p "$dir" && chmod 700 "$dir"
 
+start_key='' # 1.15.2: claude-run --key <label>: start on that key as the login
+if [ "${1:-}" = "--key" ]; then
+  [ $# -ge 2 ] || { echo "claude-run: --key needs a label" >&2; exit 2; }
+  start_key=$2
+  shift 2
+fi
 cmd=(claude)
 if [ "${1:-}" = "claude-as" ]; then
   [ $# -ge 2 ] || { echo "claude-run: claude-as needs a label" >&2; exit 2; }
@@ -71,12 +77,32 @@ args=("$@")
 resume_id='' # never one from the calling shell
 prev_run='' # 1.13.3: the run id restarted after (the mod's loop guard)
 login_key='' login_token='' # 1.15.1: a restart on a key as the login (Claude's own limit stopped the normal login)
+go_on='' # 1.15.2: the mod sends its continue prompt only after a limit move
+key_token() { # the token of label $1 in file $2 (empty when none); never printed by this script
+  [ -r "$2" ] && command -v jq >/dev/null 2>&1 || return 0
+  jq -r --arg l "$1" '[.. | objects | select((.label? == $l) and ((.token? | type) == "string"))][0].token // empty' "$2" 2>/dev/null
+}
+if [ -n "$start_key" ]; then
+  if [ "$(basename -- "${cmd[0]}")" = claude-as ]; then
+    echo "claude-run: started as claude-as: --key is not used" >&2
+  elif ! [[ "$start_key" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "claude-run: --key: '$start_key' is not a key label" >&2
+    exit 2
+  else
+    shared="${AGENT_MODELS_SHARED_DIR:-/home/claude-keys}/keys.json"
+    if [ -r "$shared" ]; then start_file=$shared; else start_file="$HOME/.config/claude-tokens/keys.json"; fi
+    login_token=$(key_token "$start_key" "$start_file")
+    [ -n "$login_token" ] || { echo "claude-run: --key: no token for key '$start_key' in '$start_file' (or no jq)" >&2; exit 2; }
+    login_key=$start_key
+    echo "claude-run: starting on key $start_key" >&2
+  fi
+fi
 while :; do
   run=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
   started=$(date +%s)
   if [ -n "$login_token" ]; then
     # the token only in the child's environment: never an argument (ps) and never printed
-    CLAUDE_CODE_OAUTH_TOKEN="$login_token" AGENT_MODELS_LOGIN_KEY="$login_key" AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+    CLAUDE_CODE_OAUTH_TOKEN="$login_token" AGENT_MODELS_LOGIN_KEY="$login_key" AGENT_MODELS_GO_ON="$go_on" AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   else
     AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   fi
@@ -95,6 +121,7 @@ while :; do
   turns=$(printf '%s' "$m" | sed -n 's/.*"turns":\([0-9]*\).*/\1/p')
   want_login=$(printf '%s' "$m" | sed -n 's/.*"login":"\([A-Za-z0-9][A-Za-z0-9._-]*\)".*/\1/p')
   keys_file=$(printf '%s' "$m" | sed -n 's/.*"keysFile":"\([^"]*\)".*/\1/p')
+  go_on=$(printf '%s' "$m" | grep -q '"goOn":true' && echo 1 || true)
   now=$(($(date +%s) * 1000))
   [ -n "$sid" ] && [ -n "$at" ] && [ $((now - at)) -le 120000 ] || exit "$code"
   if [ -n "$cwd" ] && ! cd "$cwd" 2>/dev/null; then
@@ -115,7 +142,7 @@ while :; do
     echo "claude-run: started as claude-as: its own key stays the login (no key login over it)" >&2
   elif [ -n "$want_login" ]; then
     if command -v jq >/dev/null 2>&1 && [ -r "$keys_file" ]; then
-      login_token=$(jq -r --arg l "$want_login" '[.. | objects | select((.label? == $l) and ((.token? | type) == "string"))][0].token // empty' "$keys_file" 2>/dev/null)
+      login_token=$(key_token "$want_login" "$keys_file")
     fi
     if [ -n "$login_token" ]; then
       login_key=$want_login

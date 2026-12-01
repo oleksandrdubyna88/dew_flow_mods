@@ -121,9 +121,15 @@ at `wsl --shutdown`). The readings, probe marks and the sessions on each key are
 - **Claude's own limit** (1.15.1): when your normal login is at its own 5-hour wall, Claude Code stops every prompt itself, even in a
   session on a key with room (it checks the logged-in account). A session on keys started with `claude-run` then restarts by itself
   on a key as its login (the starter reads the token from the keys file), says `restored on key …` and sends `продолжай автономно`.
-  It waits while background work runs. A later `restart now` goes back to the normal login. Without the starter: start Claude as
+  It waits while background work runs. A later `restart now` keeps the key login (1.15.2). Without the starter: start Claude as
   `claude-as <key>`. Not on Windows yet. As with `claude-as`, the key's token is then in Claude's environment, so its own
   commands (Bash, MCP servers) inherit it.
+- **A key login moves on** (1.15.2): on an organization login the engine's security mod hides the model requests from mods, so
+  keys work there only as the login. Start Claude on a key with `claude-run --key <label>` (or `claude --key <label>` through the
+  alias), or let the limit restart above put it on one. At that key's own limit the session restarts on another key (never the
+  same one), says `restored on key …` and sends `продолжай автономно`. With the login list on `auto`, a key login under 5% left
+  moves to a key with 5% or more when the session is quiet (no continue prompt). The session holds its key's place, so the cap
+  of 3 (then 6) counts it. The limit is read from the transcript (the engine skips the mod's `classic` hooks on such logins).
 - The order: keys with no reading, then the most left; a tie goes to fewer sessions, then the file order.
 - A session of another user or another WSL distribution counts while it renews its entry (every minute; 3 minutes of lease).
 - After the update, restart the sessions still on 1.13 (their entries are in their own user's store); `auto on` (1.13.3) does it.

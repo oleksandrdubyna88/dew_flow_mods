@@ -4,8 +4,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { LIMIT_NO_STARTER, LIMIT_ON_KEY, LIMIT_RESTART_NOTE, LIMIT_WAITS_NOTE, isLimitStopSignal, limitStop, noteStop, noteToolName, resetAuto } from '../hooks/auto-restart'
-import { resetKeysProcess } from '../hooks/keys'
+import { LIMIT_KEY_NONE, LIMIT_MOVE_NOTE, LIMIT_NO_STARTER, LIMIT_RESTART_NOTE, LIMIT_WAITS_NOTE, LOW_MOVE_NOTE, autoTick, isLimitStopSignal, lastLimitEntry, limitStop, noteStop, noteToolUse, noteTurnEnd, noteTurnStart, resetAuto, scanLimit } from '../hooks/auto-restart'
+import { keysTick, noteKeysTurn, resetKeysProcess, startKeysTurn } from '../hooks/keys'
 import { resetKeysStore } from '../hooks/keys-store'
 import { resetPlatform } from '../hooks/platform'
 import { CONTINUE_TEXT, currentRestart, detectStarter, setRestartBusy } from '../hooks/restart'
@@ -46,7 +46,7 @@ const modOf = (w: World): EngineInterface => {
   const state = new Map<string, { value: unknown; version: number }>()
   const fake = {
     plugin: { root: '/plugin' },
-    session: { id: async () => 'sess-l', root: async () => '/work/repo', turns: async () => 3, info: async () => ({ platform: 'linux', state: { status: 'idle' } }) },
+    session: { id: async () => 'sess-l', root: async () => '/work/repo', turns: async () => 3, info: async () => ({ platform: 'linux', state: { status: 'idle' }, transcriptPath: '/t.jsonl' }) },
     process: {
       hookEnv: async () => ({ CLAUDE_PID: '4242' }),
       run: async (argv: string[]) => (argv[0] === 'ps' ? { exitCode: w.ps === '' ? 1 : 0, stdout: w.ps, stderr: '' } : Promise.reject(new Error(`unexpected ${argv[0]}`))),
@@ -124,19 +124,49 @@ test('L2 a background task in the engine\'s last list holds it too', async () =>
   expect(w.commands).toEqual([])
 })
 
-test('L3 after the restart on a key: the variable leaves, "restored on key" is told, the continue prompt is sent once; never a second limit restart', async () => {
+test('L3 after a limit move to a key: the variables leave, "restored on key" is told, the continue prompt is sent once; at that key\'s limit it moves on to another key', async () => {
   const w = worldOf()
   w.env.set('AGENT_MODELS_RESUMED', 'sess-l')
   w.env.set('AGENT_MODELS_LOGIN_KEY', 'k4')
+  w.env.set('AGENT_MODELS_GO_ON', '1')
   const $ = await fresh(w)
   expect(w.env.has('AGENT_MODELS_LOGIN_KEY')).toBe(false)
+  expect(w.env.has('AGENT_MODELS_GO_ON')).toBe(false)
   expect((await currentRestart($)).run).toMatchObject({ run: RUN, loginKey: 'k4' })
   expect(w.toasts.some(t => /restored in repo on key k4$/.test(t))).toBe(true)
   await new Promise<void>(r => void Promise.resolve().then(() => r()))
   expect(w.submits).toEqual([CONTINUE_TEXT])
+  await limitStop($, false, w.now + 3_600_000)
+  expect(w.commands).toEqual(['exit']) // R2: the picked key k4 is never chosen again
+  expect(JSON.parse(w.files.get(MARKER) ?? '{}')).toMatchObject({ login: 'k1', goOn: true })
+  expect(w.toasts).toContain(LIMIT_MOVE_NOTE('k4', 'k1'))
+  expect((w.store.get('keys/reading/k4') as { out?: { until?: number } } | undefined)?.out?.until).toBe(w.now + 3_600_000) // R1: out until the transcript's reset
+})
+
+test('R1 a key login at its limit with no other key: no key left is told and nothing ends; with no reset known the key is out for an hour', async () => {
+  const w = worldOf()
+  w.files.set(KEYS_FILE, JSON.stringify([{ label: 'k4', account: 'b@x', token: 'tok-four' }]))
+  w.env.set('AGENT_MODELS_RESUMED', 'sess-l')
+  w.env.set('AGENT_MODELS_LOGIN_KEY', 'k4')
+  const $ = await fresh(w)
   await limitStop($)
   expect(w.commands).toEqual([])
-  expect(w.toasts).toContain(`agent-models: ${LIMIT_ON_KEY}`)
+  expect(w.toasts.some(x => x.startsWith(`agent-models: ${LIMIT_KEY_NONE('k4', '')}`.slice(0, 40)))).toBe(true)
+  expect((w.store.get('keys/reading/k4') as { out?: { until?: number } } | undefined)?.out?.until).toBe(w.now + 3_600_000)
+})
+
+test('R2 a restart on a key with no goOn (a version or 5% restart): restored on key, no continue prompt; the session holds the key (S1)', async () => {
+  const w = worldOf()
+  w.env.set('AGENT_MODELS_RESUMED', 'sess-l')
+  w.env.set('AGENT_MODELS_LOGIN_KEY', 'k4')
+  const $ = await fresh(w)
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect(w.submits).toEqual([])
+  expect(w.toasts.some(x => /on key k4$/.test(x))).toBe(true)
+  expect(w.store.get('keys/session/sess-l')).toMatchObject({ key: 'k4' })
+  w.store.delete('keys/session/sess-l') // a lapse: the tick takes it again
+  for (let i = 0; i < 30; i += 1) await keysTick($)
+  expect(w.store.get('keys/session/sess-l')).toMatchObject({ key: 'k4' })
 })
 
 test('L4 the signal: rate_limit, the last answer not the keys\' own 429, and the text naming a usage limit', () => {
@@ -151,10 +181,75 @@ test('L5 a background-type tool since the last list holds a limit restart until 
   const w = worldOf()
   const $ = await fresh(w)
   await noteStop($, { background_tasks: [], session_crons: [] })
-  noteToolName('CronCreate')
+  noteToolUse('CronCreate', {}, w.now)
   await limitStop($)
   expect(w.commands).toEqual([])
   await noteStop($, { background_tasks: [], session_crons: [] })
   await limitStop($, true) // the waiting one goes now
   expect(w.commands).toEqual(['exit'])
+})
+
+const limitLine = (at: number, extra: Record<string, unknown> = {}) => JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached', quotaLimits: { resetsAt: 20_000, rateLimitType: 'five_hour' }, ...extra })
+
+test('T1 the transcript\'s limit entry: the last assistant entry of the turn with usage_limit_reached; another entry, a sidechain or an older turn is not', () => {
+  const now = 10_000_000
+  expect(lastLimitEntry([JSON.stringify({ type: 'user', timestamp: new Date(now).toISOString() }), limitLine(now)].join('\n'), now)).toEqual({ resetsAt: 20_000_000 })
+  expect(lastLimitEntry(limitLine(now, { quotaLimits: undefined }), now)).toEqual({})
+  expect(lastLimitEntry(JSON.stringify({ type: 'assistant', timestamp: new Date(now).toISOString(), message: { content: [] } }), now)).toBeNull()
+  expect(lastLimitEntry(limitLine(now - 60_000), now)).toBeUndefined() // an earlier turn's
+  expect(lastLimitEntry(limitLine(now, { isSidechain: true }), now)).toBeUndefined()
+  expect(lastLimitEntry('{"type":"assi', now)).toBeUndefined()
+})
+
+test('T2 a main turn that did not answer and whose transcript holds the limit entry restarts on a key (no StopFailure needed)', async () => {
+  const w = worldOf()
+  const $ = await fresh(w)
+  await noteTurnStart($)
+  w.files.set('/t.jsonl', limitLine(w.now) + '\n')
+  await scanLimit($)
+  expect(w.commands).toEqual(['exit'])
+  expect(JSON.parse(w.files.get(MARKER) ?? '{}')).toMatchObject({ login: 'k4', goOn: true })
+})
+
+test('O1 no Stop list in this process (the guard): a cron made holds the limit restart; an MCP call alone does not', async () => {
+  const w = worldOf()
+  const $ = await fresh(w)
+  noteToolUse('mcp__jira__get', {}, w.now)
+  noteToolUse('CronCreate', {}, w.now)
+  await limitStop($)
+  expect(w.commands).toEqual([])
+  expect(w.toasts).toContain(`agent-models: ${LIMIT_WAITS_NOTE('a cron was made in this session (it may fire)')}`)
+  const v = worldOf()
+  const $v = await fresh(v)
+  noteToolUse('mcp__jira__get', {}, v.now)
+  noteToolUse('ScheduleWakeup', { delaySeconds: 60 }, v.now - 200_000) // its time is past
+  await limitStop($v)
+  expect(v.commands).toEqual(['exit'])
+})
+
+const lowWorld = (isAuto: boolean) => {
+  const w = worldOf()
+  w.env.set('AGENT_MODELS_LOGIN_KEY', 'k4')
+  w.store.set('keys/mode/sess-l', { pick: null, auto: isAuto })
+  w.store.set('keys/reading/k4', { at: w.now, fiveHour: { used: 97 } })
+  w.store.set('keys/reading/k1', { at: w.now, fiveHour: { used: 10 } })
+  return w
+}
+
+test('F2 a hidden key login under 5% left moves to a key with 5% or more when quiet, only with auto on, with no continue prompt', async () => {
+  for (const isAuto of [true, false]) {
+    const w = lowWorld(isAuto)
+    const $ = await fresh(w)
+    startKeysTurn('t1')
+    await noteKeysTurn($, { turnId: 't1', reason: 'answer', usage: {} }) // an answer with no request seen: the guard hides them
+    noteTurnEnd(w.now - 200_000)
+    for (let i = 0; i < 300; i += 1) await autoTick($, undefined)
+    if (isAuto) {
+      expect(w.commands).toEqual(['exit'])
+      const marker = JSON.parse(w.files.get(MARKER) ?? '{}') as Record<string, unknown>
+      expect(marker).toMatchObject({ login: 'k1' })
+      expect(marker.goOn).toBeUndefined()
+      expect(w.toasts).toContain(LOW_MOVE_NOTE('k4', 'k1'))
+    } else expect(w.commands).toEqual([])
+  }
 })

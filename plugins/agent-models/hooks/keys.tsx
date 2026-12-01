@@ -17,7 +17,7 @@ import type { EngineInterface, HttpInit } from 'claude-code'
 import type { KeyReadingView, KeyRowView, KeysView, KeysFolderView } from '../types'
 import {
   ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
-  parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
+  OUT_FALLBACK_MS, parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import { clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, liveCounts as countLive, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
 import { isWindows } from './platform'
@@ -189,9 +189,11 @@ async function probe($: EngineInterface, key: Key): Promise<number | undefined> 
       headers: withKey({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, key.token),
       body: JSON.stringify({ model: PROBE_MODEL, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
     })
+    probeFailed = false
     if (r.status === 200 || r.status === 429) await noteAnswer($, key, r.status, r.headers, true, now)
     return r.status
   } catch {
+    probeFailed = true // 1.15.2: told once by the 5% move of a key login
     return undefined // a failed probe is no reading, never an out
   } finally {
     await clearProbing($, f, key.label).catch(() => undefined)
@@ -234,7 +236,7 @@ function tellKey($: EngineInterface, sid: string, label: string, text?: string):
 }
 
 /** The next key for this session in `auto`: probes the stale candidates first (once across sessions), then takes one. */
-async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>): Promise<Key | undefined> {
+async function probeStale($: EngineInterface, keys: readonly Key[], exclude: ReadonlySet<string>): Promise<void> {
   const now = await $.clock.now()
   const fp = await folderNow($)
   for (const k of keys) {
@@ -242,6 +244,10 @@ async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], ex
     const r = await readingOf($, k.label)
     if (!isOut(r, now, tokenHash(k.token)) && (r === undefined || now - r.at > STALE_MS)) await probe($, k)
   }
+}
+
+async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>): Promise<Key | undefined> {
+  await probeStale($, keys, exclude)
   const f = await folderNow($)
   const base = baseExclude(f, keys)
   const tried = new Set([...exclude, ...base])
@@ -347,6 +353,7 @@ export async function keysTick($: EngineInterface): Promise<void> {
     leaseTicks += 1
     if (leaseTicks < LEASE_TICKS) return
     leaseTicks = 0
+    await keepLoginKey($) // 1.15.2: a key login holds its key's place (taken again when its entry is missing)
     const isWin = await isWindows($) // 1.15.0: on Windows every entry lives by its lease, the personal ones too
     if (usedFolder.size === 0 || (!isWin && ![...usedFolder.values()].some(x => x.kind === 'shared'))) return // nothing to renew, no clock
     const now = await $.clock.now()
@@ -372,6 +379,9 @@ export function resetKeysProcess(): void {
   lastTurnSawEngine = undefined
   everSawEngine = false
   lastModelStatus = 'none'
+  loginHeld = undefined
+  probeFailed = false
+  probeTold = false
   folderCache = undefined
   usedFolder = new Map()
   fileCache = undefined
@@ -482,6 +492,101 @@ export async function keyLoginTarget($: EngineInterface): Promise<{ label: strin
   return { label: chosen.label, keysFile: await keysPath($) }
 }
 
+// --- 1.15.2: a key login (the starter logged this process in with a key) ---
+
+let loginHeld: string | undefined // the key this process is logged in with (the starter's AGENT_MODELS_LOGIN_KEY)
+let probeFailed = false // the last probe was refused or failed
+let probeTold = false
+export const PROBE_REFUSED = 'agent-models: a key probe was refused in this session — the 5% move of a key login cannot read the keys'
+export const loginKeyHeld = (): string | undefined => loginHeld
+
+/** The starter logged this process in with `label`: the session holds that key's place (the cap counts it although the mod sees no request). Never rejects. */
+export async function holdLoginKey($: EngineInterface, label: string): Promise<void> {
+  loginHeld = label
+  await keepLoginKey($)
+}
+
+/** Takes the held login key again when this process's own entry is not on it (a failed take, a lapse, a move held back). Never rejects. */
+export async function keepLoginKey($: EngineInterface): Promise<void> {
+  try {
+    if (loginHeld === undefined) return
+    const sid = await $.session.id()
+    const f = await folderNow($)
+    usedFolder = new Map([...usedFolder, [sid, f]]) // the tick renews its lease
+    if (await isMine($, await getSession($, f, sid), loginHeld)) return
+    const file = await loadKeys($)
+    if ('error' in file) return
+    await takeKey($, sid, loginHeld, file.keys) // over the cap: the session still runs on it; tried again each minute
+  } catch {
+    // the next minute tries again
+  }
+}
+
+/** The stopped login key is out: until `until` (the transcript's reset), else as one probe of it says (a 429's headers), else for an hour. Never rejects. */
+export async function markKeyOut($: EngineInterface, label: string, until?: number): Promise<void> {
+  try {
+    const file = await loadKeys($)
+    if ('error' in file) return
+    const key = file.keys.find(k => k.label === label)
+    if (key === undefined) return
+    const now = await $.clock.now()
+    const isKnown = until !== undefined && until > now
+    if (!isKnown && (await probe($, key)) === 429) return // its headers wrote the out with the reset
+    const end = isKnown ? until : now + OUT_FALLBACK_MS
+    await writeReading($, label, (prev, at) => ({ ...(prev ?? {}), at, out: { reason: 'rate_limit' as const, until: end, tokenHash: tokenHash(key.token), since: at } }), true)
+  } catch {
+    // no out written: the move still never chooses this key (it is excluded)
+  }
+}
+
+/**
+ * The key a key login moves to: never `from`; chosen and taken by the usual rules (stale candidates probed first). `onlyHigh` (the
+ * 5% move): only a key whose reading shows 5% or more. `none`: why no key can be used.
+ */
+export async function moveTarget($: EngineInterface, from: string, onlyHigh = false): Promise<{ label: string; keysFile: string } | { none: string }> {
+  const sid = await $.session.id()
+  const file = await loadKeys($)
+  if ('error' in file) return { none: file.error }
+  const exclude = new Set([from])
+  if (onlyHigh) {
+    await probeStale($, file.keys, exclude)
+    for (const k of file.keys) if (!(await isConfirmedHigh($, k.label))) exclude.add(k.label)
+  }
+  const next = await nextKey($, sid, file.keys, exclude)
+  if (next === undefined || !isFileLabel(next.label)) return { none: noKeyLeft(await soonestReset($, file.keys)) }
+  return { label: next.label, keysFile: await keysPath($) }
+}
+
+/** Whether the login key has under 5% left (its reading probed when over 10 minutes old, from any session); undefined: not known. Never rejects. */
+export async function isLoginKeyLow($: EngineInterface, label: string): Promise<boolean | undefined> {
+  try {
+    const file = await loadKeys($)
+    if ('error' in file) return undefined
+    const key = file.keys.find(k => k.label === label)
+    if (key === undefined) return undefined
+    let r = await readingOf($, label)
+    if (r === undefined || (await $.clock.now()) - r.at > STALE_MS) {
+      await probe($, key)
+      if (probeFailed && !probeTold) probeTold = note($, PROBE_REFUSED)
+      r = await readingOf($, label)
+    }
+    const now = await $.clock.now()
+    return leftOf(r, now) === undefined ? undefined : isLow(r, now)
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether this session's requests are hidden from the mod and its login list is on auto (the 5% move of a key login acts only then). */
+export async function isHiddenAuto($: EngineInterface): Promise<boolean> {
+  try {
+    if ((await read($, keysView)).hidden !== true) return false
+    return (await modeFor($, await $.session.id())).auto === true
+  } catch {
+    return false
+  }
+}
+
 /** Whether the main turn now (or the last one) saw a model request reach this mod; undefined when no turn was heard. */
 export const turnSawModelRequest = (): boolean | undefined => turn?.sawEngine ?? lastTurnSawEngine
 
@@ -564,7 +669,7 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
   try {
     await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))
     const sid = await $.session.id()
-    await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid)
+    if (loginHeld === undefined) await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid) // 1.15.2: a key login keeps its key's place
   } catch {
     // the state or the store refused: the next turn decides again
   }

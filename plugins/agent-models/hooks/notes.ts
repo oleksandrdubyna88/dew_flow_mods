@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 export const NOTE_MS = 15_000
 /** This mod's version, equal to plugin.json (tools/mod-version.test.mjs holds them equal): read with no file read at the start. */
-export const MOD_VERSION = '1.15.1'
+export const MOD_VERSION = '1.15.2'
 const SEEN_KEY = 'notes/seenVersion'
 const MAX_LINES = 4
 
@@ -34,6 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
+  ['1.15.2', 'keys: a key login moves to the next key at its limit or under 5% left, and goes on'],
   ['1.15.1', 'keys: under 5% left auto switches; at Claude\'s own limit the session restarts on a key and goes on'],
   ['1.15.0', 'Windows: restart (PowerShell starter), auto restart, keys and the shared folder C:\\ProgramData\\claude-keys'],
   ['1.14.0', 'keys: the shared folder /home/claude-keys by default; 3 sessions per key, 6 when none has room'],

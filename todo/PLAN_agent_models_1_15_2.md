@@ -94,8 +94,8 @@ right key and says continue" ("тоесть оно делает тоже сам�
   `goOn`; `exit` runs; with every key out it says `no key left` and ends nothing.
 - **R2** a picked login key at its limit is never chosen again; the continue prompt only with `goOn`.
 - **S4** the starter passes `AGENT_MODELS_GO_ON` only with `goOn`, and `--key <label>` starts on that key's token (never printed).
-- **F2** a hidden key login: the probe runs every 10 minutes; under 5% with a high key, `auto` on and quiet → the restart; `auto` off,
-  a turn running, or no high key → nothing.
+- **F2** a hidden key login: under 5% with a high key, `auto` on and quiet → the restart (no continue prompt); `auto` off → nothing.
+- **T1, T2** the transcript's limit entry is read and starts the move; **O1** with no Stop list a cron holds it, an MCP call does not.
 - **S1** after a restart on a key the session holds that key (its entry); the tick renews it and takes it again when it is missing;
   the hidden-turn step keeps it.
 
