@@ -226,7 +226,7 @@ $saved = @{} # the value each one had in the calling shell; $null: it was not se
 foreach ($v in $vars) { $saved[$v] = [Environment]::GetEnvironmentVariable($v) }
 function Set-Var([string]$k, [string]$v) {
   # 1.15.3: a method call, not Set-Item: Module Logging would record the value (a token) as the cmdlet's parameter
-  if ([string]::IsNullOrEmpty($v)) { [Environment]::SetEnvironmentVariable($k, $null) } else { [Environment]::SetEnvironmentVariable($k, $v) }
+  if ([string]::IsNullOrEmpty($v)) { [Environment]::SetEnvironmentVariable($k, [NullString]::Value) # a real null: PowerShell turns $null into "" for a .NET string, and PowerShell 7 keeps an empty variable } else { [Environment]::SetEnvironmentVariable($k, $v) }
 }
 
 $cur = @($rest)
