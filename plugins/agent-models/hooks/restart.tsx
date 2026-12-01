@@ -10,6 +10,8 @@ import type { EngineInterface } from 'claude-code'
 
 import type { RestartRun, RestartView } from '../types'
 import { isNewer, note } from './notes'
+import { homeOf, isWindows, powershellPath, runPowershell, runtimeDir, toSlash } from './platform'
+import { parentPid, processInfo } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 
 const restartRun = atom({ plugin: 'agent-models', key: 'restartRun' } as const, null as RestartRun)
@@ -76,8 +78,7 @@ export async function currentRestart($: EngineInterface): Promise<{ run: Restart
 
 export { isNewer } // 1.13.2: it lives in notes.ts
 
-/** The parent pid of a process from its `/proc/<pid>/stat` text (field 4, after the last `)`). */
-export const parentPid = (stat: string): string | undefined => stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/)[1]
+export { parentPid } // 1.15.0: it lives in procs.ts
 
 /**
  * At the session start and the first draw: is this Claude the starter's direct child? Then keep the run id. Either way the two
@@ -98,8 +99,10 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     await $.env.set('AGENT_MODELS_PREV_RUN', undefined).catch(() => undefined)
     try {
       const pid = (await $.process.hookEnv()).CLAUDE_PID
-      const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
-      if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) {
+      const info = pid === undefined ? undefined : await processInfo($, pid) // 1.15.0: /proc on Linux, Win32_Process on Windows
+      if (pid !== undefined && info === undefined) throw new Error(`this Claude (pid ${pid}) is not visible`) // it runs: its facts must be there
+      const parent = info?.parent
+      if (/^[0-9a-f]{8,64}$/.test(run) && parent !== undefined && parent === runPid) {
         await update($, restartRun, () => (prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { run, prev } : { run })) // 1.13.3: the run it follows
         await labelAuto($) // 1.13.3: the button's label from the start (never rejects)
         if (resumed !== undefined && resumed !== '' && isInteractive) note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
@@ -116,17 +119,12 @@ export async function detectStarter($: EngineInterface): Promise<void> {
 
 /** 1.13.2: the message after a restart: the session's short id and its folder. */
 export const restoredNote = (sid: string, root: string): string =>
-  `restart: session ${sid.slice(0, 8)} restored in ${root.replace(/\/$/, '').split('/').pop() || root}`
+  `restart: session ${sid.slice(0, 8)} restored in ${root.replace(/[\\/]$/, '').split(/[\\/]/).pop() || root}`
 
 async function restoredText($: EngineInterface, sid: string): Promise<string> {
   return restoredNote(sid, await $.session.root().catch(() => ''))
 }
 
-async function homeOf($: EngineInterface): Promise<string> {
-  const home = await $.env.get('HOME')
-  if (home === undefined || home === '') throw new Error('HOME is not set')
-  return home.replace(/\/$/, '')
-}
 
 /** What a minute check found: `needs` the button's mark (undefined: nothing newer), `what` the message's name for it. */
 export type RestartCheck = { needs?: string; what?: string }
@@ -138,13 +136,32 @@ export async function installedNeeds($: EngineInterface): Promise<RestartCheck> 
     const manifest = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version?: string }
     loaded = { claude: (await $.session.version()).version, mod: manifest.version }
   }
-  const link = await $.process.run(['readlink', '-f', `${home}/.local/bin/claude`], { timeoutMs: 5000 }).catch(() => undefined)
-  const linked = link?.exitCode === 0 ? /\/versions\/(\d[^/\s]*)\s*$/.exec(link.stdout)?.[1] : undefined
+  const linked = (await isWindows($)) ? await windowsClaudeVersion($, home) : await linkedVersion($, home)
   if (isNewer(linked, loaded.claude)) return { needs: `${RESTART_LABEL} ↑ ${linked}`, what: `Claude Code ${linked}` }
   const record = JSON.parse(String(await $.fs.read(`${home}/.claude/plugins/installed_plugins.json`).catch(() => '{}'))) as { plugins?: Record<string, { version?: string }[]> }
   const installed = record.plugins?.[PLUGIN_ID]?.[0]?.version
   if (isNewer(installed, loaded.mod)) return { needs: `${RESTART_LABEL} ↑ mod ${installed}`, what: `agent-models ${installed}` }
   return {}
+}
+
+/** Linux: the version the launcher link points at (`~/.local/bin/claude` → `…/versions/<v>`). */
+async function linkedVersion($: EngineInterface, home: string): Promise<string | undefined> {
+  const link = await $.process.run(['readlink', '-f', `${home}/.local/bin/claude`], { timeoutMs: 5000 }).catch(() => undefined)
+  return link?.exitCode === 0 ? /\/versions\/(\d[^/\s]*)\s*$/.exec(link.stdout)?.[1] : undefined
+}
+
+let exeSeen: { size: number; mtimeMs: number; version: string | undefined } | undefined
+
+/** 1.15.0, Windows: `claude.exe` is a real file (no link); when its size or time changed, `claude.exe --version` once. */
+async function windowsClaudeVersion($: EngineInterface, home: string): Promise<string | undefined> {
+  const exe = `${home}/.local/bin/claude.exe`
+  const st = await $.fs.stat(exe).catch(() => undefined)
+  if (st === undefined) return undefined
+  if (exeSeen !== undefined && exeSeen.size === st.size && exeSeen.mtimeMs === st.mtimeMs) return exeSeen.version
+  const r = await $.process.run([exe.replace(/\//g, '\\'), '--version'], { timeoutMs: 10_000 }).catch(() => undefined)
+  const version = r?.exitCode === 0 ? /(\d+\.\d+\.\d+)/.exec(r.stdout)?.[1] : undefined
+  exeSeen = { size: st.size, mtimeMs: st.mtimeMs, version }
+  return version
 }
 
 /** Every minute (the 2 s tick calls it): the mark and its message; the check's result (1.13.3: for the auto restart), else undefined (no check this tick, or a failed one). Never rejects. */
@@ -218,8 +235,7 @@ export type PreparedRestart = { path: string; text: string }
 
 /** The marker's path and text, read before the last checks (so the gap from them to the exit is one write). Rejects on a read that fails. */
 export async function prepareRestart($: EngineInterface, run: string, now: number): Promise<PreparedRestart> {
-  const base = ((await $.env.get('XDG_RUNTIME_DIR')) || undefined) ?? `${await homeOf($)}/.cache` // empty counts as unset, as in the starter
-  const path = `${base.replace(/\/$/, '')}/agent-models/restart/${run}.json`
+  const path = `${await runtimeDir($)}/restart/${run}.json` // 1.15.0: %LOCALAPPDATA%\agent-models on Windows, as the PowerShell starter
   const marker = {
     sessionId: await $.session.id(),
     cwd: await $.session.root(), // the project root: a shell `cd` does not move it, and the transcript is found from it
@@ -257,10 +273,17 @@ type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
 // bin/claude-run-setup.sh (run with real arguments: no shell text is built), or the same call is copied as one line to paste.
 export const SETUP_ROW = (rc: string) => `set up: add claude-run to ${rc}`
 export const COPY_ROW = 'copy the lines (to run in a terminal)'
-export const WINDOWS_ROW = 'Windows (PowerShell): not yet — restart runs on Linux and WSL'
+export const WINDOWS_ROW = 'Windows: open this list in Claude on Windows to set up the PowerShell profile' // 1.15.0
+export const PS_SETUP_ROW = 'set up: add claude-run to the PowerShell profile'
+export const PS_COPY_ROW = 'copy the PowerShell line (to run in PowerShell)'
+export const AFTER_PS_SETUP = 'open a new PowerShell window and start claude; restart works there'
+export const policyNote = (policy: string): string => `PowerShell scripts are off (${policy}): run  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned  first`
 export const AFTER_SETUP = 'open a new terminal and start claude; restart works there'
 const MARKETPLACE_SUB = 'plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin'
 export const MARKETPLACE_BIN = `.claude/${MARKETPLACE_SUB}` // under HOME; under $CLAUDE_CONFIG_DIR when that is set
+
+/** 1.15.0: a PowerShell word in single quotes (a quote inside is doubled). */
+export const psWord = (s: string): string => `'${s.replace(/'/g, "''")}'`
 
 /** A shell word in single quotes, safe for any character. */
 export const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -272,13 +295,48 @@ export const NO_MARKETPLACE = `restart: set up needs the dew-flow-mods marketpla
  * may be older); the starter from the marketplace clone, the one stable path that follows updates (this mod's own folder is a
  * versioned cache an update removes). No marketplace starter: undefined.
  */
-async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string }> {
+async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string; profiles?: string[] }> {
   const home = await homeOf($)
-  const { rc, short } = await rcOf($, home)
-  const config = ((await $.env.get('CLAUDE_CONFIG_DIR')) || undefined)?.replace(/\/$/, '') ?? `${home}/.claude`
-  const starter = `${config}/${MARKETPLACE_SUB}/claude-run.sh`
+  const isWin = await isWindows($)
+  const config = toSlash(((await $.env.get('CLAUDE_CONFIG_DIR')) || undefined) ?? `${home}/.claude`).replace(/\/$/, '')
+  const starter = `${config}/${MARKETPLACE_SUB}/${isWin ? 'claude-run.ps1' : 'claude-run.sh'}`
   const isThere = await $.fs.exists(starter).catch(() => false)
-  return { rc, short, setup: `${$.plugin.root.replace(/\/$/, '')}/bin/claude-run-setup.sh`, starter: isThere ? starter : undefined }
+  const root = toSlash($.plugin.root).replace(/\/$/, '')
+  if (isWin) {
+    const profiles = await profilesOf($)
+    return { rc: profiles[0] ?? '', short: 'the PowerShell profile', setup: `${root}/bin/claude-run-setup.ps1`, starter: isThere ? starter : undefined, profiles }
+  }
+  const { rc, short } = await rcOf($, home)
+  return { rc, short, setup: `${root}/bin/claude-run-setup.sh`, starter: isThere ? starter : undefined }
+}
+
+const win = (p: string): string => p.replace(/\//g, '\\')
+
+/** 1.15.0: each PowerShell host's own profile (`$PROFILE.CurrentUserAllHosts`: Documents may be in OneDrive); `pwsh` only when it really runs. */
+async function profilesOf($: EngineInterface): Promise<string[]> {
+  const found: string[] = []
+  const ask = async (argv: string[]) => {
+    const r = await $.process.run([...argv, '-NoProfile', '-NonInteractive', '-Command', '$PROFILE.CurrentUserAllHosts'], { timeoutMs: 10_000 }).catch(() => undefined)
+    const path = r?.exitCode === 0 ? r.stdout.trim().split(/\r?\n/)[0] : undefined
+    if (path !== undefined && /^[A-Za-z]:\\/.test(path) && !found.includes(path)) found.push(path)
+  }
+  await ask([await powershellPath($)])
+  await ask(['pwsh.exe'])
+  return found
+}
+
+let policyCache: { at: number; policy: string | undefined } | undefined
+
+/** 1.15.0: the effective execution policy when it blocks a profile (`Restricted`, `AllSigned`, or none set: Restricted on Windows clients); undefined when scripts run or it cannot be read. Asked once a minute. */
+export async function blockingPolicy($: EngineInterface): Promise<string | undefined> {
+  if (!(await isWindows($))) return undefined
+  const now = await $.clock.now()
+  if (policyCache !== undefined && now - policyCache.at < 60_000) return policyCache.policy
+  const r = await runPowershell($, 'Get-ExecutionPolicy', {}, undefined, 10_000).catch(() => undefined)
+  const value = r?.exitCode === 0 ? r.stdout.trim() : ''
+  const policy = /^(Restricted|AllSigned|Undefined)$/i.test(value) ? value : undefined
+  policyCache = { at: now, policy }
+  return policy
 }
 
 /** The rc file the shell reads: zsh's `$ZDOTDIR/.zshrc` (else `~/.zshrc`), else `~/.bashrc`; the short name names it in the list. */
@@ -291,6 +349,10 @@ async function rcOf($: EngineInterface, home: string): Promise<{ rc: string; sho
 /** The one line that `copy` puts on the clipboard: the same call as `set up`. */
 export const setupLine = (p: { rc: string; setup: string; starter: string }): string =>
   `bash ${shellWord(p.setup)} ${shellWord(p.rc)} ${shellWord(p.starter)}`
+
+/** 1.15.0, Windows: the line to paste into PowerShell (each value single-quoted; the set-up runs past the execution policy). */
+export const psSetupLine = (p: { setup: string; profile: string; starter: string }): string =>
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${psWord(win(p.setup))} ${psWord(win(p.profile))} ${psWord(win(p.starter))}`
 
 export async function toggleRestartList($: EngineInterface, closeOthers: () => Promise<unknown>): Promise<void> {
   try {
@@ -317,6 +379,10 @@ export async function pressSetup($: EngineInterface): Promise<void> {
       return
     }
     say($, `setting up ${p.short}…`)
+    if (p.profiles !== undefined) {
+      await setupWindows($, p.setup, p.profiles, p.starter)
+      return
+    }
     const r = await $.process.run(['bash', p.setup, p.rc, p.starter], { timeoutMs: 10_000 })
     const word = r.stdout.trim()
     if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) {
@@ -331,12 +397,38 @@ export async function pressSetup($: EngineInterface): Promise<void> {
   }
 }
 
+/** 1.15.0, Windows: the set-up script for each host's profile; the first refusal (an execution policy) is said as the script says it. */
+async function setupWindows($: EngineInterface, setup: string, profiles: readonly string[], starter: string): Promise<void> {
+  if (profiles.length === 0) {
+    say($, 'restart: set up failed: no PowerShell profile path was found')
+    return
+  }
+  const done: string[] = []
+  for (const profile of profiles) {
+    const r = await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', win(setup), profile, win(starter)], { timeoutMs: 20_000 })
+    const word = r.stdout.trim()
+    if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) {
+      say($, `restart: set up of ${profile} failed: ${(r.stderr.trim() || `exit ${r.exitCode}`).split(/\r?\n/)[0]}`)
+      return
+    }
+    done.push(`${word} in ${profile}`)
+  }
+  say($, `${done.join('; ')} — ${AFTER_PS_SETUP}`)
+}
+
 /** `copy`: the setup call as one line on the clipboard, with what to do. Never rejects. */
 export async function pressCopy($: EngineInterface, surface?: RenderEvent['surface']): Promise<void> {
   try {
     const p = await setupPaths($)
     if (p.starter === undefined) {
       say($, NO_MARKETPLACE)
+      return
+    }
+    if (p.profiles !== undefined) {
+      const text = p.profiles.map(profile => psSetupLine({ setup: p.setup, profile, starter: p.starter ?? '' })).join('; ')
+      const r = await $.ui.copy({ text, surface })
+      const policy = await blockingPolicy($)
+      say($, r.isCopied ? `copied — paste into PowerShell, press Enter, then ${AFTER_PS_SETUP}${policy === undefined ? '' : ` (${policyNote(policy)})`}` : `restart: not copied (${r.reason})`)
       return
     }
     const r = await $.ui.copy({ text: setupLine({ ...p, starter: p.starter }), surface })
@@ -348,22 +440,31 @@ export async function pressCopy($: EngineInterface, surface?: RenderEvent['surfa
 
 export function restartList($: EngineInterface, e: RenderEvent, short: string) {
   const { Box, Button, Text } = $.ui.resolve(e)
+  const isWin = short === WINDOWS_SHORT // 1.15.0: restartRc names the PowerShell profile on Windows
+  const setupRow = isWin ? PS_SETUP_ROW : SETUP_ROW(short)
+  const copyRow = isWin ? PS_COPY_ROW : COPY_ROW
   return (
     <Box flexDirection="column">
-      <Button key="restart-setup" label={SETUP_ROW(short)} onPress={() => void pressSetup($)}>
-        <Text color={ACCOUNT_COLOR}>{SETUP_ROW(short)}</Text>
+      <Button key="restart-setup" label={setupRow} onPress={() => void pressSetup($)}>
+        <Text color={ACCOUNT_COLOR}>{setupRow}</Text>
       </Button>
-      <Button key="restart-copy" label={COPY_ROW} onPress={() => void pressCopy($, e.surface)}>
-        <Text>{COPY_ROW}</Text>
+      <Button key="restart-copy" label={copyRow} onPress={() => void pressCopy($, e.surface)}>
+        <Text>{copyRow}</Text>
       </Button>
-      <Text dimColor>{WINDOWS_ROW}</Text>
+      {isWin ? (policyCache?.policy === undefined ? null : <Text dimColor>{policyNote(policyCache.policy)}</Text>) : <Text dimColor>{WINDOWS_ROW}</Text>}
     </Box>
   )
 }
 
+export const WINDOWS_SHORT = 'the PowerShell profile'
+
 /** The rc file's short name for the list's first row, from the shell of this session. */
 export async function restartRc($: EngineInterface): Promise<string> {
   try {
+    if (await isWindows($)) {
+      void blockingPolicy($).catch(() => undefined) // the list's policy note (asked once a minute, never awaited by a draw)
+      return WINDOWS_SHORT
+    }
     return (await rcOf($, await homeOf($))).short
   } catch {
     return '~/.bashrc'

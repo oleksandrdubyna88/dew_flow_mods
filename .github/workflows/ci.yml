@@ -1,6 +1,6 @@
 name: ci
 
-# One workflow, four jobs, because the release gate (story 2.2) reads the `ci` run of an exact sha.
+# One workflow, five jobs, because the release gate (story 2.2) reads the `ci` run of an exact sha.
 # Triggers are `pull_request` and `push`, never `pull_request_target`: no job here gets a secret, and a pull request
 # from a fork runs fork code with a read-only token (and, by repository setting, only after approval).
 # Every action is pinned to a full commit sha, the tag in a comment. Every install is `npm ci --ignore-scripts`:
@@ -121,6 +121,25 @@ jobs:
         run: node .agents/conventions/tools/adapter-check.mjs
       - name: Pin check
         run: node .agents/conventions/tools/pin-check.mjs
+
+  # 1.15.0: the PowerShell scripts of the mod (the restart starter, its set-up, the keys sync) on a real Windows runner, under
+  # Windows PowerShell 5.1 and, where it runs, PowerShell 7. The fake claude.exe is built here with Add-Type: a real process, so the
+  # parent check and the argument passing are those of an exe. The real Claude is never reached; no login, no credential.
+  windows:
+    name: mods · windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install (no install script)
+        run: npm ci --ignore-scripts
+      - name: PowerShell scripts tests
+        run: node --test tools/claude-run-ps1.test.mjs
 
   workflows:
     name: workflows · actionlint

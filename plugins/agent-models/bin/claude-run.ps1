@@ -1,0 +1,210 @@
+# claude-run.ps1 (agent-models 1.15.0): starts Claude Code, and when the agent-models `restart` button asks for it, starts it
+# again resumed on the same session. The PowerShell twin of claude-run.sh, for Windows PowerShell 5.1 and PowerShell 7.
+# Make `claude` a function of it once (the `restart` list does this for you): the profile holds
+#   function claude { & '<plugin>\bin\claude-run.ps1' @args }
+# `claude-run claude-as <label> [args]` runs the long-lived-key starter instead of plain `claude`.
+#
+# It passes AGENT_MODELS_RUN (a random id for this launch) and AGENT_MODELS_RUN_PID (its own pid) to the child, and on a
+# resumed launch AGENT_MODELS_RESUMED (the session id it resumes), and on any restart AGENT_MODELS_PREV_RUN (the run id of the
+# launch before). The mod checks that it is this script's direct child. A press on `restart` writes
+# %LOCALAPPDATA%\agent-models\restart\<run id>.json ({ sessionId, cwd, at, turns }) and ends the session; this script then
+# resumes that session in that folder. No marker, a broken one, or one older than 2 minutes: it ends with Claude's code.
+#
+# There is no param() block on purpose: -p, -r and the other Claude flags stay in $args. The script runs in the person's own
+# shell, so the four variables are removed and the folder is restored in `finally`.
+# Known limit of Windows PowerShell 5.1 (not of this script): it drops an empty argument and does not escape an inner double quote.
+# AGENT_MODELS_RESTART_DIR replaces the marker folder (for tests only).
+
+$selfPath = $MyInvocation.MyCommand.Path
+$launch = (Get-Location).ProviderPath # relative path arguments are read against this folder, also after a restart moved away
+
+function Write-Err([string]$text) { [Console]::Error.WriteLine($text) }
+
+function Same-Path([string]$a, [string]$b) {
+  try {
+    return ([IO.Path]::GetFullPath($a) -ieq [IO.Path]::GetFullPath($b))
+  } catch {
+    return $false
+  }
+}
+
+$markerDir = $env:AGENT_MODELS_RESTART_DIR
+if ([string]::IsNullOrEmpty($markerDir)) { $markerDir = Join-Path (Join-Path $env:LOCALAPPDATA 'agent-models') 'restart' }
+try {
+  New-Item -ItemType Directory -Force -Path $markerDir -ErrorAction Stop | Out-Null
+} catch {
+  Write-Err "claude-run: cannot create $markerDir"
+  exit 2
+}
+
+# The real command: the first claude.exe (or claude-as exe or script) on PATH, never a function or an alias of this shell.
+$name = 'claude'
+$pre = @()
+$rest = @($args)
+if ($rest.Count -ge 1 -and [string]$rest[0] -ceq 'claude-as') {
+  if ($rest.Count -lt 2) { Write-Err 'claude-run: claude-as needs a label'; exit 2 }
+  $name = 'claude-as'
+  $pre = @([string]$rest[1])
+  $rest = if ($rest.Count -gt 2) { @($rest[2..($rest.Count - 1)]) } else { @() }
+}
+
+$real = $null
+if ($name -eq 'claude') {
+  $hit = Get-Command 'claude.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($hit) {
+    $real = $hit.Source
+  } else {
+    $other = Get-Command 'claude' -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $other) { Write-Err 'claude-run: claude.exe is not on PATH'; exit 127 }
+    if (Same-Path $other.Source $selfPath) {
+      Write-Err "claude-run: 'claude' on PATH is this script itself; put the real claude.exe first on PATH"
+      exit 2
+    }
+    Write-Err "claude-run: 'claude' on PATH is $($other.Source), not claude.exe. A .cmd or .ps1 puts another shell between claude-run and Claude, and the restart check then fails. Put the native claude.exe first on PATH."
+    exit 2
+  }
+} else {
+  $hit = Get-Command 'claude-as' -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $hit) { Write-Err 'claude-run: claude-as is not on PATH'; exit 127 }
+  if (Same-Path $hit.Source $selfPath) {
+    Write-Err "claude-run: 'claude-as' on PATH is this script itself; put the real claude-as first on PATH"
+    exit 2
+  }
+  if ($hit.Source -match '\.(cmd|bat)$') {
+    Write-Err "claude-run: 'claude-as' on PATH is $($hit.Source). A .cmd puts another shell between claude-run and Claude, and the restart check then fails. Use a claude-as.exe or claude-as.ps1."
+    exit 2
+  }
+  $real = $hit.Source
+}
+if (Same-Path $real $selfPath) {
+  Write-Err "claude-run: '$name' on PATH is this script itself; put the real claude first on PATH"
+  exit 2
+}
+
+# A path value that is relative gets the launch folder in front; a JSON value ({...}) or an absolute path stays.
+function Full-Path([string]$v) {
+  if ($v -eq '' -or $v.StartsWith('{')) { return $v }
+  try {
+    if ([IO.Path]::IsPathRooted($v)) { return $v }
+    return (Join-Path $launch $v)
+  } catch {
+    return $v # characters a path cannot hold (Windows PowerShell 5.1 throws): not a path, keep it as it is
+  }
+}
+
+# The arguments kept for a restart: the allow-list, with their values. A prompt, -p, -c, -r, --session-id, --fork-session and
+# anything else are dropped; an argument it does not know drops them all (a resume with no extra arguments is the safe one).
+function Get-SafeArgs([object[]]$in) {
+  $out = New-Object 'System.Collections.Generic.List[string]'
+  $n = $in.Count
+  $i = 0
+  while ($i -lt $n) {
+    $a = [string]$in[$i]
+    $i++
+    if ($a -ceq '--model' -or $a -ceq '--permission-mode') {
+      if ($i -ge $n) { break } # a flag with no value: keep what came before
+      $out.Add($a); $out.Add([string]$in[$i]); $i++
+    } elseif ($a -ceq '--add-dir' -or $a -ceq '--plugin-dir' -or $a -ceq '--settings' -or $a -ceq '--mcp-config') {
+      if ($i -ge $n) { break }
+      $out.Add($a); $out.Add((Full-Path ([string]$in[$i]))); $i++
+    } elseif ($a -clike '--model=*' -or $a -clike '--permission-mode=*') {
+      $out.Add($a)
+    } elseif ($a -clike '--add-dir=*' -or $a -clike '--plugin-dir=*' -or $a -clike '--settings=*' -or $a -clike '--mcp-config=*') {
+      $eq = $a.IndexOf('=')
+      $out.Add($a.Substring(0, $eq + 1) + (Full-Path $a.Substring($eq + 1)))
+    } elseif ($a -ceq '--dangerously-skip-permissions' -or $a -ceq '--verbose' -or $a -ceq '--debug') {
+      $out.Add($a)
+    } elseif ($a -ceq '-p' -or $a -ceq '--print' -or $a -ceq '-c' -or $a -ceq '--continue' -or $a -ceq '--fork-session') {
+      # dropped
+    } elseif ($a -clike '--resume=*' -or $a -clike '--session-id=*') {
+      # dropped
+    } elseif ($a -ceq '-r' -or $a -ceq '--resume' -or $a -ceq '--session-id') {
+      if ($i -lt $n -and -not ([string]$in[$i]).StartsWith('-')) { $i++ }
+    } elseif ($a.StartsWith('-')) {
+      return @() # unknown: keep none
+    } else {
+      # a prompt
+    }
+  }
+  return $out.ToArray()
+}
+
+function Now-Ms {
+  return [double](([DateTime]::UtcNow - (New-Object DateTime 1970, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc))).TotalMilliseconds)
+}
+
+$vars = 'AGENT_MODELS_RUN', 'AGENT_MODELS_RUN_PID', 'AGENT_MODELS_RESUMED', 'AGENT_MODELS_PREV_RUN'
+function Set-Var([string]$k, [string]$v) {
+  if ([string]::IsNullOrEmpty($v)) { Remove-Item -LiteralPath "Env:\$k" -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath "Env:\$k" -Value $v }
+}
+
+$cur = @($rest)
+$resumeId = '' # never one from the calling shell
+$prevRun = '' # the run id restarted after (the mod's loop guard)
+$resumed = $false
+$sid = ''
+$pushed = $false
+$code = 0
+try {
+  while ($true) {
+    $bytes = New-Object byte[] 8
+    $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $run = ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
+    $started = [Diagnostics.Stopwatch]::StartNew()
+    Set-Var 'AGENT_MODELS_RUN' $run
+    Set-Var 'AGENT_MODELS_RUN_PID' ([string]$PID)
+    Set-Var 'AGENT_MODELS_RESUMED' $resumeId
+    Set-Var 'AGENT_MODELS_PREV_RUN' $prevRun
+    $global:LASTEXITCODE = 0
+    & $real @pre @cur
+    $code = $global:LASTEXITCODE
+    if ($null -eq $code) { $code = 0 }
+    $marker = Join-Path $markerDir "$run.json"
+    if ($resumed -and $code -ne 0 -and $started.Elapsed.TotalSeconds -lt 5) {
+      $sidShown = if ($sid) { $sid } else { '?' }
+      Write-Err "claude-run: the resume of session $sidShown failed (code $code); start it by hand: claude --resume $sid"
+      exit $code
+    }
+    $text = ''
+    if ((Test-Path -LiteralPath $marker -PathType Leaf) -and ((Get-Item -LiteralPath $marker).Length -gt 0)) {
+      try { $text = [IO.File]::ReadAllText($marker, (New-Object Text.UTF8Encoding($false))) } catch { $text = '' }
+    }
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    if ($text -eq '') { exit $code }
+    $m = $null
+    try { $m = $text | ConvertFrom-Json } catch { $m = $null }
+    if ($null -eq $m) { exit $code }
+    $sid = ''
+    $mcwd = ''
+    $at = $null
+    $turns = 1
+    if ($m.sessionId -is [string] -and $m.sessionId -match '^[A-Za-z0-9-]+$') { $sid = $m.sessionId }
+    if ($m.cwd -is [string]) { $mcwd = $m.cwd }
+    if ($null -ne $m.at) { try { $at = [double]$m.at } catch { $at = $null } }
+    if ($null -ne $m.turns) { try { $turns = [double]$m.turns } catch { $turns = 1 } }
+    if ($sid -eq '' -or $null -eq $at -or ((Now-Ms) - $at) -gt 120000) { exit $code }
+    if ($mcwd -ne '') {
+      try {
+        if ($pushed) { Set-Location -LiteralPath $mcwd -ErrorAction Stop } else { Push-Location -LiteralPath $mcwd -ErrorAction Stop; $pushed = $true }
+      } catch {
+        Write-Err "claude-run: cannot go to the session folder '$mcwd'; start it by hand there: claude --resume $sid"
+        exit $code
+      }
+    }
+    $kept = @(Get-SafeArgs $cur)
+    if ($turns -eq 0) {
+      $cur = $kept
+      $resumeId = ''
+    } else {
+      $cur = @('--resume', $sid) + $kept
+      $resumeId = $sid # the mod tells "session ... restored"
+    }
+    $resumed = $true
+    $prevRun = $run
+    Write-Err "claude-run: restarting session $sid"
+  }
+} finally {
+  foreach ($v in $vars) { Remove-Item -LiteralPath "Env:\$v" -ErrorAction SilentlyContinue }
+  if ($pushed) { Pop-Location }
+}

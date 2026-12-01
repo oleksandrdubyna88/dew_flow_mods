@@ -15,6 +15,7 @@ import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
 import { autoButton, autoLabel, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { forgetSharedCheck, syncFolder } from './keys-store'
+import { isWindows, powershellPath } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
@@ -171,8 +172,12 @@ const SYNC_TIMEOUT_MS = 30_000
 async function runKeysSync($: EngineInterface): Promise<string> {
   try {
     const folder = await syncFolder($) // 1.14.0: the folder in use, or the set-up shared one before its first keys file (group-readable)
-    const env = { ...(await $.process.hookEnv()), ...(folder.kind === 'shared' ? { CLAUDE_KEYS_OUT: folder.dir } : {}) }
-    const r = await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env })
+    const isWin = await isWindows($) // 1.15.0: Windows runs the PowerShell port (never a `bash.exe`: on PATH it is WSL's)
+    const out: Record<string, string> = folder.kind === 'shared' ? { CLAUDE_KEYS_OUT: isWin ? folder.dir.replace(/\//g, '\\') : folder.dir } : {}
+    const env = { ...(await $.process.hookEnv()), ...out }
+    const r = isWin
+      ? await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${$.plugin.root}\\bin\\claude-keys-sync.ps1`], { timeoutMs: SYNC_TIMEOUT_MS, env })
+      : await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env })
     await refreshKeys($)
     if (r.exitCode === 0) forgetSharedCheck() // 1.14.0: a first shared keys file makes the folder usable now
     return r.exitCode === 0 ? r.stdout.trim() : `keys-sync failed: ${reasonLine(r.stderr)}`

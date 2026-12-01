@@ -19,7 +19,8 @@ import {
   ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_FILE, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
-import { clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, liveCounts as countLive, putReading, putSession, SHARED_DIR, selfOf, setProbing, switchFolder } from './keys-store'
+import { clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, liveCounts as countLive, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
+import { isWindows } from './platform'
 import type { Folder } from './keys-store'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
 import { BUTTON_COLOR, CLOSE_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
@@ -51,7 +52,7 @@ export const NORMAL_FALLBACK = 'normal login (no key has room)'
 
 const KEY_STORE = { mode: 'keys/mode/' } as const // 1.14.0: the sessions, readings and probe marks live in keys-store.ts (by folder)
 const PROBE_MODEL = 'claude-haiku-4-5'
-const TOOLS_GUARDED = new Set(['Read', 'Grep', 'Glob', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'LS'])
+const TOOLS_GUARDED = new Set(['Read', 'Grep', 'Glob', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'LS', 'PowerShell']) // 1.15.0: the PowerShell tool like Bash
 
 // --- the keys file (tokens stay here) ---
 
@@ -346,10 +347,11 @@ export async function keysTick($: EngineInterface): Promise<void> {
     leaseTicks += 1
     if (leaseTicks < LEASE_TICKS) return
     leaseTicks = 0
-    if (usedFolder.size === 0 || ![...usedFolder.values()].some(x => x.kind === 'shared')) return // no key taken in the shared folder: nothing to renew, no clock
+    const isWin = await isWindows($) // 1.15.0: on Windows every entry lives by its lease, the personal ones too
+    if (usedFolder.size === 0 || (!isWin && ![...usedFolder.values()].some(x => x.kind === 'shared'))) return // nothing to renew, no clock
     const now = await $.clock.now()
     const f = await folderNow($)
-    if (f.kind !== 'shared') return
+    if (f.kind !== 'shared' && !isWin) return
     const sid = await $.session.id()
     const entry = await getSession($, f, sid)
     if (!isSessionEntry(entry)) return
@@ -572,7 +574,10 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
  * user can still read the file: the remaining risk the plan names.
  */
 /** 1.14.0: the shared keys folder as a path (`/home/claude-keys`, also cut short by a glob), never `claude-keys-sync.sh`. */
-const SHARED_PATH = /claude-ke(ys(?![-\w])|ys?[?*[]|[?*[])|claude-k[?*[]|claude-[?*[]/
+const SHARED_PATH = /claude-ke(ys(?![-\w])|ys?[?*[]|[?*[])|claude-k[?*[]|claude-[?*[]/i // 1.15.0: case-blind (Windows paths)
+/** The personal folder in a path or a command, `/` or `\` (1.15.0), case-blind. */
+const PERSONAL_PATH = /(^|[\\/])\.config[\\/]claude[^\\/]*([\\/]|$)|claude-tok/i
+const PERSONAL_TEXT = /(\.config[\\/]claude|claude-tok|sk-ant-oat)/i
 
 export const isGuardedCall = (tool: string, input: unknown): boolean => {
   if (!TOOLS_GUARDED.has(tool)) return false
@@ -581,13 +586,14 @@ export const isGuardedCall = (tool: string, input: unknown): boolean => {
     return typeof v === 'string' ? v : undefined
   }
   // a path that is the keys folder or under it (a name cut short with a glob too); never the text a tool writes or edits
-  const isKeysPath = (x: string | undefined) => x !== undefined && (/(^|\/)\.config\/claude[^/]*(\/|$)|claude-tok/.test(x.replace(/\/\.\//g, '/')) || SHARED_PATH.test(x.replace(/\/\.\//g, '/')))
+  const isKeysPath = (x: string | undefined) => x !== undefined && (PERSONAL_PATH.test(x.replace(/[\\/]\.[\\/]/g, '/')) || SHARED_PATH.test(x))
   if (['file_path', 'notebook_path', 'path'].some(name => isKeysPath(field(name)))) return true
-  if (tool === 'Bash') return /(\.config\/claude|claude-tok|sk-ant-oat)/.test(field('command') ?? '') || SHARED_PATH.test(field('command') ?? '')
+  if (tool === 'Bash' || tool === 'PowerShell') return PERSONAL_TEXT.test(field('command') ?? '') || SHARED_PATH.test(field('command') ?? '')
   if (tool !== 'Grep' && tool !== 'Glob') return false
   if (/sk-ant-oat/.test(field('pattern') ?? '')) return true // a search for a token
-  const path = field('path')?.replace(/\/\.\//g, '/').replace(/\/+$/, '')
-  return path !== undefined && /^(~|\/|\/home(\/[^/]+)?|~\/\.config|\/home\/[^/]+\/\.config|\/root(\/\.config)?)?$/.test(path)
+  const path = field('path')?.replace(/\\/g, '/').replace(/\/\.\//g, '/').replace(/\/+$/, '')
+  // a folder that holds a keys folder: Linux roots and homes; 1.15.0 Windows: a drive root, C:\Users, a user's home, ProgramData
+  return path !== undefined && (/^(~|\/|\/home(\/[^/]+)?|~\/\.config|\/home\/[^/]+\/\.config|\/root(\/\.config)?)?$/.test(path) || /^[a-z]:(\/|\/users(\/[^/]+(\/\.config)?)?|\/programdata)?$/i.test(path))
 }
 
 // --- the list ---
