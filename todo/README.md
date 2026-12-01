@@ -11,6 +11,7 @@ this folder holds this repository's side of it.
 | [PLAN_agent_models_1_12_0.md](PLAN_agent_models_1_12_0.md) | approved (2026-11-30), building | mod 1.12.0: the wake every hour, on by default, a new wake text (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_13_0.md](PLAN_agent_models_1_13_0.md) | approved (2026-11-30), building | mod 1.13.0: a restart button that brings the same session back (the claude-run starter), and the "restart needed" mark (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_13_1.md](PLAN_agent_models_1_13_1.md) | approved (2026-12-01), building | mod 1.13.1: the restart starter set up from the button — one press, or copy the lines (the owner, 2026-12-01) |
+| [PLAN_agent_models_1_13_3.md](PLAN_agent_models_1_13_3.md) | approved (2026-12-01), building | mod 1.13.3: the automatic restart — the `auto` button (the owner, 2026-12-01) |
 | [PLAN_agent_models_1_13_2.md](PLAN_agent_models_1_13_2.md) | approved (2026-12-01), building | mod 1.13.2: messages at the top right — a mod update, the hourly wake, a key switch (the owner, 2026-12-01) |
 | [PLAN_agent_models_1_11_2.md](PLAN_agent_models_1_11_2.md) | approved (2026-11-30), building | mod 1.11.2: the picked key at once, every limit window, one name per row (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_11_1.md](PLAN_agent_models_1_11_1.md) | approved (2026-11-30), building | mod 1.11.1: say so when the organization's guard hides model requests from the mod (the owner, 2026-11-30) |

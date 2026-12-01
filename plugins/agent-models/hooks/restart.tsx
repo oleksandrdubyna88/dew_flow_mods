@@ -42,6 +42,33 @@ export function setRestartBusy(value: boolean): void {
   isBusy = value
 }
 
+/** 1.13.3: whether a turn of the main conversation runs now. */
+export const isRestartBusy = (): boolean => isBusy
+
+export const AUTO_KEY = 'restart/auto' // 1.13.3: the auto button's choice, per OS user
+
+/** 1.13.3: the versions this process loaded, as one text (`<claude>/<mod>`); undefined before the first check. */
+export const loadedText = (): string | undefined => (loaded === undefined ? undefined : `${loaded.claude ?? '?'}/${loaded.mod ?? '?'}`)
+
+/** 1.13.3: the auto button's state as the draw shows it. Never rejects. */
+export async function showAuto($: EngineInterface, isOn: boolean): Promise<void> {
+  await update($, restartView, v => (v.auto === isOn ? v : { ...v, auto: isOn })).catch(() => undefined)
+}
+
+/** 1.13.3: the auto button's label from the store (a refused or missing store: off). Never rejects. */
+async function labelAuto($: EngineInterface): Promise<void> {
+  try {
+    await showAuto($, (await $.store.get(AUTO_KEY)) === true)
+  } catch {
+    // the minute check reads it again
+  }
+}
+
+/** 1.13.3: an automatic exit was refused in this process: no more automatic tries here (kept in `$.state`: a hot reload keeps it). Never rejects. */
+export async function markAutoFailed($: EngineInterface): Promise<void> {
+  await update($, restartView, v => ({ ...v, autoFailed: true })).catch(() => undefined)
+}
+
 export async function currentRestart($: EngineInterface): Promise<{ run: RestartRun; view: RestartView }> {
   const [run, view] = await Promise.all([read($, restartRun).catch(() => null), read($, restartView).catch(() => ({}))])
   return { run: run ?? null, view: view ?? {} }
@@ -63,15 +90,18 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     const run = await $.env.get('AGENT_MODELS_RUN')
     const runPid = await $.env.get('AGENT_MODELS_RUN_PID')
     const resumed = await $.env.get('AGENT_MODELS_RESUMED') // 1.13.2: set by the starter on a resumed launch
+    const prev = await $.env.get('AGENT_MODELS_PREV_RUN') // 1.13.3: set by the starter on any restart
     if (run === undefined || runPid === undefined) return
     await $.env.set('AGENT_MODELS_RUN', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RUN_PID', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RESUMED', undefined).catch(() => undefined)
+    await $.env.set('AGENT_MODELS_PREV_RUN', undefined).catch(() => undefined)
     try {
       const pid = (await $.process.hookEnv()).CLAUDE_PID
       const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
       if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) {
-        await update($, restartRun, () => ({ run }))
+        await update($, restartRun, () => (prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { run, prev } : { run })) // 1.13.3: the run it follows
+        await labelAuto($) // 1.13.3: the button's label from the start (never rejects)
         if (resumed !== undefined && resumed !== '' && isInteractive) note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
       }
     } catch (error) {
@@ -98,38 +128,38 @@ async function homeOf($: EngineInterface): Promise<string> {
   return home.replace(/\/$/, '')
 }
 
-/** Every minute (the 2 s tick calls it): whether Claude Code or this mod has a newer version installed than the one loaded. Never rejects. */
-export async function restartTick($: EngineInterface): Promise<void> {
+/** What a minute check found: `needs` the button's mark (undefined: nothing newer), `what` the message's name for it. */
+export type RestartCheck = { needs?: string; what?: string }
+
+/** Whether Claude Code (the launcher link) or this mod (its installed record) has a newer version than this process loaded. Rejects on an unreadable plugin.json or HOME. */
+export async function installedNeeds($: EngineInterface): Promise<RestartCheck> {
+  const home = await homeOf($)
+  if (loaded === undefined) {
+    const manifest = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version?: string }
+    loaded = { claude: (await $.session.version()).version, mod: manifest.version }
+  }
+  const link = await $.process.run(['readlink', '-f', `${home}/.local/bin/claude`], { timeoutMs: 5000 }).catch(() => undefined)
+  const linked = link?.exitCode === 0 ? /\/versions\/(\d[^/\s]*)\s*$/.exec(link.stdout)?.[1] : undefined
+  if (isNewer(linked, loaded.claude)) return { needs: `${RESTART_LABEL} ↑ ${linked}`, what: `Claude Code ${linked}` }
+  const record = JSON.parse(String(await $.fs.read(`${home}/.claude/plugins/installed_plugins.json`).catch(() => '{}'))) as { plugins?: Record<string, { version?: string }[]> }
+  const installed = record.plugins?.[PLUGIN_ID]?.[0]?.version
+  if (isNewer(installed, loaded.mod)) return { needs: `${RESTART_LABEL} ↑ mod ${installed}`, what: `agent-models ${installed}` }
+  return {}
+}
+
+/** Every minute (the 2 s tick calls it): the mark and its message; the check's result (1.13.3: for the auto restart), else undefined (no check this tick, or a failed one). Never rejects. */
+export async function restartTick($: EngineInterface): Promise<RestartCheck | undefined> {
   try {
     ticks += 1
-    if (ticks < CHECK_TICKS) return
+    if (ticks < CHECK_TICKS) return undefined
     ticks = 0
-    const home = await homeOf($)
-    if (loaded === undefined) {
-      const manifest = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) as { version?: string }
-      loaded = { claude: (await $.session.version()).version, mod: manifest.version }
-    }
-    let needs: string | undefined
-    let what: string | undefined // 1.13.2: the message's name for it
-    const link = await $.process.run(['readlink', '-f', `${home}/.local/bin/claude`], { timeoutMs: 5000 }).catch(() => undefined)
-    const linked = link?.exitCode === 0 ? /\/versions\/(\d[^/\s]*)\s*$/.exec(link.stdout)?.[1] : undefined
-    if (isNewer(linked, loaded.claude)) {
-      needs = `${RESTART_LABEL} ↑ ${linked}`
-      what = `Claude Code ${linked}`
-    }
-    if (needs === undefined) {
-      const record = JSON.parse(String(await $.fs.read(`${home}/.claude/plugins/installed_plugins.json`).catch(() => '{}'))) as { plugins?: Record<string, { version?: string }[]> }
-      const installed = record.plugins?.[PLUGIN_ID]?.[0]?.version
-      if (isNewer(installed, loaded.mod)) {
-        needs = `${RESTART_LABEL} ↑ mod ${installed}`
-        what = `agent-models ${installed}`
-      }
-    }
+    const { needs, what } = await installedNeeds($)
     const cur = await read($, restartView)
     if (cur.needs !== needs) await update($, restartView, v => ({ ...v, needs }))
     if (needs !== undefined && needs !== toldNeeds && isInteractive && note($, `agent-models: ${what} is installed — press restart to load it`)) toldNeeds = needs // once per new version
+    return { needs, what }
   } catch {
-    // an unreadable link or record decides nothing
+    return undefined // an unreadable link or record decides nothing
   }
 }
 
@@ -169,28 +199,55 @@ export async function pressRestart($: EngineInterface): Promise<void> {
       say($, agentsRunning(agents))
       return
     }
-    const base = ((await $.env.get('XDG_RUNTIME_DIR')) || undefined) ?? `${await homeOf($)}/.cache` // empty counts as unset, as in the starter
-    const path = `${base.replace(/\/$/, '')}/agent-models/restart/${run.run}.json`
-    const marker = {
-      sessionId: await $.session.id(),
-      cwd: await $.session.root(), // the project root: a shell `cd` does not move it, and the transcript is found from it
-      pid: Number((await $.process.hookEnv()).CLAUDE_PID ?? 0),
-      at: now,
-      turns: await $.session.turns(),
-    }
-    await $.fs.write(path, JSON.stringify(marker))
-    say($, 'restart: the session ends when it is idle, then starts again')
-    try {
-      await $.command.run({ command: 'exit' })
-    } catch (error) {
-      // A rejection can also come while the exit tears the session down: the marker is emptied only if this process still
-      // lives after a few seconds (a sleep never ends in a process that has exited).
-      await $.clock.sleep(REFUSED_GRACE_MS)
-      const cleared = await $.fs.write(path, '{}').then(() => true, () => false) // the starter takes an emptied marker for none
-      say($, `restart: the exit was refused: ${reasonLine(error)}${cleared ? '' : ` — the restart marker stays for 2 minutes: an exit now restarts (${path})`}`)
-    }
+    await restartNow($, run.run, now, 'restart: the session ends when it is idle, then starts again')
   } catch (error) {
     say($, `restart: ${reasonLine(error)}`)
+  }
+}
+
+/**
+ * Writes the marker the starter reads and runs the built-in `exit` (the button, and 1.13.3 the auto restart). False when the exit
+ * was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended).
+ */
+export async function restartNow($: EngineInterface, run: string, now: number, text: string): Promise<boolean> {
+  return commitRestart($, await prepareRestart($, run, now), text)
+}
+
+/** 1.13.3: a marker ready to write: its path and text. */
+export type PreparedRestart = { path: string; text: string }
+
+/** The marker's path and text, read before the last checks (so the gap from them to the exit is one write). Rejects on a read that fails. */
+export async function prepareRestart($: EngineInterface, run: string, now: number): Promise<PreparedRestart> {
+  const base = ((await $.env.get('XDG_RUNTIME_DIR')) || undefined) ?? `${await homeOf($)}/.cache` // empty counts as unset, as in the starter
+  const path = `${base.replace(/\/$/, '')}/agent-models/restart/${run}.json`
+  const marker = {
+    sessionId: await $.session.id(),
+    cwd: await $.session.root(), // the project root: a shell `cd` does not move it, and the transcript is found from it
+    pid: Number((await $.process.hookEnv()).CLAUDE_PID ?? 0),
+    at: now,
+    turns: await $.session.turns(),
+  }
+  return { path, text: JSON.stringify(marker) }
+}
+
+/**
+ * Writes the prepared marker (unless `isWritten`: 1.13.3 writes it before its last checks) and runs `exit`. False when the exit
+ * was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended).
+ */
+export async function commitRestart($: EngineInterface, prepared: PreparedRestart, text: string, isWritten = false): Promise<boolean> {
+  const { path } = prepared
+  if (!isWritten) await $.fs.write(path, prepared.text)
+  say($, text)
+  try {
+    await $.command.run({ command: 'exit' })
+    return true
+  } catch (error) {
+    // A rejection can also come while the exit tears the session down: the marker is emptied only if this process still
+    // lives after a few seconds (a sleep never ends in a process that has exited).
+    await $.clock.sleep(REFUSED_GRACE_MS)
+    const cleared = await $.fs.write(path, '{}').then(() => true, () => false) // the starter takes an emptied marker for none
+    say($, `restart: the exit was refused: ${reasonLine(error)}${cleared ? '' : ` — the restart marker stays for 2 minutes: an exit now restarts (${path})`}`)
+    return false
   }
 }
 

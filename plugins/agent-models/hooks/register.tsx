@@ -13,6 +13,7 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
+import { autoButton, autoLabel, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
@@ -49,7 +50,7 @@ const refresh = async ($: EngineInterface): Promise<void> => {
 // and the tasks list's session (hooks/tasks.tsx: the store is read only when the session id is not the loaded one). Each never rejects.
 const tick = async ($: EngineInterface): Promise<void> => {
   const isKeyClock = await isKeyClockShown($)
-  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($), restartTick($)])
+  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($), restartTick($).then(check => autoTick($, check))]) // 1.13.3: the auto restart after the minute check
 }
 
 // Reads when the last read is 60 s old; also repairs a login left pending past its ceiling.
@@ -253,7 +254,7 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const note = view.isFromLog ? LOG_NOTE : VIEWER_NOTE
   const { text, isKnown } = accountLabel(page.account)
   const keyText = keyAccountText(page.keys)
-  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view, page.restart.run) })
+  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view, page.restart.run), auto: page.restart.run === null ? undefined : autoLabel(page.restart.view.auto) })
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
   const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(page.keys.current?.reading, page.keysNow).map(p => p.text).join('')
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
@@ -298,6 +299,8 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
         {wakeButton($, e, page.wakeLabel, page.isWakeOn)}
         <Text>{'  '}</Text>
         {restartButton($, e, page.restart.run, page.restart.view, () => closeForRestart($))}
+        {page.restart.run !== null ? <Text>{'  '}</Text> : null}
+        {page.restart.run !== null ? autoButton($, e, page.restart.view.auto) : null}
       </Box>
       {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, page.keys.current?.reading, page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
@@ -339,6 +342,7 @@ export const register: Register = on => {
     setWakeInteractive(e.isInteractive) // 1.12.0: a `-p` run never arms the wake by default
     setKeysInteractive(e.isInteractive) // nor gets the default auto
     setRestartInteractive(e.isInteractive) // 1.13.0: nor a restart button that acts
+    setAutoInteractive(e.isInteractive) // 1.13.3: nor an automatic restart
     void detectStarter($) // 1.13.0: started by claude-run? (the variables leave this process either way)
     void tellUpdate($, e.isInteractive) // 1.13.2: a new version is told once
     const result = await next(e)
@@ -368,7 +372,23 @@ export const register: Register = on => {
   })
 
   // The model's tools never read the keys folder (the tokens and the vault's key).
-  on('tool.call', ($, e, next) => (isGuardedCall(e.tool, e) ? { deny: GUARD } : next(e)))
+  // 1.13.3: while auto is on with the starter, after a Bash or Monitor call the children it left running are noted (a background
+  // command holds the auto restart); the call itself is never changed, and with auto off nothing is added.
+  on('tool.call', async ($, e, next) => {
+    if (isGuardedCall(e.tool, e)) return { deny: GUARD }
+    if (!isWatchedTool(e.tool)) return next(e)
+    const startedAt = await $.clock.now().catch(() => undefined)
+    const result = await next(e)
+    if (startedAt !== undefined) void noteToolCall($, startedAt)
+    return result
+  })
+
+  // 1.13.3: the engine's own list of the session's background work and crons, for the auto restart (the main loop's Stop only:
+  // a finished background job wakes the session, so its turn ends with a new list).
+  on('classic.Stop', async ($, e, next) => {
+    void noteStop($, e)
+    return next(e)
+  })
 
   on('command.run', { command: 'keys-sync' }, async $ => ({ text: await runKeysSync($) }))
 
@@ -378,6 +398,7 @@ export const register: Register = on => {
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
       setWakeBusy(false)
       setRestartBusy(false)
+      void $.clock.now().then(noteTurnEnd, () => undefined) // 1.13.3: the auto restart's quiet counts from here
       void noteWakeActivity($) // 1.12.0: the wake's hour counts from the last finished turn
       void refreshAccountIfStale($) // a subagent's end never reads
       void refreshRecent($, { isTurnEnd: true }) // a question typed during this turn is in the file now; the pending entries that did not settle count a turn
@@ -390,6 +411,7 @@ export const register: Register = on => {
       startKeysTurn(e.turnId) // 1.11.1, before the turn's first request: the guard check counts them
       setWakeBusy(true) // 1.12.0: a running turn is not quiet
       setRestartBusy(true) // 1.13.0: a restart waits for the turn's end
+      void noteTurnStart($) // 1.13.3: this turn's background work is known at its Stop
     }
     const result = await next(e)
     if (e.agentId === undefined) {

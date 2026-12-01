@@ -40,7 +40,7 @@ export const isAnswerShown = (viewport: { isFullscreen?: boolean } | undefined):
 export const answerLabel = (isOpen: boolean): string => `${ANSWER_LABEL} ${isOpen ? '▴' : '▾'}`
 
 /** The cells the account row takes when it is drawn without the messages button (the open viewer): what wraps at the band's width. */
-export function accountRowCells(row: { account: string; isKnown: boolean; isLoginPending: boolean; tasks: string; wake: string; isAnswerShown: boolean; restart?: string }): number {
+export function accountRowCells(row: { account: string; isKnown: boolean; isLoginPending: boolean; tasks: string; wake: string; isAnswerShown: boolean; restart?: string; auto?: string }): number {
   const framed = (label: string): number => label.length + BUTTON_FRAME
   return (
     (row.isKnown ? framed(row.account) : row.account.length) +
@@ -48,7 +48,8 @@ export function accountRowCells(row: { account: string; isKnown: boolean; isLogi
     GAP + framed(row.tasks) +
     (row.isAnswerShown ? GAP + framed(answerLabel(false)) : 0) +
     GAP + framed(row.wake) +
-    (row.restart === undefined ? 0 : GAP + framed(row.restart)) // 1.13.0: the restart button after the wake
+    (row.restart === undefined ? 0 : GAP + framed(row.restart)) + // 1.13.0: the restart button after the wake
+    (row.auto === undefined ? 0 : GAP + framed(row.auto)) // 1.13.3: the auto button after it (with the starter)
   )
 }
 

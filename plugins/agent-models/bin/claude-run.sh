@@ -4,8 +4,9 @@
 # `claude-run claude-as <label> [args]` runs the long-lived-key starter instead of plain `claude`.
 #
 # It passes AGENT_MODELS_RUN (a random id for this launch) and AGENT_MODELS_RUN_PID (its own pid) to the child, and on a
-# resumed launch AGENT_MODELS_RESUMED (the session id it resumes: the mod then tells that the session was restored). The mod checks
-# that it is this script's direct child, keeps the id, and removes both variables from its own environment. A press on `restart`
+# resumed launch AGENT_MODELS_RESUMED (the session id it resumes: the mod then tells that the session was restored), and on any
+# restart AGENT_MODELS_PREV_RUN (the run id of the launch before: 1.13.3, the auto restart's loop guard). The mod checks that it
+# is this script's direct child, keeps the ids, and removes the variables from its own environment. A press on `restart`
 # writes <runtime dir>/agent-models/restart/<run id>.json ({ sessionId, cwd, pid, at, turns }) and ends the session; this script
 # then resumes that session in that folder. No marker, a broken one, or one older than 2 minutes: it ends with Claude's code.
 set -u
@@ -68,10 +69,11 @@ safe_args() {
 
 args=("$@")
 resume_id='' # never one from the calling shell
+prev_run='' # 1.13.3: the run id restarted after (the mod's loop guard)
 while :; do
   run=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
   started=$(date +%s)
-  AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+  AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   code=$?
   marker="$dir/$run.json"
   if [ "${resumed:-0}" = 1 ] && [ "$code" -ne 0 ] && [ $(($(date +%s) - started)) -lt 5 ]; then
@@ -101,5 +103,6 @@ while :; do
     resume_id=$sid # 1.13.2: the mod tells "session … restored"
   fi
   resumed=1
+  prev_run=$run # 1.13.3: the next process knows which run it follows
   echo "claude-run: restarting session $sid" >&2
 done
