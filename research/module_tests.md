@@ -105,3 +105,8 @@ the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json`
 `claude plugin validate .` (the marketplace root), `claude plugin validate --json plugins/agent-models` with
 `node tools/type-baseline.mjs`, the family checks (`plan-lifecycle`, `adapter-check`, `pin-check` of the mounted
 conventions) and `actionlint`. Each is a command that exits 1 with the finding named.
+
+`pin-check` runs with `--warn` on a pull request (a lagging pin is reported, the job stays green, because a Dependabot bump
+is usually on its way) and strict on a push to main. The workflow `conventions-pin-schedule.yml` runs it strict every
+week: a pin that still lags then turns red. Dependabot (`.github/dependabot.yml`, `gitsubmodule`) opens the bump PR; no
+automatic merge is installed.

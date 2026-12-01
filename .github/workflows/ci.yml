@@ -119,8 +119,10 @@ jobs:
         run: node .agents/conventions/tools/plan-lifecycle.mjs
       - name: Adapter
         run: node .agents/conventions/tools/adapter-check.mjs
+      # On a pull request a lagging pin is reported, not failed (a Dependabot bump is usually on its way);
+      # the weekly conventions-pin-schedule workflow and a push to main are the strict runs.
       - name: Pin check
-        run: node .agents/conventions/tools/pin-check.mjs
+        run: node .agents/conventions/tools/pin-check.mjs ${{ github.event_name == 'pull_request' && '--warn' || '' }}
 
   # 1.15.0: the PowerShell scripts of the mod (the restart starter, its set-up, the keys sync) on a real Windows runner, under
   # Windows PowerShell 5.1 and, where it runs, PowerShell 7. The fake claude.exe is built here with Add-Type: a real process, so the
