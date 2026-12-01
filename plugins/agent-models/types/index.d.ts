@@ -166,17 +166,19 @@ export type KeysView = {
   note?: string
 }
 
-/** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. */
-export type RestartRun = { run: string } | null
+/** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. 1.13.3: `prev` the run id of
+ * the launch it follows (a restart), kept here so a hot reload keeps it. */
+export type RestartRun = { run: string; prev?: string } | null
 
 /** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents; 1.13.1: `isOpen` the set-up list (no starter). */
-export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean; auto?: boolean } // 1.13.3: `auto` the auto button as last read from the store
+export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean; auto?: boolean; autoFailed?: boolean } // 1.13.3: `auto` the auto button as last read from the store; `autoFailed` an exit refused in this process (no more automatic tries)
 
 /**
- * 1.13.3: the engine's last list of background work (`classic.Stop` or `classic.SubagentStop`): its counts and time; `stopAt` the
- * last main Stop, `turnAt` the last main turn's start (a turn after the last Stop has no list yet). Absent before 1.13.3: null.
+ * 1.13.3: the engine's last list of background work (`classic.Stop`): its counts and time; `stopAt` the last Stop, `turnAt` the
+ * last main turn's start (a turn after the last Stop has no list yet); `isUnknown` a Stop without both lists, or one that could
+ * not be recorded. null: no list yet (busy).
  */
-export type RestartWork = { tasks: number; crons: number; at: number; stopAt?: number; turnAt?: number } | null
+export type RestartWork = { tasks: number; crons: number; at: number; stopAt?: number; turnAt?: number; isUnknown?: boolean } | null
 
 declare module 'claude-code' {
   interface PluginState {

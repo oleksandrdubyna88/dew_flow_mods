@@ -56,11 +56,12 @@ when it is quiet at two minute checks in a row:
 - the engine's own list of background work is empty (background commands, subagents, monitors, workflows) and no wake-up,
   cron or `/loop` is scheduled;
 - no agent or teammate is alive, no command shell of the session is running, the wake is not due within 10 minutes;
-- the tasks view is closed and the prompt box is empty (read last, right before the exit).
+- the tasks view is closed with no typed note waiting, and the prompt box is empty (read last, right before the exit).
 
 At the first quiet check it tells `restart: auto in 1 minute — … is installed; press auto to stop`. A restart that did not
 load the new version (another `claude` on the PATH, another copy of the mod) is not tried again for that version. If the engine
-does not send its list (a turn stopped by hand), it says that auto waits until the next answered turn.
+does not send its list (a turn stopped by hand), it says that auto waits until the next answered turn. A countdown that was
+told and then held (a draft, a new command) says why.
 
 ### Long-lived keys (1.11.0)
 

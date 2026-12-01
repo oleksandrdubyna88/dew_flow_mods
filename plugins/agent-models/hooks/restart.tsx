@@ -32,8 +32,6 @@ let loaded: { claude?: string; mod?: string } | undefined
 let starterProblem: string | undefined
 let toldNeeds: string | undefined // 1.13.2: the installed version last told
 let isSettingUp = false // a second press while the setup runs does nothing
-let resumedSid: string | undefined // 1.13.3: the session id this process was resumed for by the starter
-let prevRun: string | undefined // 1.13.3: the run id of the process the starter restarted after
 
 export function setRestartInteractive(value: boolean): void {
   isInteractive = value
@@ -47,11 +45,7 @@ export function setRestartBusy(value: boolean): void {
 /** 1.13.3: whether a turn of the main conversation runs now. */
 export const isRestartBusy = (): boolean => isBusy
 
-/** 1.13.3: the session id the starter resumed this process for (a restart), else undefined. */
-export const resumedFor = (): string | undefined => resumedSid
-
-/** 1.13.3: the run id of the process the starter restarted after (a restart of either kind), else undefined. */
-export const previousRun = (): string | undefined => prevRun
+export const AUTO_KEY = 'restart/auto' // 1.13.3: the auto button's choice, per OS user
 
 /** 1.13.3: the versions this process loaded, as one text (`<claude>/<mod>`); undefined before the first check. */
 export const loadedText = (): string | undefined => (loaded === undefined ? undefined : `${loaded.claude ?? '?'}/${loaded.mod ?? '?'}`)
@@ -59,6 +53,20 @@ export const loadedText = (): string | undefined => (loaded === undefined ? unde
 /** 1.13.3: the auto button's state as the draw shows it. Never rejects. */
 export async function showAuto($: EngineInterface, isOn: boolean): Promise<void> {
   await update($, restartView, v => (v.auto === isOn ? v : { ...v, auto: isOn })).catch(() => undefined)
+}
+
+/** 1.13.3: the auto button's label from the store (a refused or missing store: off). Never rejects. */
+async function labelAuto($: EngineInterface): Promise<void> {
+  try {
+    await showAuto($, (await $.store.get(AUTO_KEY)) === true)
+  } catch {
+    // the minute check reads it again
+  }
+}
+
+/** 1.13.3: an automatic exit was refused in this process: no more automatic tries here (kept in `$.state`: a hot reload keeps it). Never rejects. */
+export async function markAutoFailed($: EngineInterface): Promise<void> {
+  await update($, restartView, v => ({ ...v, autoFailed: true })).catch(() => undefined)
 }
 
 export async function currentRestart($: EngineInterface): Promise<{ run: RestartRun; view: RestartView }> {
@@ -92,9 +100,8 @@ export async function detectStarter($: EngineInterface): Promise<void> {
       const pid = (await $.process.hookEnv()).CLAUDE_PID
       const stat = pid === undefined ? '' : String(await $.fs.read(`/proc/${pid}/stat`))
       if (/^[0-9a-f]{8,64}$/.test(run) && parentPid(stat) === runPid) {
-        await update($, restartRun, () => ({ run }))
-        if (resumed !== undefined && resumed !== '') resumedSid = resumed
-        if (prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev)) prevRun = prev
+        await update($, restartRun, () => (prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { run, prev } : { run })) // 1.13.3: the run it follows
+        await labelAuto($) // 1.13.3: the button's label from the start (never rejects)
         if (resumed !== undefined && resumed !== '' && isInteractive) note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
       }
     } catch (error) {
@@ -203,6 +210,14 @@ export async function pressRestart($: EngineInterface): Promise<void> {
  * was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended).
  */
 export async function restartNow($: EngineInterface, run: string, now: number, text: string): Promise<boolean> {
+  return commitRestart($, await prepareRestart($, run, now), text)
+}
+
+/** 1.13.3: a marker ready to write: its path and text. */
+export type PreparedRestart = { path: string; text: string }
+
+/** The marker's path and text, read before the last checks (so the gap from them to the exit is one write). Rejects on a read that fails. */
+export async function prepareRestart($: EngineInterface, run: string, now: number): Promise<PreparedRestart> {
   const base = ((await $.env.get('XDG_RUNTIME_DIR')) || undefined) ?? `${await homeOf($)}/.cache` // empty counts as unset, as in the starter
   const path = `${base.replace(/\/$/, '')}/agent-models/restart/${run}.json`
   const marker = {
@@ -212,7 +227,13 @@ export async function restartNow($: EngineInterface, run: string, now: number, t
     at: now,
     turns: await $.session.turns(),
   }
-  await $.fs.write(path, JSON.stringify(marker))
+  return { path, text: JSON.stringify(marker) }
+}
+
+/** Writes the prepared marker and runs `exit`. False when the exit was refused (the marker is then emptied). Rejects when the marker cannot be written (nothing ended). */
+export async function commitRestart($: EngineInterface, prepared: PreparedRestart, text: string): Promise<boolean> {
+  const { path } = prepared
+  await $.fs.write(path, prepared.text)
   say($, text)
   try {
     await $.command.run({ command: 'exit' })

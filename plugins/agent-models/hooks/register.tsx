@@ -372,24 +372,21 @@ export const register: Register = on => {
   })
 
   // The model's tools never read the keys folder (the tokens and the vault's key).
-  // 1.13.3: after a Bash or Monitor call, the children it left running are noted (a background command holds the auto restart);
-  // the call itself is never changed.
+  // 1.13.3: while auto is on with the starter, after a Bash or Monitor call the children it left running are noted (a background
+  // command holds the auto restart); the call itself is never changed, and with auto off nothing is added.
   on('tool.call', async ($, e, next) => {
     if (isGuardedCall(e.tool, e)) return { deny: GUARD }
     if (!isWatchedTool(e.tool)) return next(e)
     const startedAt = await $.clock.now().catch(() => undefined)
     const result = await next(e)
-    if (startedAt !== undefined) void noteToolCall($, e.tool, startedAt)
+    if (startedAt !== undefined) void noteToolCall($, startedAt)
     return result
   })
 
-  // 1.13.3: the engine's own list of background work and session crons, for the auto restart.
+  // 1.13.3: the engine's own list of the session's background work and crons, for the auto restart (the main loop's Stop only:
+  // a finished background job wakes the session, so its turn ends with a new list).
   on('classic.Stop', async ($, e, next) => {
-    void noteStop($, e, true)
-    return next(e)
-  })
-  on('classic.SubagentStop', async ($, e, next) => {
-    void noteStop($, e, false)
+    void noteStop($, e)
     return next(e)
   })
 

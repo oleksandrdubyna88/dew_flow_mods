@@ -20,8 +20,18 @@
 
   Change 1 (2026-12-01, during the build): a `classic.*` hook was banned in 1.3 (X17: on 2026-11-11 one was skipped, with a
   warning per prompt). Only `classic.Stop` and `classic.SubagentStop` are allowed now (X17 names them). If the engine skips
-  them, no list comes, so no automatic restart: safe. The mod then tells once per process `restart: auto waits — the last turn
-  left no list of its background work …` (test A3e), so the owner sees why it does not restart.
+  them, no list comes, so no automatic restart: safe. The mod then tells once per process `restart: auto waits — the engine has
+  not listed the background work …` (test A3e), so the owner sees why it does not restart.
+
+  Change 2 (2026-12-01, the code reviews: the coai code round and the Opus code review; a second change, so a full re-review of
+  the plan and the code follows before the merge): the main `classic.Stop` only (a `SubagentStop` could replace the session's
+  list; X17 allows `classic.Stop` alone); no list, a Stop without both lists, or a list that could not be recorded is busy; the
+  loop record is kept by run (`restart/autoFor` = `{ <run>: { needs, loaded, at } }`, the last 20), so other sessions never
+  replace it; the previous run and a refused exit are kept in `$.state` (a hot reload keeps them); a note typed in the closed
+  tasks view holds it; the marker is built before the last checks and the turn is checked once more before the write; `ps` that
+  ends other than 0, or 1 with no output, is busy; the button's label is read from the store at the start; a told countdown that
+  is held says why (`restart: auto waits — <reason> …`); the Bash/Monitor children are followed only while auto is on. Declined:
+  a real-product scenario (the real HOME) and the fixture cast (the engine's type; the repo's standing pattern).
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
@@ -47,10 +57,10 @@ The minute check of 1.13.0 (`restartTick`) finds `needs` (a newer Claude Code or
 
 1. No turn of the main conversation runs, and the last one ended 2 minutes ago or more; with no turn yet in this process (a
    start, a hot reload), 2 minutes after the first check.
-2. **The engine's own list of background work is empty.** A mod hears every `classic.Stop` and `classic.SubagentStop` (the
-   settings hook events, raised with or without a settings hook) with `background_tasks` (shells, subagents, monitors,
-   workflows, MCP tasks) and `session_crons` (CronCreate, ScheduleWakeup, `/loop`). The last list is kept in `$.state`
-   (`restartWork`: the counts, the time), so a hot reload keeps it. Not empty: busy. A main turn that started after the last
+2. **The engine's own list of background work is known and empty.** A mod hears every `classic.Stop` (the settings hook event,
+   raised with or without a settings hook) with `background_tasks` (shells, subagents, monitors, workflows, MCP tasks) and
+   `session_crons` (CronCreate, ScheduleWakeup, `/loop`). The last list is kept in `$.state` (`restartWork`: the counts, the
+   time), so a hot reload keeps it. Not empty, none yet, a Stop without both lists, or one not recorded: busy. A main turn that started after the last
    `classic.Stop` (an interrupted turn may have none): busy until the next one. A finished background job wakes the session, so
    its own turn ends with a new list.
 3. `$.session.info().state.status` is `idle` (a missing state is busy).
@@ -60,7 +70,8 @@ The minute check of 1.13.0 (`restartTick`) finds `needs` (a newer Claude Code or
    pid=,etimes=,args= --ppid <pid>`: `shell-snapshots/snapshot-` anywhere in the line), and no child that a Bash or Monitor call
    left running (its pid, noted after the call: an `exec` keeps the pid). A failed `ps` is busy.
 6. The mod's own wake is not due within 10 minutes (the restart starts its hour again).
-7. The mod's tasks view is closed and no note is being edited (its typed text lives in this process).
+7. The mod's tasks view is closed, no note is being edited, and no typed note waits in its add field (that text lives in this
+   process).
 8. Last, right before the exit: the prompt box is empty (`$.prompt.read().text === ''`). This is read after every other check,
    so the gap to the exit is one marker write. A draft on another surface (a remote bridge) is not seen: out of scope.
 
@@ -73,14 +84,15 @@ the count again.
 ### C. No loop
 
 The starter passes one more variable on a restart: `AGENT_MODELS_PREV_RUN`, the run id of the process it restarts after (for a
-resume and for a plain new start alike). The mod reads it with the other three (the same parent check) and removes it.
+resume and for a plain new start alike). The mod reads it with the other three (the same parent check), keeps it in `$.state`
+with the run id, and removes it.
 
-Before the exit the store keeps `restart/autoFor` = `{ run, needs, loaded }` (this process's run id, the `needs`, the versions
-this process loaded). A process whose `PREV_RUN` is that run, with the same `needs` and the same loaded versions, is an automatic
+Before the exit the store adds to `restart/autoFor` = `{ <run>: { needs, loaded, at } }` (this process's run id, the `needs`, the
+versions this process loaded; the last 20 runs). A process whose `PREV_RUN` is a recorded run, with the same `needs` and the same loaded versions, is an automatic
 restart that did not load the update (the starter ran another `claude`, or another copy of the mod was loaded): it never
 restarts automatically for that `needs`, and tells once: `restart: auto did not load <what> — press restart by hand`. Other
-sessions have other runs, so the record never holds them. A refused exit removes the record and stops the automatic restart in
-that process (the button still works). A process killed before the exit leaves a record that no starter restart follows.
+sessions have other runs and their own entries, so they neither hold nor free it. A refused exit stops the automatic restart
+in that process, also after a hot reload (`$.state`; the button still works). A process killed before the exit leaves a record that no starter restart follows.
 
 ### D. Code
 
@@ -90,7 +102,7 @@ that process (the button still works). A process killed before the exit leaves a
 - `hooks/restart.tsx`: the marker-and-exit part of `pressRestart` moves to `restartNow`; `installedNeeds` (the version read)
   is shared; `restartTick` returns its check; `detectStarter` keeps `PREV_RUN` and the resumed id.
 - `bin/claude-run.sh`: `AGENT_MODELS_PREV_RUN` on a restart.
-- `hooks/register.tsx`: `classic.Stop` and `classic.SubagentStop` hooks; the turn's start and end; `noteToolCall` in the
+- `hooks/register.tsx`: the `classic.Stop` hook; the turn's start and end; `noteToolCall` in the
   `tool.call` hook (the call itself is never changed); the button.
 - `hooks/answer.tsx`: `accountRowCells` counts the `auto` button.
 - Version 1.13.3: `plugin.json`, `MOD_VERSION`, a `WHATS_NEW` line `auto restart: with auto on, a newer Claude or mod is loaded
@@ -110,7 +122,8 @@ that process (the button still works). A process killed before the exit leaves a
 - **A6** the press turns the store over and tells; no `auto` button without the starter; a `-p` run never restarts.
 - **A7** `isEngineShell`: the engine's snapshot shell counts (also behind a wrapper); `coai-mcp`, `creds-mcp`, a plain `bash` do
   not. `parseChildren` reads the `ps` lines.
-- **A8** the `classic.Stop` list survives a hot reload (it is in `$.state`).
+- **A8** the `classic.Stop` list and the previous run survive a hot reload (`$.state`); a failed record is never trusted.
+- **A9** the button label comes from the store at the start.
 - **S1** (tools) the starter passes `AGENT_MODELS_PREV_RUN` (the previous run id) on a resume and on a plain restart, none at the
   first launch.
 

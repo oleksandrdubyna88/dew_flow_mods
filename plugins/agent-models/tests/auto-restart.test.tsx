@@ -4,8 +4,8 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import {
-  AUTO_BLIND_NOTE, AUTO_FOR_KEY, AUTO_KEY, AUTO_OFF_NOTE, AUTO_ON_NOTE, autoLabel, autoSoonText, autoStuckText, autoTick, busyReason, isEngineShell, noteStop,
-  noteToolCall, noteTurnEnd, noteTurnStart, parseChildren, pressAuto, resetAuto, setAutoInteractive,
+  AUTO_BLIND_NOTE, AUTO_FOR_KEY, AUTO_KEY, AUTO_OFF_NOTE, AUTO_ON_NOTE, NO_LIST, autoHeldText, autoLabel, autoSoonText, autoStuckText, autoTick, busyReason,
+  isEngineShell, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, parseChildren, pressAuto, resetAuto, setAutoInteractive,
 } from '../hooks/auto-restart'
 import { currentRestart, detectStarter, restartTick, setRestartBusy } from '../hooks/restart'
 
@@ -30,6 +30,8 @@ type World = {
   agents: { status: string; teammateId?: string }[] | Error
   info: unknown
   ps: string | Error
+  psCode?: number
+  psErr?: string
   links: string[] // readlink answers in turn; the last one stays
   draft: string
   now: number
@@ -67,7 +69,7 @@ const modOf = (w: World): EngineInterface => {
       hookEnv: async () => ({ CLAUDE_PID: '4242' }),
       run: async (argv: string[]) => {
         if (argv[0] === 'readlink') return { exitCode: 0, stdout: w.links.length > 1 ? w.links.shift()! : w.links[0], stderr: '' }
-        if (argv[0] === 'ps') return w.ps instanceof Error ? Promise.reject(w.ps) : { exitCode: w.ps === '' ? 1 : 0, stdout: w.ps, stderr: '' }
+        if (argv[0] === 'ps') return w.ps instanceof Error ? Promise.reject(w.ps) : { exitCode: w.psCode ?? (w.ps === '' ? 1 : 0), stdout: w.ps, stderr: w.psErr ?? '' }
         throw new Error(`unexpected ${argv.join(' ')}`)
       },
     },
@@ -115,14 +117,16 @@ const minute = async (w: World, $: EngineInterface) => {
   for (let i = 0; i < 30; i += 1) await autoTick($, await restartTick($))
 }
 
-/** A world with the starter, auto on, the last turn ended 3 minutes ago, a newer Claude linked. */
-const quietWorld = async (extra: Partial<World> = {}) => {
+/** A world with the starter (`prev`: restarted after that run), auto on, an empty Stop list, the last turn ended 3 minutes ago, a newer Claude linked. */
+const quietWorld = async (extra: Partial<World> = {}, prev?: string) => {
   resetAuto()
   setRestartBusy(false)
   const w = worldOf(extra)
+  if (prev !== undefined) w.env.set('AGENT_MODELS_PREV_RUN', prev)
   w.store.set(AUTO_KEY, true)
   const $ = modOf(w)
   await detectStarter($)
+  await noteStop($, { background_tasks: [], session_crons: [] })
   noteTurnEnd(w.now - 180_000)
   return { w, $ }
 }
@@ -147,37 +151,41 @@ test('A2 auto on and quiet: the first check tells, the second writes the marker,
   await minute(w, $)
   expect(w.commands).toEqual(['exit'])
   expect(JSON.parse(w.files.get(MARKER)!)).toMatchObject({ sessionId: 'sess-a', cwd: '/work/repo', turns: 3 })
-  expect(w.store.get(AUTO_FOR_KEY)).toEqual({ run: RUN, needs: NEEDS, loaded: LOADED })
+  expect(w.store.get(AUTO_FOR_KEY)).toEqual({ [RUN]: { needs: NEEDS, loaded: LOADED, at: w.now } })
   expect((await currentRestart($)).view.auto).toBe(true)
 })
 
-const blockers: [string, (w: World, $: EngineInterface) => Promise<void> | void][] = [
-  ['a turn runs', () => setRestartBusy(true)],
-  ['the last turn ended under 2 minutes before each check', w => noteTurnEnd(w.now + 60_000)], // at the first check, so 0 and 1 minute
-  ['a background task in the Stop list', async (_w, $) => noteStop($, { background_tasks: [{ id: 'b1' }], session_crons: [] }, true)],
-  ['a cron in the Stop list', async (_w, $) => noteStop($, { background_tasks: [], session_crons: [{ id: 'c1' }] }, true)],
-  ['a turn started after the last Stop', async (w, $) => {
-    await noteStop($, {}, true)
-    w.now += 1
-    await noteTurnStart($)
-  }],
-  ['the state is busy', w => void (w.info = { state: { status: 'busy' } })],
-  ['the state is absent', w => void (w.info = {})],
-  ['an agent runs', w => void (w.agents = [{ status: 'running' }])],
-  ['a teammate waits for a message', w => void (w.agents = [{ status: 'idle', teammateId: 'a@team' }])],
-  ['the agent list is refused', w => void (w.agents = new Error('no'))],
-  ['an engine shell child', w => void (w.ps = `  901 4000 ${MCP}\n  950 30 ${SNAPSHOT_SHELL}\n`)],
-  ['ps failed', w => void (w.ps = new Error('ENOENT'))],
-  ['the wake is due in 5 minutes', w => void w.state.set('wake', { value: { nextAt: w.now + 60_000 + 300_000, minute: 0 }, version: 1 })],
-  ['the tasks view is open', w => void w.state.set('tasks', { value: { isOpen: true, items: [], nextId: 1, key: null, draft: '', isSending: false }, version: 1 })],
-  ['a draft in the prompt box', w => void (w.draft = 'half a thought')],
+const TASKS = { isOpen: false, items: [], nextId: 1, key: null, draft: '', isSending: false }
+const blockers: [string, string, (w: World, $: EngineInterface) => Promise<void> | void][] = [
+  ['a turn runs', 'a turn runs', () => setRestartBusy(true)],
+  ['the last turn ended under 2 minutes before each check', 'the last turn ended under 2 minutes ago', w => noteTurnEnd(w.now + 60_000)],
+  ['a background task in the Stop list', 'background work runs', async (_w, $) => noteStop($, { background_tasks: [{ id: 'b1' }], session_crons: [] })],
+  ['a cron in the Stop list', 'a wake-up or cron is scheduled', async (_w, $) => noteStop($, { background_tasks: [], session_crons: [{ id: 'c1' }] })],
+  ['a Stop without its lists', NO_LIST, async (_w, $) => noteStop($, {})],
+  ['a turn started after the last Stop', NO_LIST, async (_w, $) => noteTurnStart($)],
+  ['no Stop list at all', NO_LIST, w => void w.state.delete('restartWork')],
+  ['the state is busy', 'the session is busy', w => void (w.info = { state: { status: 'busy' } })],
+  ['the state is absent', 'the session is not known', w => void (w.info = {})],
+  ['an agent runs', 'an agent runs', w => void (w.agents = [{ status: 'running' }])],
+  ['a teammate waits for a message', 'an agent runs', w => void (w.agents = [{ status: 'idle', teammateId: 'a@team' }])],
+  ['the agent list is refused', 'the agents are not known', w => void (w.agents = new Error('no'))],
+  ['an engine shell child', 'a background command runs', w => void (w.ps = `  901 4000 ${MCP}\n  950 30 ${SNAPSHOT_SHELL}\n`)],
+  ['ps failed', 'the background commands are not known', w => void (w.ps = new Error('ENOENT'))],
+  ['ps ended 1 with an error', 'the background commands are not known', w => Object.assign(w, { ps: '', psCode: 1, psErr: 'ps: bad option' })],
+  ['ps was killed', 'the background commands are not known', w => Object.assign(w, { ps: '', psCode: 137 })],
+  ['the wake is due in 5 minutes', 'the wake is due soon', w => void w.state.set('wake', { value: { nextAt: w.now + 60_000 + 300_000, minute: 0 }, version: 1 })],
+  ['the tasks view is open', 'the tasks view holds typed text', w => void w.state.set('tasks', { value: { ...TASKS, isOpen: true }, version: 1 })],
+  ['a closed tasks view keeps a typed note', 'the tasks view holds typed text', w => void w.state.set('tasks', { value: { ...TASKS, draft: 'buy milk' }, version: 1 })],
+  ['a draft in the prompt box', 'the prompt box holds a draft', w => void (w.draft = 'half a thought')],
 ]
 
-for (const [name, block] of blockers) {
+for (const [name, reason, block] of blockers) {
   test(`A3 one blocker holds it: ${name}`, async () => {
     const { w, $ } = await quietWorld()
+    w.now += 1
     await block(w, $)
     try {
+      expect(await busyReason($, w.now + 60_000)).toBe(reason)
       await minute(w, $)
       await minute(w, $)
     } finally {
@@ -190,14 +198,13 @@ for (const [name, block] of blockers) {
 
 test('A3e a turn with no Stop list after it tells once that auto waits; the next answered turn lets it go on', async () => {
   const { w, $ } = await quietWorld()
-  await noteStop($, {}, true)
   w.now += 1
   await noteTurnStart($)
   await minute(w, $)
   await minute(w, $)
   expect(w.toasts.filter(t => t === AUTO_BLIND_NOTE)).toHaveLength(1)
   expect(w.commands).toEqual([])
-  await noteStop($, {}, true)
+  await noteStop($, { background_tasks: [], session_crons: [] })
   await minute(w, $)
   await minute(w, $)
   expect(w.commands).toEqual(['exit'])
@@ -209,6 +216,7 @@ test('A3b no turn yet in this process: quiet only 2 minutes after the first chec
   w.store.set(AUTO_KEY, true)
   const $ = modOf(w)
   await detectStarter($)
+  await noteStop($, { background_tasks: [], session_crons: [] })
   await minute(w, $) // the first check starts the quiet time
   await minute(w, $)
   expect(soonCount(w)).toBe(0)
@@ -222,6 +230,7 @@ test('A3c a blocker at the second check starts the count again', async () => {
   w.draft = 'x'
   await minute(w, $)
   expect(w.commands).toEqual([])
+  expect(w.toasts.at(-1)).toBe(autoHeldText('the prompt box holds a draft')) // a told countdown that is held says why
   w.draft = ''
   await minute(w, $)
   expect(soonCount(w)).toBe(2) // told again
@@ -233,7 +242,7 @@ test('A3c a blocker at the second check starts the count again', async () => {
 test('A3d a pid a Bash call left running holds it until it ends; an exec keeps the pid', async () => {
   const { w, $ } = await quietWorld()
   w.ps = `  901 4000 ${MCP}\n  955 1 my-long-job --exec-ed\n`
-  await noteToolCall($, 'Bash', w.now - 2_000)
+  await noteToolCall($, w.now - 2_000)
   expect(await busyReason($, w.now)).toBe('a background command runs')
   w.ps = `  901 4000 ${MCP}\n`
   expect(await busyReason($, w.now)).toBeUndefined()
@@ -282,43 +291,56 @@ test('A7 the engine shell is found by its snapshot (also behind a wrapper); MCP 
   expect(parseChildren(`  901  4000 ${MCP}\n 950 30 a b  c\n\n`)).toEqual([{ pid: '901', age: 4000, args: MCP }, { pid: '950', age: 30, args: 'a b  c' }])
 })
 
-test('A8 the Stop list is kept in $.state: a hot reload (the module starts over) still sees the background work', async () => {
-  const { w, $ } = await quietWorld()
-  await noteStop($, { background_tasks: [{ id: 'b1' }] }, true)
+test('A8 a hot reload keeps the Stop list and the previous run ($.state); a failed record is never trusted', async () => {
+  const { w, $ } = await quietWorld({}, PREV)
+  await noteStop($, { background_tasks: [{ id: 'b1' }], session_crons: [] })
   resetAuto() // the module's own variables start over; $.state stays
   noteTurnEnd(w.now - 180_000)
   expect(await busyReason($, w.now)).toBe('background work runs')
-  await noteStop($, { background_tasks: [], session_crons: [] }, true)
+  expect((await currentRestart($)).run).toEqual({ run: RUN, prev: PREV })
+  await noteStop($, { background_tasks: [], session_crons: [] })
   expect(await busyReason($, w.now)).toBeUndefined()
+  const failing = modOf({ ...w, state: new Map() })
+  ;(failing as unknown as { state: { set: () => Promise<never> } }).state.set = () => Promise.reject(new Error('refused'))
+  await noteStop(failing, { background_tasks: [], session_crons: [] })
+  expect(await busyReason($, w.now)).toBe(NO_LIST) // the older (quiet) list is not trusted after a failed record
 })
 
-// Last: the starter's previous run id stays with the module (a process restarted by the starter).
-test('A5 no loop: the restart that did not load the version never restarts for it again and tells once; a refused exit removes the record', async () => {
-  const w0 = worldOf()
-  w0.env.set('AGENT_MODELS_PREV_RUN', PREV)
-  resetAuto()
-  await detectStarter(modOf(w0))
-  expect(w0.env.has('AGENT_MODELS_PREV_RUN')).toBe(false)
-  const { w, $ } = await quietWorld()
-  w.store.set(AUTO_FOR_KEY, { run: PREV, needs: NEEDS, loaded: LOADED })
+test('A5 no loop: the restart that did not load the version never restarts for it again and tells once; records are kept by run', async () => {
+  const { w, $ } = await quietWorld({}, PREV)
+  w.store.set(AUTO_FOR_KEY, { [PREV]: { needs: NEEDS, loaded: LOADED, at: 1 } })
   await minute(w, $)
   await minute(w, $)
+  // another session's automatic restart adds its record: this one stays held
+  w.store.set(AUTO_FOR_KEY, { ...(w.store.get(AUTO_FOR_KEY) as object), ffffeeeeddddcccc: { needs: NEEDS, loaded: LOADED, at: 2 } })
   await minute(w, $)
   expect(w.commands).toEqual([])
   expect(w.toasts.filter(t => t === autoStuckText(WHAT))).toHaveLength(1)
-  // another session's record (another run): it restarts
-  const other = await quietWorld()
-  other.w.store.set(AUTO_FOR_KEY, { run: 'ffffeeeeddddcccc', needs: NEEDS, loaded: LOADED })
+  // another session (its prev is not a recorded run) restarts, and its record joins the others
+  const other = await quietWorld({}, '1111222233334444')
+  other.w.store.set(AUTO_FOR_KEY, { [PREV]: { needs: NEEDS, loaded: LOADED, at: 1 } })
   await minute(other.w, other.$)
   await minute(other.w, other.$)
   expect(other.w.commands).toEqual(['exit'])
-  // a refused exit: the record leaves, no more automatic tries in this process
+  expect(Object.keys(other.w.store.get(AUTO_FOR_KEY) as object).sort()).toEqual([RUN, PREV].sort())
+  // a refused exit: no more automatic tries in this process, also after a hot reload
   const refused = await quietWorld({ exitRefused: 'a dialog is open' })
   await minute(refused.w, refused.$)
   await minute(refused.w, refused.$)
-  expect(refused.w.store.get(AUTO_FOR_KEY)).toBeNull()
   expect(refused.w.files.get(MARKER)).toBe('{}')
+  expect((await currentRestart(refused.$)).view.autoFailed).toBe(true)
+  resetAuto()
+  noteTurnEnd(refused.w.now - 180_000)
   await minute(refused.w, refused.$)
   await minute(refused.w, refused.$)
   expect(soonCount(refused.w)).toBe(1)
+})
+
+test('A9 the label comes from the store at the start (not a minute later)', async () => {
+  resetAuto()
+  const w = worldOf()
+  w.store.set(AUTO_KEY, true)
+  const $ = modOf(w)
+  await detectStarter($)
+  expect((await currentRestart($)).view.auto).toBe(true)
 })

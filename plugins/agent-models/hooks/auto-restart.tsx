@@ -1,22 +1,22 @@
 // The automatic restart (1.13.3, todo/PLAN_agent_models_1_13_3.md). With `auto on` (one choice per OS user, `$.store`
 // restart/auto) and the starter, a session whose minute check finds a newer Claude Code or mod installed restarts by itself, but
 // only when it is quiet at two checks in a row. It never ends background work: the engine's own list (`classic.Stop`) must be
-// empty, every agent ended, no engine shell alive, and a question it cannot answer counts as busy. The prompt box is read last,
-// right before the exit. The exit is the restart button's (restart.tsx `restartNow`). This file owns its atom.
+// known and empty, every agent ended, no engine shell alive, and a question it cannot answer counts as busy. The marker is built
+// before the last checks and the prompt box is read last, so the gap to the exit is one write. This file owns its atom.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { RestartWork } from '../types'
 import { note } from './notes'
 import { ACCOUNT_COLOR } from './prompts'
-import { currentRestart, installedNeeds, isRestartBusy, loadedText, previousRun, restartNow, showAuto } from './restart'
+import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
 import { currentTasks } from './tasks'
 import { currentWake } from './wake'
 
 const restartWork = atom({ plugin: 'agent-models', key: 'restartWork' } as const, null as RestartWork)
 
-export const AUTO_KEY = 'restart/auto'
+export { AUTO_KEY }
 export const AUTO_FOR_KEY = 'restart/autoFor'
 export const AUTO_ON_LABEL = 'auto on'
 export const AUTO_OFF_LABEL = 'auto off'
@@ -24,26 +24,30 @@ export const AUTO_ON_NOTE = 'restart: auto on — when a newer Claude or mod is 
 export const AUTO_OFF_NOTE = 'restart: auto off'
 export const QUIET_MS = 120_000
 export const WAKE_NEAR_MS = 600_000
+const KEEP_RUNS = 20
+const MAX_WATCHED = 64
 const SHELL_TOOLS = new Set(['Bash', 'Monitor', 'PowerShell'])
 const ENDED = new Set(['completed', 'failed', 'killed'])
 
+export const NO_LIST = 'the background work is not known'
+export const AUTO_BLIND_NOTE = 'restart: auto waits — the engine has not listed the background work since the last turn (a turn stopped by hand, or a new process); it goes on after the next answered turn'
 export const autoSoonText = (what: string): string => `restart: auto in 1 minute — ${what} is installed; press auto to stop`
 export const autoNowText = (what: string): string => `restart: auto — loading ${what}; the session ends now and comes back`
 export const autoStuckText = (what: string): string => `restart: auto did not load ${what} — press restart by hand`
-export const NO_LIST = 'the last turn left no list of its background work'
-export const AUTO_BLIND_NOTE = 'restart: auto waits — the last turn left no list of its background work (a turn stopped by hand, or the engine did not send it); it goes on after the next answered turn'
+export const autoHeldText = (reason: string): string => `restart: auto waits — ${reason}; it starts again when the session is quiet`
 
 let isInteractive = true
 let quietFrom: number | undefined // when the last main turn ended (undefined: none yet in this process; the first check starts it)
 let armedFor: string | undefined // the `needs` the first quiet check told
 let toldStuck: string | undefined
 let isBlindTold = false // the AUTO_BLIND_NOTE, once per process
-let isAutoFailed = false // an exit refused in this process: no more automatic tries here
 let isPressing = false
+let isWatching = false // auto on with the starter: Bash and Monitor calls are followed
+let isWorkUnknown = false // a Stop that could not be recorded: busy until one is
 let watched: ReadonlySet<string> = new Set() // pids of children a Bash/Monitor call left running (a background command)
 
-/** The tools whose calls may leave a background command (their pids are noted after the call). */
-export const isWatchedTool = (tool: string): boolean => SHELL_TOOLS.has(tool)
+/** The tools whose calls may leave a background command; followed only while auto is on with the starter (no cost otherwise). */
+export const isWatchedTool = (tool: string): boolean => isWatching && SHELL_TOOLS.has(tool)
 
 export function setAutoInteractive(value: boolean): void {
   isInteractive = value
@@ -53,9 +57,9 @@ export function setAutoInteractive(value: boolean): void {
 export async function noteTurnStart($: EngineInterface): Promise<void> {
   try {
     const now = await $.clock.now()
-    await update($, restartWork, w => ({ ...(w ?? { tasks: 0, crons: 0, at: 0 }), turnAt: now }))
+    await update($, restartWork, w => ({ ...(w ?? { tasks: 0, crons: 0, at: 0, isUnknown: true }), turnAt: now }))
   } catch {
-    // unrecorded: the process check and the agent list still hold
+    isWorkUnknown = true // unrecorded: busy until a Stop is recorded
   }
 }
 
@@ -64,15 +68,17 @@ export function noteTurnEnd(now: number): void {
   quietFrom = now
 }
 
-/** The engine's lists from `classic.Stop` (`isMain`) or `classic.SubagentStop`: kept in `$.state` (a hot reload keeps them). Never rejects. */
-export async function noteStop($: EngineInterface, e: { background_tasks?: readonly unknown[]; session_crons?: readonly unknown[] }, isMain: boolean): Promise<void> {
+/** The engine's lists from `classic.Stop`, kept in `$.state` (a hot reload keeps them); a Stop without both lists is unknown. Never rejects. */
+export async function noteStop($: EngineInterface, e: { background_tasks?: readonly unknown[]; session_crons?: readonly unknown[] }): Promise<void> {
   try {
     const now = await $.clock.now()
+    const isKnown = Array.isArray(e.background_tasks) && Array.isArray(e.session_crons)
     const tasks = Array.isArray(e.background_tasks) ? e.background_tasks.length : 0
     const crons = Array.isArray(e.session_crons) ? e.session_crons.length : 0
-    await update($, restartWork, w => ({ ...(w ?? {}), tasks, crons, at: now, ...(isMain ? { stopAt: now } : {}) }))
+    await update($, restartWork, w => ({ ...(w ?? {}), tasks, crons, at: now, stopAt: now, isUnknown: !isKnown }))
+    isWorkUnknown = false
   } catch {
-    // unrecorded: an older list stands
+    isWorkUnknown = true // the older list may say quiet: never trusted after a failed record
   }
 }
 
@@ -94,25 +100,24 @@ async function childrenNow($: EngineInterface): Promise<Child[] | undefined> {
     const pid = (await $.process.hookEnv()).CLAUDE_PID
     if (pid === undefined || !/^\d+$/.test(pid)) return undefined
     const r = await $.process.run(['ps', '-ww', '-o', 'pid=,etimes=,args=', '--ppid', pid], { timeoutMs: 5000 })
-    if (r.exitCode !== 0 && r.stdout.trim() !== '') return undefined // ps ends 1 when there is no child: an empty list
-    if (r.exitCode !== 0 && r.stderr.trim() !== '') return undefined // a real failure
-    return parseChildren(r.stdout)
+    if (r.exitCode === 0) return parseChildren(r.stdout)
+    if (r.exitCode === 1 && r.stdout.trim() === '' && r.stderr.trim() === '') return [] // ps ends 1 when there is no child
+    return undefined // a real failure, a kill, a timeout
   } catch {
     return undefined
   }
 }
 
-/** The `tool.call` part, after a Bash or Monitor call returned: a child started during it and still alive is background work (by its pid: an `exec` keeps it). Never rejects. */
-export async function noteToolCall($: EngineInterface, tool: string, startedAt: number): Promise<void> {
+/** The `tool.call` part, after a followed Bash or Monitor call returned: a child started during it and still alive is background work (by its pid: an `exec` keeps it). Never rejects. */
+export async function noteToolCall($: EngineInterface, startedAt: number): Promise<void> {
   try {
-    if (!SHELL_TOOLS.has(tool)) return
-    if ((await currentRestart($)).run === null) return // no starter: no auto restart to hold back
     const now = await $.clock.now()
     const children = await childrenNow($)
     if (children === undefined) return // the snapshot-shell test at the check still sees it
     const since = Math.ceil((now - startedAt) / 1000) + 1
-    const fresh = children.filter(c => c.age <= since && !/^\S*\bps\s/.test(c.args))
-    if (fresh.length > 0) watched = new Set([...watched, ...fresh.map(c => c.pid)])
+    const alive = new Set(children.map(c => c.pid))
+    const fresh = children.filter(c => c.age <= since && !/^\S*\bps\s/.test(c.args)).map(c => c.pid)
+    watched = new Set([...watched].filter(pid => alive.has(pid)).concat(fresh).slice(-MAX_WATCHED))
   } catch {
     // nothing learned: the checks stay as they were
   }
@@ -124,10 +129,10 @@ export async function busyReason($: EngineInterface, now: number): Promise<strin
   if (quietFrom === undefined) quietFrom = now
   if (now - quietFrom < QUIET_MS) return 'the last turn ended under 2 minutes ago'
   const work = await read($, restartWork).catch(() => undefined)
-  if (work === undefined) return 'the background work is not known'
-  if (work !== null && work.turnAt !== undefined && (work.stopAt ?? -1) < work.turnAt) return NO_LIST
-  if (work !== null && work.tasks > 0) return 'background work runs'
-  if (work !== null && work.crons > 0) return 'a wake-up or cron is scheduled'
+  if (isWorkUnknown || work === undefined || work === null || work.isUnknown === true) return NO_LIST
+  if (work.turnAt !== undefined && (work.stopAt ?? -1) <= work.turnAt) return NO_LIST // a turn with no Stop list after it
+  if (work.tasks > 0) return 'background work runs'
+  if (work.crons > 0) return 'a wake-up or cron is scheduled'
   // `state` is in the engine since 2.1.33x (not in the pinned 2.1.330 types); absent, the session counts as busy
   const info = (await $.session.info().catch(() => undefined)) as { state?: { status?: string } } | undefined
   if (info?.state?.status !== 'idle') return `the session is ${info?.state?.status ?? 'not known'}`
@@ -141,7 +146,7 @@ export async function busyReason($: EngineInterface, now: number): Promise<strin
   const wake = await currentWake($)
   if (wake !== null && wake.nextAt - now < WAKE_NEAR_MS) return 'the wake is due soon'
   const tasks = await currentTasks($)
-  if (tasks.isOpen || tasks.editing !== undefined) return 'the tasks view is open'
+  if (tasks.isOpen || tasks.editing !== undefined || tasks.draft !== '' || tasks.isSending) return 'the tasks view holds typed text'
   if ((await $.prompt.read()).text !== '') return 'the prompt box holds a draft'
   return undefined
 }
@@ -150,12 +155,18 @@ async function isAutoOn($: EngineInterface): Promise<boolean> {
   return (await $.store.get(AUTO_KEY).catch(() => undefined)) === true
 }
 
-/** The store's record of the last automatic restart: the run that ended, what it restarted for, the versions it had loaded. */
-type AutoFor = { run: string; needs: string; loaded: string }
+/** The store's record of the automatic restarts, by the run that ended: what it restarted for and the versions it had loaded. */
+type AutoFor = Record<string, { needs: string; loaded: string; at: number }>
 
-async function autoForOf($: EngineInterface): Promise<AutoFor | undefined> {
-  const v = (await $.store.get(AUTO_FOR_KEY).catch(() => undefined)) as Partial<AutoFor> | null | undefined
-  return typeof v?.run === 'string' && typeof v.needs === 'string' && typeof v.loaded === 'string' ? (v as AutoFor) : undefined
+async function autoForOf($: EngineInterface): Promise<AutoFor> {
+  const v = await $.store.get(AUTO_FOR_KEY).catch(() => undefined)
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as AutoFor) : {}
+}
+
+/** A countdown that was told and is now held says why (once per hold). */
+function hold($: EngineInterface, reason: string): void {
+  if (armedFor !== undefined) note($, autoHeldText(reason))
+  armedFor = undefined
 }
 
 /**
@@ -167,14 +178,15 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
     if (check === undefined) return // no check this tick
     const isOn = await isAutoOn($)
     await showAuto($, isOn)
-    const { run } = await currentRestart($)
-    if (!isOn || !isInteractive || run === null || isAutoFailed || check.needs === undefined) {
+    const { run, view } = await currentRestart($)
+    isWatching = isOn && isInteractive && run !== null
+    if (!isWatching || run === null || view.autoFailed === true || check.needs === undefined) {
       armedFor = undefined
       return
     }
     const what = check.what ?? check.needs
-    const done = await autoForOf($)
-    if (done !== undefined && done.run === previousRun() && done.needs === check.needs && done.loaded === loadedText()) {
+    const done = run.prev === undefined ? undefined : (await autoForOf($))[run.prev]
+    if (done !== undefined && done.needs === check.needs && done.loaded === loadedText()) {
       // this process is the automatic restart for this very version, and it did not load: never again for it
       armedFor = undefined
       if (toldStuck !== check.needs && note($, autoStuckText(what))) toldStuck = check.needs
@@ -182,8 +194,8 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
     }
     const reason = await busyReason($, await $.clock.now())
     if (reason !== undefined) {
-      armedFor = undefined
-      if (reason === NO_LIST && !isBlindTold) isBlindTold = note($, AUTO_BLIND_NOTE) // the only reason that may never pass by itself
+      if (reason === NO_LIST && !isBlindTold && quietFrom !== undefined && (await $.clock.now()) - quietFrom >= QUIET_MS) isBlindTold = note($, AUTO_BLIND_NOTE)
+      hold($, reason)
       return
     }
     if (armedFor !== check.needs) {
@@ -191,17 +203,19 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
       note($, autoSoonText(what))
       return
     }
-    armedFor = undefined
     const again = await installedNeeds($) // the versions read again just before the exit
-    if (again.needs !== check.needs || !(await isAutoOn($))) return
+    if (again.needs !== check.needs) return hold($, 'the newer version is no longer installed')
+    if (!(await isAutoOn($))) return hold($, 'auto was turned off')
     const now = await $.clock.now()
-    if ((await busyReason($, now)) !== undefined) return // all again, the prompt box last
-    await $.store.set(AUTO_FOR_KEY, { run: run.run, needs: check.needs, loaded: loadedText() ?? '' })
-    const isEnded = await restartNow($, run.run, now, autoNowText(what))
-    if (!isEnded) {
-      isAutoFailed = true // the button still works by hand
-      await $.store.set(AUTO_FOR_KEY, null).catch(() => undefined)
-    }
+    const record = await autoForOf($)
+    const kept = Object.entries(record).filter(([k]) => k !== run.run).slice(-(KEEP_RUNS - 1))
+    await $.store.set(AUTO_FOR_KEY, { ...Object.fromEntries(kept), [run.run]: { needs: check.needs, loaded: loadedText() ?? '', at: now } })
+    const prepared = await prepareRestart($, run.run, now)
+    const last = await busyReason($, await $.clock.now()) // all again, the prompt box last
+    if (last !== undefined || isRestartBusy()) return hold($, last ?? 'a turn runs')
+    armedFor = undefined
+    const isEnded = await commitRestart($, prepared, autoNowText(what))
+    if (!isEnded) await markAutoFailed($) // in $.state: a hot reload does not try again; the button still works by hand
   } catch {
     armedFor = undefined // a failed step ends nothing; the count starts again
   }
@@ -216,6 +230,7 @@ export async function pressAuto($: EngineInterface): Promise<void> {
     await $.store.set(AUTO_KEY, isOn)
     await showAuto($, isOn)
     armedFor = undefined
+    isWatching = isOn && (await currentRestart($)).run !== null
     note($, isOn ? AUTO_ON_NOTE : AUTO_OFF_NOTE)
   } catch {
     note($, 'restart: auto was not changed (the store refused it)')
@@ -237,14 +252,15 @@ export function autoButton($: EngineInterface, e: Parameters<EngineInterface['ui
   )
 }
 
-/** For the tests: a new process. */
+/** For the tests: a new process (or a hot reload: the module's own variables start over; `$.state` stays). */
 export function resetAuto(): void {
   isInteractive = true
   quietFrom = undefined
   armedFor = undefined
   toldStuck = undefined
   isBlindTold = false
-  isAutoFailed = false
   isPressing = false
+  isWatching = false
+  isWorkUnknown = false
   watched = new Set()
 }
