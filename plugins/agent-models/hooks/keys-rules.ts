@@ -12,6 +12,8 @@ export const READING_EVERY_MS = 60_000 // a reading that moved less than a point
 export const OUT_FALLBACK_MS = 60 * 60_000 // an out with no reset header and no retry-after lasts this long
 export const MODEL_HOST = 'api.anthropic.com'
 export const MODEL_PATH = '/v1/messages'
+export const USAGE_PATH = '/api/oauth/usage' // 1.15.1: the engine's own usage check of the logged-in account
+export const LOW_LEFT = 5 // 1.15.1, the owner: under 5% left a key is switched away from in auto, before it runs out
 export const OAUTH_BETA = 'oauth-2025-04-20'
 
 export type Key = { label: string; account: string; token: string }
@@ -80,6 +82,16 @@ export const isModelRequest = (url: string): boolean => {
   try {
     const u = new URL(url)
     return u.protocol === 'https:' && u.host === MODEL_HOST && u.pathname === MODEL_PATH
+  } catch {
+    return false
+  }
+}
+
+/** 1.15.1: the engine's own usage check (any query: `?at_wall=1`, `?skip_spend=1`). */
+export const isUsageRequest = (url: string): boolean => {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && u.host === MODEL_HOST && u.pathname === USAGE_PATH
   } catch {
     return false
   }
@@ -207,15 +219,30 @@ export const countOf = (counts: Readonly<Record<string, number>>, label: string)
  * 1.14.0, the owner's rule: 3 while any usable key (not out, not excluded) has room, else 6. Room counts the real entries only: a
  * broken entry (on no known key) never pushes the cap to 6; the take still counts it on every key (countOf).
  */
-export const capOf = (c: Choice): number =>
-  c.keys.some(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && (c.counts[k.label] ?? 0) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY
+export const capOf = (c: Choice): number => {
+  const usable = usableOf(c)
+  return usable.some(k => (c.counts[k.label] ?? 0) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY
+}
+
+/** 1.15.1: under LOW_LEFT % left (the larger used window). */
+export const isLow = (r: Reading | undefined, now: number): boolean => {
+  const left = leftOf(r, now)
+  return left !== undefined && left < LOW_LEFT
+}
+
+/** The keys a choice may take: not excluded, not out; 1.15.1, the owner: the low ones only when every one is low. */
+const usableOf = (c: Choice): Key[] => {
+  const open = c.keys.filter(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)))
+  const high = open.filter(k => !isLow(c.readings[k.label], c.now))
+  return high.length > 0 ? high : open
+}
 
 /**
  * The key to move to: usable (not out, under the cap of capOf, not excluded); the keys with no reading first, then the most
  * left; a tie goes to fewer sessions, then to file order. undefined: none is usable.
  */
 export const chooseKey = (c: Choice, cap: number = capOf(c)): string | undefined => {
-  const usable = c.keys.filter(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && countOf(c.counts, k.label) < cap)
+  const usable = usableOf(c).filter(k => countOf(c.counts, k.label) < cap)
   const rank = (k: Key): [number, number, number] => {
     const left = leftOf(c.readings[k.label], c.now)
     return [left === undefined ? 0 : 1, -(left ?? 0), countOf(c.counts, k.label)]

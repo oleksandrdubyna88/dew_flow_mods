@@ -16,7 +16,7 @@ import type { EngineInterface, HttpInit } from 'claude-code'
 
 import type { KeyReadingView, KeyRowView, KeysView, KeysFolderView } from '../types'
 import {
-  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_FILE, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
+  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, isUsageRequest, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import { clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, liveCounts as countLive, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
@@ -409,11 +409,61 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   }
   const now = await $.clock.now()
   const current = byLabel(inUse) ?? byLabel(mode.pick)
-  if (current !== undefined && !isOut(await readingOf($, current.label), now, tokenHash(current.token))) {
+  const currentReading = current === undefined ? undefined : await readingOf($, current.label)
+  if (current !== undefined && isLow(currentReading, now) && (await hasHighKey($, keys, current.label))) {
+    // 1.15.1, the owner: under 5% left, move now to a key with more (never wait for the wall: the engine's own check stops at it)
+    const higher = await nextKey($, sid, keys, new Set([current.label]))
+    if (higher !== undefined) {
+      await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
+      return higher
+    }
+  }
+  if (current !== undefined && !isOut(currentReading, now, tokenHash(current.token))) {
     if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, keys)) === true) return current
   }
   const next = await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
+}
+
+/** 1.15.1: whether another key has LOW_LEFT % or more left and is not out (then a low key is left for it). */
+async function hasHighKey($: EngineInterface, keys: readonly Key[], except: string): Promise<boolean> {
+  const now = await $.clock.now()
+  const f = await folderNow($)
+  for (const k of keys) {
+    if (k.label === except || (f.kind === 'shared' && !isFileLabel(k.label))) continue
+    const r = await readingOf($, k.label).catch(() => undefined)
+    if (!isOut(r, now, tokenHash(k.token)) && !isLow(r, now)) return true
+  }
+  return false
+}
+
+export const lowText = (from: string, r: Reading | undefined, now: number, to: string): string =>
+  `${from} has ${Math.max(0, Math.round(leftOf(r, now) ?? 0))}% left (under ${LOW_LEFT}%) → ${to}`
+
+/**
+ * 1.15.1: the engine's own usage check (`/api/oauth/usage`) in a session on keys goes out with the session's key, so the engine's
+ * limit is the key's, not the normal login's (an organization account at its wall stopped every prompt before any request). A key is
+ * taken first if the session holds none (the same rules as a model request). Never refused: when no key can be used, the check
+ * goes out untouched. The answer goes back unchanged; no reading is written from it.
+ */
+export async function keysUsageFetch($: EngineInterface, e: { url: string; init?: HttpInit }, next: (e: unknown) => Promise<unknown>): Promise<unknown> {
+  let isSending = false
+  try {
+    const sid = await $.session.id()
+    await carryClear($, sid)
+    const mode = await modeFor($, sid)
+    if (isNormal(mode)) return await next(e)
+    const file = await loadKeys($)
+    if ('error' in file) return await next(e)
+    const chosen = await keyForRequest($, sid, mode, file.keys)
+    if ('deny' in chosen) return await next(e)
+    tellKey($, sid, chosen.label)
+    isSending = true
+    return await next({ ...e, init: { ...e.init, headers: withKey(e.init?.headers, chosen.token) } })
+  } catch (error) {
+    if (isSending) throw error // the send itself failed: never sent twice
+    return next(e)
+  }
 }
 
 /** A reading as numbers for the draw: `left` per window (a passed reset is 100% left), or the out that counts now. */
@@ -484,6 +534,7 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
  * login unseen); after an answer came back, the answer is always returned and the bookkeeping has its own guard.
  */
 export async function keysFetch($: EngineInterface, e: { url: string; init?: HttpInit }, next: (e: unknown) => Promise<unknown>): Promise<unknown> {
+  if (isUsageRequest(e.url)) return keysUsageFetch($, e, next) // 1.15.1
   if (!isModelRequest(e.url)) return next(e)
   let isKeyed = false
   let isSending = false // from here on a failure is the request's own, never retried or refused by this hook

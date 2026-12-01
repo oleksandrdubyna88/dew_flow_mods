@@ -1,14 +1,20 @@
 # PLAN — agent-models mod 1.15.1: the engine's own usage check goes out with the session's key
 
-> Status: **DRAFT 2026-12-01; for review.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/notes.ts`,
+> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round); build next.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/notes.ts`,
 > version 1.15.1, the mod's tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `d4f32cb` (1.15.0).
 > The owner said "yes, do 1.15.1" (2026-12-01). A merge waits while a promotion waits (1.15.0's).
 
 ## Plan changes
 
-> Epoch 1 · draft 2026-12-01 · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
 
-  (First draft.)
+  (The coai plan round (proceed, 3 findings): accepted that a key held at its wall must not leave the session stuck — answered
+  by the owner's rule below; declined the copy proof (the mod's home is this repo since 1.6.0) and a live run through the real
+  engine before the release (it needs the owner's real login; the owner checks it right after).
+
+  Change 1 (2026-12-01, the owner: "let's change it: if less than 5% is left, switch; do not wait until it is fully used"): in
+  `auto`, a key under 5% left (the larger used window) is left for a key with 5% or more that is not out; the choice and the
+  cap of 3 leave the low keys out while any other key can be used; when every key is low, the old order. Test K33.)
 
 ## Goal (the owner's case, 2026-12-01)
 
@@ -37,6 +43,10 @@ and it stops prompts while that account is at its wall — also after a restart,
   login: they are about who the person is. A normal session's calls are never changed. The token is never logged or shown.
 - The usage answer writes no reading and moves no key (it is not a model answer): readings stay as they are (from model answers
   and probes).
+- **Under 5% left (Change 1, the owner):** in `auto`, before a request (a model request or the usage check), a held key with
+  less than 5% left (100 − the larger used window) moves to a key with 5% or more that is not out (the same take rules). The choice
+  and the cap leave the low keys out while another key can be used; all low: the old order. The list's note says
+  `<key> has N% left (under 5%) → <key>`; the top-right message says `key: <old> → <new>`. A picked key (auto off) never moves.
 - Version 1.15.1: `plugin.json`, `MOD_VERSION`, a `WHATS_NEW` line `keys: the engine's own usage check reads the session's key (no
   more "5-hour limit" stops from the normal login)`.
 
@@ -45,6 +55,7 @@ and it stops prompts while that account is at its wall — also after a restart,
 - **K30** a session on a key: a usage request (with a query) goes out with the key's Bearer and the oauth beta; the answer comes
   back unchanged; no reading is written.
 - **K31** a session on keys with no key yet: the usage request takes a key first (the cap holds); all keys out → it goes untouched.
+- **K33** under 5% left auto moves to the key with the most left; all low → it stays; the choice and the cap leave low keys out.
 - **K32** a normal session's usage request and a key session's `/api/oauth/profile` go out untouched; `isUsageRequest` takes only
   `https://api.anthropic.com/api/oauth/usage` (not another host, not `http:`, not another path).
 
@@ -52,6 +63,7 @@ and it stops prompts while that account is at its wall — also after a restart,
 
 1. With the normal login at its 5-hour wall and a key with room, a new prompt in a session on that key goes through (no "5-hour
    limit" stop).
+3. A key under 5% left is left for another key at the next request (the message `key: <old> → <new>`).
 2. A normal-login session still shows its own limit.
 
 ## Definition of done
