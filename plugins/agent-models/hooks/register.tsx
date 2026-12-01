@@ -13,7 +13,7 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
-import { autoRow, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { autoRow, autoTick, clearLimitStop, isLimitStopSignal, limitStop, noteToolName, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { forgetSharedCheck, syncFolder } from './keys-store'
 import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
@@ -21,8 +21,7 @@ import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteracti
 import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn,
-} from './keys'
+  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
 const rows = atom({ plugin: 'agent-models', key: 'rows' } as const, [] as AgentRow[])
@@ -375,7 +374,11 @@ export const register: Register = on => {
   on('http.fetch', ($, e, next) => {
     if (next.origin?.plugin !== 'engine') return next(e)
     if (isModelRequest(e.url)) void sawEngineRequest($) // 1.11.1: this turn saw a model request (the organization's guard did not hide it)
-    return keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>) as ReturnType<typeof next>
+    if (!isModelRequest(e.url)) return keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>) as ReturnType<typeof next>
+    return keysFetch($, e, next as unknown as (x: unknown) => Promise<unknown>).then(r => {
+      noteModelAnswer(r) // 1.15.1: a later rate_limit stop knows whether the keys' own 429 caused it
+      return r
+    }) as ReturnType<typeof next>
   })
 
   // The model's tools never read the keys folder (the tokens and the vault's key).
@@ -383,6 +386,7 @@ export const register: Register = on => {
   // command holds the auto restart); the call itself is never changed, and with auto off nothing is added.
   on('tool.call', async ($, e, next) => {
     if (isGuardedCall(e.tool, e)) return { deny: GUARD }
+    noteToolName(e.tool) // 1.15.1: a tool that may leave background work the engine lists only at its next Stop
     if (!isWatchedTool(e.tool)) return next(e)
     const startedAt = await $.clock.now().catch(() => undefined)
     const result = await next(e)
@@ -396,12 +400,19 @@ export const register: Register = on => {
     void noteStop($, e)
     return next(e)
   })
+  // 1.15.1 (the owner): Claude's own 5-hour limit of the normal login ends a main turn that sent no model request: restart on a key
+  on('classic.StopFailure', async ($, e, next) => {
+    if (isLimitStopSignal(e.error, lastModelAnswer(), `${e.error_details ?? ''} ${e.last_assistant_message ?? ''}`)) void limitStop($)
+    return next(e)
+  })
 
   on('command.run', { command: 'keys-sync' }, async $ => ({ text: await runKeysSync($) }))
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined) {
+      if (e.reason === 'answer') clearLimitStop() // 1.15.1: the API answered: no limit stop waits
+      else void limitStop($, true) // 1.15.1: a limit stop that waited for this turn's end goes now (only when one waits)
       void noteKeysTurn($, e) // 1.11.1: an answered turn with no engine request seen: the organization's guard hides them
       setWakeBusy(false)
       setRestartBusy(false)

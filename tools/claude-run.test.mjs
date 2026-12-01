@@ -26,6 +26,7 @@ log="${root}/log"; plan="${root}/plan"
 echo "$(pwd)|$*|$([ "$AGENT_MODELS_RUN_PID" = "$PPID" ] && echo ok || echo bad)" >> "$log"
 echo "\${AGENT_MODELS_RESUMED:-}" >> "${root}/resumed"
 echo "\${AGENT_MODELS_RUN}|\${AGENT_MODELS_PREV_RUN:-}" >> "${root}/runs"
+echo "\${AGENT_MODELS_LOGIN_KEY:-}|\${CLAUDE_CODE_OAUTH_TOKEN:-}" >> "${root}/logins"
 line=$(head -n 1 "$plan"); sed -i '1d' "$plan"
 body=\${line% *}; code=\${line##* }
 if [ "$body" != "-" ]; then
@@ -151,4 +152,28 @@ test("S1 1.13.3: every restart passes the run id before it in AGENT_MODELS_PREV_
   assert.match(runs[0][0], /^[0-9a-f]{16}$/)
   assert.deepEqual(runs.map(x => x[1]), ["", runs[0][0], runs[1][0]])
   assert.notEqual(runs[0][0], runs[1][0])
+})
+
+test('S3 1.15.1: a marker with login restarts on that key: the token only in the child\'s environment, never an argument or output; the next restart without login is the normal login', () => {
+  const w = world()
+  const keysFile = path.join(w.root, 'keys.json')
+  fs.writeFileSync(keysFile, JSON.stringify({ version: 1, keys: [{ label: 'k4', account: 'a@x', token: 'sk-secret-4' }] }))
+  const withLogin = marker(w, { login: 'k4', keysFile })
+  const r = w.run([], [`${withLogin} 0`, `${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  const logins = fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n')
+  assert.deepEqual(logins, ['|', 'k4|sk-secret-4', '|'])
+  assert.ok(!r.log.join('\n').includes('sk-secret'), 'the token is in no argument')
+  assert.ok(!r.stderr.includes('sk-secret'), 'the token is never printed')
+  assert.match(r.stderr, /restarting on key k4/)
+})
+
+test('S3 1.15.1: a login with no token in the file (or a bad label) resumes on the normal login and says why', () => {
+  const w = world()
+  const keysFile = path.join(w.root, 'keys.json')
+  fs.writeFileSync(keysFile, JSON.stringify([{ label: 'k1', token: 't1' }]))
+  const r = w.run([], [`${marker(w, { login: 'k9', keysFile })} 0`, `${marker(w, { login: '../x', keysFile })} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['|', '|', '|'])
+  assert.match(r.stderr, /no token for key 'k9'/)
 })

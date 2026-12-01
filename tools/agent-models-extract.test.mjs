@@ -319,7 +319,7 @@ function hookRegistrations() {
 
 // 1.13.3: classic.Stop is the only exception: the auto restart reads the engine's own list of background work from it (no other
 // event carries it). A skipped one is safe: no list, no automatic restart, and the mod says once that it waits.
-const CLASSIC_ALLOWED = new Set(['classic.Stop']);
+const CLASSIC_ALLOWED = new Set(['classic.Stop', 'classic.StopFailure']); // 1.15.1: the limit restart
 
 test('X17: no hook of the mod is registered on a classic.* event but classic.Stop of the auto restart', () => {
   const classic = hookRegistrations().filter(h => h.event.startsWith('classic.') && !CLASSIC_ALLOWED.has(h.event));

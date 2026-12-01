@@ -117,6 +117,13 @@ the tokens. Not on a Windows drive (`/mnt/c`: drvfs without `metadata` shows eve
 at `wsl --shutdown`). The readings, probe marks and the sessions on each key are files in `state/`, written group-readable.
 
 - **3 sessions per key** while any key has room; when none has room, up to **6** per key; none under 6: the normal login.
+- **Under 5% left** (1.15.1): in `auto` a key with less than 5% left is left for another key at the next request, before it runs out.
+- **Claude's own limit** (1.15.1): when your normal login is at its own 5-hour wall, Claude Code stops every prompt itself, even in a
+  session on a key with room (it checks the logged-in account). A session on keys started with `claude-run` then restarts by itself
+  on a key as its login (the starter reads the token from the keys file), says `restored on key …` and sends `продолжай автономно`.
+  It waits while background work runs. A later `restart now` goes back to the normal login. Without the starter: start Claude as
+  `claude-as <key>`. Not on Windows yet. As with `claude-as`, the key's token is then in Claude's environment, so its own
+  commands (Bash, MCP servers) inherit it.
 - The order: keys with no reading, then the most left; a tie goes to fewer sessions, then the file order.
 - A session of another user or another WSL distribution counts while it renews its entry (every minute; 3 minutes of lease).
 - After the update, restart the sessions still on 1.13 (their entries are in their own user's store); `auto on` (1.13.3) does it.

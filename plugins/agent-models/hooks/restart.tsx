@@ -21,6 +21,7 @@ export const RESTART_LABEL = 'restart'
 export const NO_STARTER = 'restart needs Claude started with claude-run (see the agent-models README)'
 export const AFTER_TURN = 'restart: a turn runs — press again when it ends'
 export const RESTART_NOW_ROW = 'restart now' // 1.15.0: the first row of the restart ▾ list with the starter
+export const CONTINUE_TEXT = 'продолжай автономно' // 1.15.1, the owner: sent once after a restart on a key
 export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press restart now again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
 const CONFIRM_MS = 10_000
@@ -93,20 +94,28 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     const runPid = await $.env.get('AGENT_MODELS_RUN_PID')
     const resumed = await $.env.get('AGENT_MODELS_RESUMED') // 1.13.2: set by the starter on a resumed launch
     const prev = await $.env.get('AGENT_MODELS_PREV_RUN') // 1.13.3: set by the starter on any restart
+    const loginKey = await $.env.get('AGENT_MODELS_LOGIN_KEY') // 1.15.1: the starter logged this process in with that key
     if (run === undefined || runPid === undefined) return
     await $.env.set('AGENT_MODELS_RUN', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RUN_PID', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_RESUMED', undefined).catch(() => undefined)
     await $.env.set('AGENT_MODELS_PREV_RUN', undefined).catch(() => undefined)
+    await $.env.set('AGENT_MODELS_LOGIN_KEY', undefined).catch(() => undefined)
     try {
       const pid = (await $.process.hookEnv()).CLAUDE_PID
       const info = pid === undefined ? undefined : await processInfo($, pid) // 1.15.0: /proc on Linux, Win32_Process on Windows
       if (pid !== undefined && info === undefined) throw new Error(`this Claude (pid ${pid}) is not visible`) // it runs: its facts must be there
       const parent = info?.parent
       if (/^[0-9a-f]{8,64}$/.test(run) && parent !== undefined && parent === runPid) {
-        await update($, restartRun, () => (prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { run, prev } : { run })) // 1.13.3: the run it follows
+        const isLoginKey = loginKey !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(loginKey)
+        await update($, restartRun, () => ({ run, ...(prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { prev } : {}), ...(isLoginKey ? { loginKey } : {}) })) // 1.13.3: the run it follows; 1.15.1: the key login
         await labelAuto($) // 1.13.3: the button's label from the start (never rejects)
-        if (resumed !== undefined && resumed !== '' && isInteractive) note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
+        if (resumed !== undefined && resumed !== '' && isInteractive) {
+          if (isLoginKey) {
+            note($, `${await restoredText($, resumed)} on key ${loginKey}`) // 1.15.1: Claude's own limit stopped the normal login
+            void goOn($) // and it goes on by itself, once
+          } else note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
+        }
       }
     } catch (error) {
       starterProblem = `restart: the starter could not be checked (${reasonLine(error)})` // a starter is there: say why it is not used
@@ -115,6 +124,16 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     // no starter known: the button says how to start one
   } finally {
     isDetecting = false
+  }
+}
+
+/** 1.15.1: after a restart on a key: CONTINUE_TEXT once (the stopped prompt is in the resumed conversation); a refused send is told. Never rejects. */
+async function goOn($: EngineInterface): Promise<void> {
+  try {
+    const r = (await $.prompt.submit({ text: CONTINUE_TEXT, asUser: true })) as { drop?: string } | undefined
+    if (r?.drop !== undefined) note($, `restart: the prompt was not sent (${r.drop}) — type it again`)
+  } catch (error) {
+    note($, `restart: the prompt was not sent (${reasonLine(error)}) — type it again`)
   }
 }
 
@@ -235,7 +254,7 @@ export async function restartNow($: EngineInterface, run: string, now: number, t
 export type PreparedRestart = { path: string; text: string }
 
 /** The marker's path and text, read before the last checks (so the gap from them to the exit is one write). Rejects on a read that fails. */
-export async function prepareRestart($: EngineInterface, run: string, now: number): Promise<PreparedRestart> {
+export async function prepareRestart($: EngineInterface, run: string, now: number, login?: { label: string; keysFile: string }): Promise<PreparedRestart> {
   const path = `${await runtimeDir($)}/restart/${run}.json` // 1.15.0: %LOCALAPPDATA%\agent-models on Windows, as the PowerShell starter
   const marker = {
     sessionId: await $.session.id(),
@@ -243,6 +262,7 @@ export async function prepareRestart($: EngineInterface, run: string, now: numbe
     pid: Number((await $.process.hookEnv()).CLAUDE_PID ?? 0),
     at: now,
     turns: await $.session.turns(),
+    ...(login === undefined ? {} : { login: login.label, keysFile: login.keysFile }), // 1.15.1: the starter logs in with that key (never a token here)
   }
   return { path, text: JSON.stringify(marker) }
 }

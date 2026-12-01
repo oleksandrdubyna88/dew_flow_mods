@@ -16,7 +16,7 @@ import type { EngineInterface, HttpInit } from 'claude-code'
 
 import type { KeyReadingView, KeyRowView, KeysView, KeysFolderView } from '../types'
 import {
-  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, KEYS_FILE, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
+  ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
   parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import { clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, liveCounts as countLive, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
@@ -368,6 +368,10 @@ export async function keysTick($: EngineInterface): Promise<void> {
 
 /** For the tests: a new process (the module's caches start over). */
 export function resetKeysProcess(): void {
+  turn = undefined
+  lastTurnSawEngine = undefined
+  everSawEngine = false
+  lastModelStatus = 'none'
   folderCache = undefined
   usedFolder = new Map()
   fileCache = undefined
@@ -409,12 +413,77 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   }
   const now = await $.clock.now()
   const current = byLabel(inUse) ?? byLabel(mode.pick)
-  if (current !== undefined && !isOut(await readingOf($, current.label), now, tokenHash(current.token))) {
+  const currentReading = current === undefined ? undefined : await readingOf($, current.label)
+  if (current !== undefined && isLow(currentReading, now) && (await hasHighKey($, keys, current.label))) {
+    // 1.15.1, the owner: under 5% left, move now to a key with more (never wait for the wall: the engine's own check stops at it)
+    // only keys not known to be low: a low key is never taken and given back (no extra writes, no low-to-low move)
+    // only keys whose reading shows 5% or more (a low key or one with no reading is never taken and given back)
+    const notConfirmed: string[] = []
+    for (const k of keys) if (!(await isConfirmedHigh($, k.label))) notConfirmed.push(k.label)
+    const higher = await nextKey($, sid, keys, new Set([current.label, ...notConfirmed]))
+    if (higher !== undefined && (await isConfirmedHigh($, higher.label))) {
+      await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
+      return higher
+    }
+    // the probe showed the other key low too (or none could be taken): stay on the current key, and hold it again
+    if (higher !== undefined) await takeKey($, sid, current.label, keys)
+  }
+  if (current !== undefined && !isOut(currentReading, now, tokenHash(current.token))) {
     if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, keys)) === true) return current
   }
   const next = await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
 }
+
+/** 1.15.1: the key's reading reads, has a window, and shows LOW_LEFT % or more left (no reading or a failed read: not confirmed). */
+async function isConfirmedHigh($: EngineInterface, label: string): Promise<boolean> {
+  try {
+    const r = await readingOf($, label)
+    const now = await $.clock.now()
+    return leftOf(r, now) !== undefined && !isLow(r, now)
+  } catch {
+    return false // not confirmed: the session stays on its key
+  }
+}
+
+/** 1.15.1: whether another key has LOW_LEFT % or more left and is not out (then a low key is left for it). */
+async function hasHighKey($: EngineInterface, keys: readonly Key[], except: string): Promise<boolean> {
+  const now = await $.clock.now()
+  const f = await folderNow($)
+  for (const k of keys) {
+    if (k.label === except || (f.kind === 'shared' && !isFileLabel(k.label))) continue
+    let r: Reading | undefined
+    try {
+      r = await readingOf($, k.label)
+    } catch {
+      continue // a reading that cannot be read never counts as a key with more left
+    }
+    if (!isOut(r, now, tokenHash(k.token)) && !isLow(r, now)) return true
+  }
+  return false
+}
+
+export const lowText = (from: string, r: Reading | undefined, now: number, to: string): string =>
+  `${from} has ${Math.max(0, Math.round(leftOf(r, now) ?? 0))}% left (under ${LOW_LEFT}%) → ${to}`
+
+/**
+ * 1.15.1, epoch 2 (the owner): the key a session on keys would log in with when Claude's own limit stops its normal login — the
+ * session's key, else one chosen and taken by the usual rules — and the keys file it is in (the starter reads the token there).
+ * undefined: not on keys, no keys file, or no key can be used.
+ */
+export async function keyLoginTarget($: EngineInterface): Promise<{ label: string; keysFile: string } | undefined> {
+  const sid = await $.session.id()
+  const mode = await modeFor($, sid)
+  if (isNormal(mode)) return undefined
+  const file = await loadKeys($)
+  if ('error' in file) return undefined
+  const chosen = await keyForRequest($, sid, mode, file.keys)
+  if ('deny' in chosen || !isFileLabel(chosen.label)) return undefined
+  return { label: chosen.label, keysFile: await keysPath($) }
+}
+
+/** Whether the main turn now (or the last one) saw a model request reach this mod; undefined when no turn was heard. */
+export const turnSawModelRequest = (): boolean | undefined => turn?.sawEngine ?? lastTurnSawEngine
 
 /** A reading as numbers for the draw: `left` per window (a passed reset is 100% left), or the out that counts now. */
 export const readingView = (r: Reading | undefined, now: number, hash: string): KeyReadingView => {
@@ -444,6 +513,26 @@ async function showCurrent($: EngineInterface, key: Key, reading: Reading | unde
 
 export const GUARD_HIDDEN = "the organization's guard hides model requests from this mod: keys cannot be used in this session (log in with a personal account to use them)"
 let turn: { id: string; sawEngine: boolean } | undefined // the main-loop turn this module heard start
+let lastTurnSawEngine: boolean | undefined // 1.15.1: the last finished main turn's
+let everSawEngine = false // 1.15.1: this process sent a model request (it may have started background work)
+
+let lastModelStatus: number | 'none' = 'none' // 1.15.1: the status of the last model answer this mod gave the engine
+
+/** 1.15.1, from the http.fetch hook: what the engine got for a model request (a 429: the keys' own limit, handled by the keys). */
+export function noteModelAnswer(r: unknown): void {
+  lastModelStatus = isAnswer(r) ? r.value.status : 'none'
+}
+
+/** 1.15.1: the status of the last model answer the engine got through this mod ('none': none, or a refusal or failure). */
+export const lastModelAnswer = (): number | 'none' => lastModelStatus
+
+/** 1.15.1: the keys file of the folder in use (a restart on a key keeps naming it). */
+export async function currentKeysFile($: EngineInterface): Promise<string> {
+  return keysPath($)
+}
+
+/** 1.15.1: whether this process ever sent a model request (none: it cannot have started background work). */
+export const everSawModelRequest = (): boolean => everSawEngine
 
 /** The main loop's turn starts: nothing seen in it yet. */
 export function startKeysTurn(turnId: string): void {
@@ -453,6 +542,7 @@ export function startKeysTurn(turnId: string): void {
 /** An engine request reached this mod: the turn saw one, and a `hidden` state goes back to false. Never rejects. */
 export async function sawEngineRequest($: EngineInterface): Promise<void> {
   if (turn !== undefined) turn.sawEngine = true
+  everSawEngine = true
   try {
     if ((await read($, keysView)).hidden === true) await update($, keysView, v => ({ ...v, hidden: false }))
   } catch {
@@ -469,6 +559,7 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
   const heard = turn
   if (heard === undefined || heard.id !== e.turnId) return // a turn this module did not hear start (or a newer one already started)
   turn = undefined
+  lastTurnSawEngine = heard.sawEngine // 1.15.1: a StopFailure after the turn still knows whether a request went out
   if (e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
   try {
     await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))
