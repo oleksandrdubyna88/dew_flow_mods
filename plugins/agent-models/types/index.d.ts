@@ -147,7 +147,10 @@ export type Wake = { nextAt: number; minute: number } | null
 export type KeyWindow = { left: number; resetsAt?: number }
 /** A key's reading as numbers (1.11.1), drawn in the limits line's colors: the two windows' `left` and resets, or an out. */
 export type KeyReadingView = { fiveHour?: KeyWindow; week?: KeyWindow; others?: { name: string; left: number }[]; out?: { reason: 'rate_limit' | 'auth'; until?: number } }
-export type KeyRowView = { label: string; account: string; text: string; reading?: KeyReadingView; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean }
+export type KeyRowView = { label: string; account: string; text: string; reading?: KeyReadingView; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean; cap?: number } // 1.14.0: cap the n of `count/n` (3, or 6 while no key has room)
+
+/** 1.14.0: the keys folder in use (`shared`: /home/claude-keys) and why the shared one is not used. */
+export type KeysFolderView = { kind: 'shared' | 'personal'; dir: string; sharedReason?: string }
 
 /**
  * The `login ▾` list and the key line (1.11.0). `mode` is this session's choice (`pick` a key label or null, `auto` on or off;
@@ -164,6 +167,8 @@ export type KeysView = {
   hidden?: boolean
   fileNote?: string
   note?: string
+  /** 1.14.0: the folder row; absent before the first read. */
+  folder?: KeysFolderView
 }
 
 /** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. 1.13.3: `prev` the run id of

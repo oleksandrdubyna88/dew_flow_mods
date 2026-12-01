@@ -42,12 +42,12 @@ test('K1 the order: no reading first, then the most left (the fuller window coun
   expect(leftOf(undefined, now)).toBeUndefined()
 })
 
-test('K1b out, full and excluded keys are never chosen; a new token clears an out', () => {
+test('K1b out, full (6) and excluded keys are never chosen; a new token clears an out', () => {
   const now = 1000
   const keys = KEYS
   const out = (label: string, token: string) => ({ at: now, out: { reason: 'rate_limit' as const, until: 5000, tokenHash: tokenHash(token) } })
-  expect(chooseKey({ keys, readings: { k1: out('k1', 'tok-one') }, counts: { k2: 3 }, now, exclude: new Set(['k3']) })).toBeUndefined()
-  expect(chooseKey({ keys, readings: { k1: out('k1', 'an-old-token') }, counts: { k2: 3 }, now, exclude: new Set(['k3']) })).toBe('k1')
+  expect(chooseKey({ keys, readings: { k1: out('k1', 'tok-one') }, counts: { k2: 6 }, now, exclude: new Set(['k3']) })).toBeUndefined()
+  expect(chooseKey({ keys, readings: { k1: out('k1', 'an-old-token') }, counts: { k2: 6 }, now, exclude: new Set(['k3']) })).toBe('k1')
   expect(chooseKey({ keys, readings: { k1: out('k1', 'tok-one') }, counts: {}, now: 6000, exclude: new Set() })).toBe('k1') // until passed
 })
 
@@ -162,12 +162,12 @@ test('K7 no key left: refused before the send, with the soonest reset; never sen
   expect(tokens(w)).toEqual([])
 })
 
-test('K7b auto with all keys full is refused, never sent on a key with 3 sessions', async ($, on) => {
+test('K7b auto with all keys full (6 each, 1.14.0) is refused, never sent on a key with 6 sessions', async ($, on) => {
   const w = (world = keysWorld(on))
   mode(w, null, true)
   for (const k of KEYS) w.store.set(`keys/reading/${k.label}`, { at: w.now, sevenDay: { used: 10 } })
   let pid = 300
-  for (const k of KEYS) for (const n of [1, 2, 3]) entry(w, `${k.label}-${n}`, k.label, (pid += 1))
+  for (const k of KEYS) for (const n of [1, 2, 3, 4, 5, 6]) entry(w, `${k.label}-${n}`, k.label, (pid += 1))
   await expect(send($)).rejects.toThrow(NO_KEY_LEFT)
   expect(tokens(w)).toEqual([])
 })
@@ -264,6 +264,7 @@ test('K10 the list: normal, the keys with readings and counts, auto; a full key 
   await ui.redraw()
   const labels = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('keys-')).map(b => `${b.props.label}${b.props.dimColor === true ? ' [dim]' : ''}`)
   expect(labels).toEqual([
+    'keys: personal ~/.config/claude-tokens (shared: no /home/claude-keys/keys.json)', // 1.14.0: the folder row first
     '  normal login', // 1.12.0: three keys, so auto is on by default
     '  k1 · one@example.com · 5h 60% left · resets in — · week 14% left · resets — · 0/3', // 1.11.1: the limits line's text
     '  k2 · two@example.com · week 90% left · resets — · 0/3',

@@ -4,7 +4,8 @@
 
 export const KEYS_DIR = '.config/claude-tokens' // under HOME: the keys file and the vault's code-access key
 export const KEYS_FILE = 'keys.json'
-export const MAX_PER_KEY = 3 // the owner: at most 3 sessions on one key
+export const ROOM_PER_KEY = 3 // the owner (2026-12-01): at most 3 sessions on one key while any key has room
+export const MAX_PER_KEY = 6 // … and up to 6 when no usable key has room
 export const STALE_MS = 10 * 60_000 // a reading older than this is probed before a choice or when the list opens
 export const PROBING_MS = 60_000 // a probe mark keeps other sessions from probing the same key this long
 export const READING_EVERY_MS = 60_000 // a reading that moved less than a point is written at most this often
@@ -21,7 +22,7 @@ export type OtherWindow = Window & { at: number }
 export type Reading = { at: number; fiveHour?: Window; sevenDay?: Window; other?: Record<string, OtherWindow>; out?: Out }
 export const OTHER_KEEP_MS = 7 * 24 * 60 * 60_000 // another window no answer carried for this long is dropped
 export type KeyMode = { pick: string | null; auto: boolean }
-export type SessionEntry = { pid: number; pidStart: string; key: string; at: number }
+export type SessionEntry = { pid: number; pidStart: string; key: string; at: number; user?: string; host?: string } // 1.14.0: user and host in the shared folder
 
 export const NORMAL: KeyMode = { pick: null, auto: false }
 export const isNormal = (m: KeyMode): boolean => m.pick === null && !m.auto
@@ -191,22 +192,40 @@ export const leftOf = (r: Reading | undefined, now: number): number | undefined 
 export const isOut = (r: Reading | undefined, now: number, hash: string): boolean =>
   r?.out !== undefined && r.out.tokenHash === hash && (r.out.until === undefined || r.out.until > now)
 
-/**
- * The key to move to: usable (not out, fewer than MAX_PER_KEY other live sessions, not excluded), the keys with no reading
- * first in file order, then the most left, a tie in file order. undefined: none is usable.
- */
-export const chooseKey = (c: {
+export type Choice = {
   keys: readonly Key[]
   readings: Readonly<Record<string, Reading | undefined>>
-  counts: Readonly<Record<string, number>>
+  counts: Readonly<Record<string, number>> // live sessions per label; '' the broken entries, counted on every key
   now: number
   exclude: ReadonlySet<string>
-}): string | undefined => {
-  const usable = c.keys.filter(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && (c.counts[k.label] ?? 0) < MAX_PER_KEY)
-  const unread = usable.find(k => leftOf(c.readings[k.label], c.now) === undefined)
-  if (unread !== undefined) return unread.label
+}
+
+/** The live sessions on a key as the cap sees them: its own and the broken entries (they may be on it). */
+export const countOf = (counts: Readonly<Record<string, number>>, label: string): number => (counts[label] ?? 0) + (counts[''] ?? 0)
+
+/** 1.14.0, the owner's rule: 3 while any usable key (not out, not excluded) has room, else 6. */
+export const capOf = (c: Choice): number =>
+  c.keys.some(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && countOf(c.counts, k.label) < ROOM_PER_KEY) ? ROOM_PER_KEY : MAX_PER_KEY
+
+/**
+ * The key to move to: usable (not out, under the cap of capOf, not excluded); the keys with no reading first, then the most
+ * left; a tie goes to fewer sessions, then to file order. undefined: none is usable.
+ */
+export const chooseKey = (c: Choice): string | undefined => {
+  const cap = capOf(c)
+  const usable = c.keys.filter(k => !c.exclude.has(k.label) && !isOut(c.readings[k.label], c.now, tokenHash(k.token)) && countOf(c.counts, k.label) < cap)
+  const rank = (k: Key): [number, number, number] => {
+    const left = leftOf(c.readings[k.label], c.now)
+    return [left === undefined ? 0 : 1, -(left ?? 0), countOf(c.counts, k.label)]
+  }
   let best: Key | undefined
-  for (const k of usable) if (best === undefined || (leftOf(c.readings[k.label], c.now) ?? 0) > (leftOf(c.readings[best.label], c.now) ?? 0)) best = k
+  for (const k of usable) {
+    if (best === undefined) best = k
+    else {
+      const [a, b] = [rank(k), rank(best)]
+      if (a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] < b[2])))) best = k // file order stays on a full tie
+    }
+  }
   return best?.label
 }
 

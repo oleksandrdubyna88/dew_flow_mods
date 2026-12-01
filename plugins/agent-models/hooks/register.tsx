@@ -14,12 +14,13 @@ import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, s
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
 import { autoButton, autoLabel, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { folderOf } from './keys-store'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, isKeyClockShown, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn,
+  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn,
 } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
@@ -50,7 +51,7 @@ const refresh = async ($: EngineInterface): Promise<void> => {
 // and the tasks list's session (hooks/tasks.tsx: the store is read only when the session id is not the loaded one). Each never rejects.
 const tick = async ($: EngineInterface): Promise<void> => {
   const isKeyClock = await isKeyClockShown($)
-  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($), restartTick($).then(check => autoTick($, check))]) // 1.13.3: the auto restart after the minute check
+  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($), restartTick($).then(check => autoTick($, check)), keysTick($)]) // 1.14.0: the shared key lease // 1.13.3: the auto restart after the minute check
 }
 
 // Reads when the last read is 60 s old; also repairs a login left pending past its ceiling.
@@ -169,7 +170,9 @@ async function closeForRestart($: EngineInterface): Promise<void> {
 const SYNC_TIMEOUT_MS = 30_000
 async function runKeysSync($: EngineInterface): Promise<string> {
   try {
-    const r = await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env: await $.process.hookEnv() })
+    const folder = await folderOf($) // 1.14.0: the keys file goes into the folder in use (the shared one group-readable)
+    const env = { ...(await $.process.hookEnv()), ...(folder.kind === 'shared' ? { CLAUDE_KEYS_OUT: folder.dir } : {}) }
+    const r = await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env })
     await refreshKeys($)
     return r.exitCode === 0 ? r.stdout.trim() : `keys-sync failed: ${reasonLine(r.stderr)}`
   } catch (error) {

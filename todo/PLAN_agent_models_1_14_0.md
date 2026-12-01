@@ -21,6 +21,11 @@
   user's session judged by its `at` only (`hidepid`); one lifetime of 3 minutes; temp files never counted; a two-user test in
   CI; the README on the folder's place and who can read the tokens.)
 
+  Change 1 (2026-12-01, during the build): `$.fs.remove` is not in the pinned 2.1.330 engine, so a shared remove is `rm -f`
+  through `$.process.run`, like the write; a probe-mark path is built only for a label fit for a file name (a bad label could
+  have named a path outside `state/`); a reading that cannot be read only sets the cap and never refuses a request; the lease
+  tick counts ticks (the 2 s tick asks the clock only when a shared key is held).)
+
 ## Goal (the owner's words, translated from Russian)
 
 - 2026-12-01: "at most 3 sessions per key — if there is something to take. If there is nothing left to take, up to 6 sessions per
