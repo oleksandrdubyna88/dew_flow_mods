@@ -1,15 +1,15 @@
 # PLAN — agent-models mod 1.15.2: a key login moves to the next key — at its limit, and under 5% left
 
-> Status: **DRAFT 2026-12-01; for review.** Scope: `plugins/agent-models/` (`hooks/auto-restart.tsx`, `hooks/keys.tsx`,
+> Status: **APPROVED 2026-12-01 (the owner); in review.** Scope: `plugins/agent-models/` (`hooks/auto-restart.tsx`, `hooks/keys.tsx`,
 > `hooks/keys-rules.ts`, `hooks/restart.tsx`, `hooks/register.tsx`, `hooks/notes.ts`, version 1.15.2, the mod's tests), `README.md`,
 > `research/module_tests.md`, `research/module_marketplace.md`, `todo/README.md`. Parent: the mod at `0c20316` (1.15.1). The owner
 > said "yes, plan and do" (2026-12-01). A merge waits while a promotion waits.
 
 ## Plan changes
 
-> Epoch 1 · draft 2026-12-01 · state: open
+> Epoch 1 · approved 2026-12-01 · by owner · state: open
 
-  (First draft.)
+  (The owner: "yes, plan and do" (2026-12-01). The coai and Opus plan reviews follow; their outcome is recorded here.)
 
 ## Goal (the owner, 2026-12-01)
 
