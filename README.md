@@ -47,10 +47,44 @@ turn runs, a press waits for the next press; with running subagents, a second pr
 with the restart, with no question: start long jobs detached (for example `systemd-run --user`). When a newer Claude
 Code or a newer version of this mod is installed, the button says `restart ↑ <version>`. Linux and WSL only (it reads `/proc`).
 
+### Windows (1.15.0)
+
+The mod works in Claude Code on native Windows too.
+
+- **Restart.** On Windows the `restart ▾` list offers `set up: add claude-run to the PowerShell profile` and `copy the PowerShell
+  line`. Set-up adds a marked block with the functions `claude` and `claude-run` to each PowerShell's own profile
+  (`$PROFILE.CurrentUserAllHosts`; Documents may be in OneDrive). Then open a new PowerShell window and start `claude`.
+  - PowerShell runs no profile while scripts are off. Windows' default for every scope is `Undefined`, which means
+    `Restricted`. The set-up then writes nothing and says so. Run once:
+    ```
+    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+    ```
+    The mod never changes the policy. When Group Policy sets it, the set-up says that too.
+  - The starter needs `claude.exe` (the native installer). A `claude.cmd` from npm is refused, because `cmd.exe` between them
+    breaks the check that the starter started this Claude.
+  - Windows PowerShell 5.1 drops empty arguments and does not escape a `"` inside an argument (for example, inline JSON for
+    `--mcp-config`); use a file path there.
+- **Auto restart.** It works as on Linux. A `bash`, `sh`, `powershell` or `pwsh` child of `claude.exe` holds it; a `cmd.exe`
+  child (an MCP server) does not.
+- **Keys.** The personal folder is `%USERPROFILE%\.config\claude-tokens`. On Windows every session on a key counts while it
+  renews its entry (each minute; 3 minutes of lease).
+- **The shared keys folder** on Windows is `C:\ProgramData\claude-keys`. By default ProgramData lets every local user read
+  what is in it, so the owner sets the rights once, in an administrator PowerShell (`claude-keys` is the group of the users who
+  share the keys):
+  ```
+  New-LocalGroup claude-keys; Add-LocalGroupMember claude-keys -Member <user>     # for each user; then log in again
+  New-Item -ItemType Directory C:\ProgramData\claude-keys\state -Force
+  icacls C:\ProgramData\claude-keys /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "claude-keys:(OI)(CI)M"
+  icacls C:\ProgramData\claude-keys /setowner "*S-1-5-32-544" /T      # SIDs: Administrators, SYSTEM (any Windows language)
+  ```
+  The mod uses the folder only when Administrators (or SYSTEM) own it and its rights, and those of `state` and `keys.json`, let in only
+  Administrators, SYSTEM and groups the user is in. Otherwise the folder row says why.
+- **`/keys-sync`** on Windows runs `bin\claude-keys-sync.ps1`; it needs the `creds` CLI on PATH. Without it, copy `keys.json` by hand.
+
 ### Automatic restart (1.13.3)
 
-With the starter, `auto off` stands after `restart`; a press turns it to `auto on` for every session of this OS user. With
-`auto on`, when a newer Claude Code or mod is installed, a session restarts by itself (the same restart as the button) only
+With the starter, `restart ▾` opens a list (1.15.0): `restart now`, and `auto: off` / `● auto: on`; a press on the auto row
+turns it over for every session of this OS user. With `auto on`, when a newer Claude Code or mod is installed, a session restarts by itself (the same restart as the button) only
 when it is quiet at two minute checks in a row:
 - no turn runs, and the last one ended 2 minutes ago or more;
 - the engine's own list of background work is empty (background commands, subagents, monitors, workflows) and no wake-up,

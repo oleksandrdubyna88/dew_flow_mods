@@ -8,6 +8,9 @@ import type { EngineInterface } from 'claude-code'
 
 import type { RestartWork } from '../types'
 import { note } from './notes'
+import { isWindows } from './platform'
+import { childrenOf, parseChildren } from './procs'
+import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
@@ -18,8 +21,8 @@ const restartWork = atom({ plugin: 'agent-models', key: 'restartWork' } as const
 
 export { AUTO_KEY }
 export const AUTO_FOR_KEY = 'restart/autoFor'
-export const AUTO_ON_LABEL = 'auto on'
-export const AUTO_OFF_LABEL = 'auto off'
+export const AUTO_ON_LABEL = 'auto: on' // 1.15.0: a row of the restart ▾ list, as the login list's auto row
+export const AUTO_OFF_LABEL = 'auto: off'
 export const AUTO_ON_NOTE = 'restart: auto on — when a newer Claude or mod is installed, the session restarts by itself once it is quiet'
 export const AUTO_OFF_NOTE = 'restart: auto off'
 export const QUIET_MS = 120_000
@@ -83,27 +86,21 @@ export async function noteStop($: EngineInterface, e: { background_tasks?: reado
   }
 }
 
-/** One `ps -o pid=,etimes=,args=` line. */
-export type Child = { pid: string; age: number; args: string }
+export { parseChildren } // 1.15.0: it lives in procs.ts
+export type { Child }
 
-export const parseChildren = (stdout: string): Child[] =>
-  stdout.split('\n').flatMap(l => {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)
-    return m === null ? [] : [{ pid: m[1] ?? '', age: Number(m[2]), args: m[3] ?? '' }]
-  })
+/** A shell the engine started for a command: its line sources the session's shell snapshot (also behind a wrapper; `\` on Windows). */
+export const isEngineShell = (args: string): boolean => /[\\/]shell-snapshots[\\/]snapshot-/.test(args)
 
-/** A shell the engine started for a command: its line sources the session's shell snapshot (also behind a wrapper). */
-export const isEngineShell = (args: string): boolean => /\/shell-snapshots\/snapshot-/.test(args)
+/** 1.15.0: a child that may be a command running in the background: an engine shell, or on Windows any bash/sh/PowerShell child (never `cmd.exe`: Windows MCP servers start as `cmd /c npx …`). */
+export const isCommandChild = (c: Child, isWin: boolean): boolean =>
+  isEngineShell(c.args) || (isWin && /^(bash|sh|powershell|pwsh)\.exe$/i.test(c.name ?? ''))
 
-/** The direct children of this Claude; undefined when they cannot be read (then nothing counts as quiet). */
+/** The direct children of this Claude (procs.ts: `ps` on Linux, Win32_Process on Windows); undefined when they cannot be read (then nothing counts as quiet). */
 async function childrenNow($: EngineInterface): Promise<Child[] | undefined> {
   try {
     const pid = (await $.process.hookEnv()).CLAUDE_PID
-    if (pid === undefined || !/^\d+$/.test(pid)) return undefined
-    const r = await $.process.run(['ps', '-ww', '-o', 'pid=,etimes=,args=', '--ppid', pid], { timeoutMs: 5000 })
-    if (r.exitCode === 0) return parseChildren(r.stdout)
-    if (r.exitCode === 1 && r.stdout.trim() === '' && r.stderr.trim() === '') return [] // ps ends 1 when there is no child
-    return undefined // a real failure, a kill, a timeout
+    return pid === undefined ? undefined : await childrenOf($, pid)
   } catch {
     return undefined
   }
@@ -120,7 +117,7 @@ export async function noteToolCall($: EngineInterface, startedAt: number): Promi
     }
     const since = Math.ceil((now - startedAt) / 1000) + 1
     const alive = new Set(children.map(c => c.pid))
-    const fresh = children.filter(c => c.age <= since && !/^\S*\bps\s/.test(c.args)).map(c => c.pid)
+    const fresh = children.filter(c => c.age <= since).map(c => c.pid) // the check's own process is never among them (procs.ts)
     watched = new Set([...watched].filter(pid => alive.has(pid)).concat(fresh).slice(-MAX_WATCHED))
   } catch {
     isWorkUnknown = true // nothing learned: busy until the next Stop
@@ -146,7 +143,8 @@ export async function busyReason($: EngineInterface, now: number): Promise<strin
   const children = await childrenNow($)
   if (children === undefined) return 'the background commands are not known'
   watched = new Set([...watched].filter(pid => children.some(c => c.pid === pid))) // an ended pid leaves
-  if (watched.size > 0 || children.some(c => isEngineShell(c.args))) return 'a background command runs'
+  const isWin = await isWindows($)
+  if (watched.size > 0 || children.some(c => isCommandChild(c, isWin))) return 'a background command runs'
   const wake = await currentWake($)
   if (wake !== null && wake.nextAt - now < WAKE_NEAR_MS) return 'the wake is due soon'
   const tasks = await currentTasks($)
@@ -268,12 +266,13 @@ export async function pressAuto($: EngineInterface): Promise<void> {
 /** The label of the auto button. */
 export const autoLabel = (isOn: boolean | undefined): string => (isOn === true ? AUTO_ON_LABEL : AUTO_OFF_LABEL)
 
-export function autoButton($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], isOn: boolean | undefined) {
+/** 1.15.0 (the owner): the auto row inside the `restart ▾` list, marked when on (as the login list's auto row). */
+export function autoRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], isOn: boolean | undefined) {
   const { Button, Text } = $.ui.resolve(e)
-  const label = autoLabel(isOn)
+  const label = `${isOn === true ? '● ' : '  '}${autoLabel(isOn)}`
   return (
     <Button key="restart-auto" label={label} onPress={() => void pressAuto($)}>
-      <Text color={isOn === true ? ACCOUNT_COLOR : undefined} dimColor={isOn !== true}>{label}</Text>
+      <Text color={isOn === true ? ACCOUNT_COLOR : undefined}>{label}</Text>
     </Button>
   )
 }
