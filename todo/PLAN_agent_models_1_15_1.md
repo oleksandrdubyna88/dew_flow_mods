@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.15.1: under 5% left switch; at Claude's own limit, restart the session with a key as the login
 
-> Status: **EPOCH 2 DRAFT 2026-12-01 (the owner's decision after the scope check); for review.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`, `hooks/register.tsx`, `bin/claude-run.sh`, `hooks/notes.ts`,
+> Status: **APPROVED 2026-12-01 (epoch 2, by the owner: "yes, do it that way"); build next, then the code reviews.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`, `hooks/register.tsx`, `bin/claude-run.sh`, `hooks/notes.ts`,
 > version 1.15.1, the mod's tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `d4f32cb` (1.15.0).
 > The owner said "yes, do 1.15.1" (2026-12-01). A merge waits while a promotion waits (1.15.0's).
 
 ## Plan changes
 
-> Epoch 2 · draft 2026-12-01 · state: open
+> Epoch 2 · approved 2026-12-01 · by owner · state: open
 
   (The owner's check of epoch 1's premise (2026-12-01): all 6 keys answer `403` to `/api/oauth/usage` — a long-lived key has no
   profile scope, so keying the engine's usage check cannot help these keys, and the engine itself runs that check only for a
