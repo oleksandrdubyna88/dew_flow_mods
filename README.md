@@ -74,11 +74,11 @@ The mod works in Claude Code on native Windows too.
   ```
   New-LocalGroup claude-keys; Add-LocalGroupMember claude-keys -Member <user>     # for each user; then log in again
   New-Item -ItemType Directory C:\ProgramData\claude-keys\state -Force
-  icacls C:\ProgramData\claude-keys /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "claude-keys:(OI)(CI)M"
-  icacls C:\ProgramData\claude-keys /setowner Administrators /T
+  icacls C:\ProgramData\claude-keys /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "claude-keys:(OI)(CI)M"
+  icacls C:\ProgramData\claude-keys /setowner "*S-1-5-32-544" /T      # SIDs: Administrators, SYSTEM (any Windows language)
   ```
-  The mod uses the folder only when Administrators own it and no entry lets Users, Authenticated Users or Everyone in. Otherwise the
-  folder row says why.
+  The mod uses the folder only when Administrators (or SYSTEM) own it and its rights, and those of `state` and `keys.json`, let in only
+  Administrators, SYSTEM and groups the user is in. Otherwise the folder row says why.
 - **`/keys-sync`** on Windows runs `bin\claude-keys-sync.ps1`; it needs the `creds` CLI on PATH. Without it, copy `keys.json` by hand.
 
 ### Automatic restart (1.13.3)

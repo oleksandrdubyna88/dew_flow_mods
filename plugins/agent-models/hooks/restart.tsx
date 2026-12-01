@@ -10,7 +10,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { RestartRun, RestartView } from '../types'
 import { isNewer, note } from './notes'
-import { homeOf, isWindows, powershellPath, runPowershell, runtimeDir, toSlash } from './platform'
+import { PS_UTF8, homeOf, isWindows, powershellPath, runPowershell, runtimeDir, toSlash } from './platform'
 import { parentPid, processInfo } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 
@@ -284,7 +284,7 @@ const MARKETPLACE_SUB = 'plugins/marketplaces/dew-flow-mods/plugins/agent-models
 export const MARKETPLACE_BIN = `.claude/${MARKETPLACE_SUB}` // under HOME; under $CLAUDE_CONFIG_DIR when that is set
 
 /** 1.15.0: a PowerShell word in single quotes (a quote inside is doubled). */
-export const psWord = (s: string): string => `'${s.replace(/'/g, "''")}'`
+export const psWord = (s: string): string => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, q => q + q)}'` // PowerShell takes the curly ones as quotes too
 
 /** A shell word in single quotes, safe for any character. */
 export const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
@@ -317,23 +317,29 @@ const win = (p: string): string => p.replace(/\//g, '\\')
 async function profilesOf($: EngineInterface): Promise<string[]> {
   const found: string[] = []
   const ask = async (argv: string[]) => {
-    const r = await $.process.run([...argv, '-NoProfile', '-NonInteractive', '-Command', '$PROFILE.CurrentUserAllHosts'], { timeoutMs: 10_000 }).catch(() => undefined)
+    const r = await $.process.run([...argv, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000 }).catch(() => undefined) // UTF-8: a Cyrillic or OneDrive path
     const path = r?.exitCode === 0 ? r.stdout.trim().split(/\r?\n/)[0] : undefined
     if (path !== undefined && /^[A-Za-z]:\\/.test(path) && !found.includes(path)) found.push(path)
   }
   await ask([await powershellPath($)])
-  await ask(['pwsh.exe'])
+  // PowerShell 7 only by its install path (never a pwsh.exe found in the project folder, never the Store's alias stub)
+  const programFiles = (await $.env.get('ProgramFiles')) || 'C:\\Program Files'
+  const pwsh = `${programFiles.replace(/[\\/]$/, '')}\\PowerShell\\7\\pwsh.exe`
+  if (await $.fs.exists(toSlash(pwsh)).catch(() => false)) await ask([pwsh])
   return found
 }
 
 let policyCache: { at: number; policy: string | undefined } | undefined
+
+/** The effective policy without the Process scope (this call runs with -ExecutionPolicy Bypass): the first set scope in precedence order. */
+export const POLICY_SCRIPT = "$l = Get-ExecutionPolicy -List | Where-Object { $_.Scope -ne 'Process' -and [string]$_.ExecutionPolicy -ne 'Undefined' } | Select-Object -First 1; if ($null -ne $l) { [string]$l.ExecutionPolicy } else { 'Undefined' }"
 
 /** 1.15.0: the effective execution policy when it blocks a profile (`Restricted`, `AllSigned`, or none set: Restricted on Windows clients); undefined when scripts run or it cannot be read. Asked once a minute. */
 export async function blockingPolicy($: EngineInterface): Promise<string | undefined> {
   if (!(await isWindows($))) return undefined
   const now = await $.clock.now()
   if (policyCache !== undefined && now - policyCache.at < 60_000) return policyCache.policy
-  const r = await runPowershell($, 'Get-ExecutionPolicy', {}, undefined, 10_000).catch(() => undefined)
+  const r = await runPowershell($, POLICY_SCRIPT, {}, undefined, 10_000).catch(() => undefined) // the user's policy, not this call's own Bypass
   const value = r?.exitCode === 0 ? r.stdout.trim() : ''
   const policy = /^(Restricted|AllSigned|Undefined)$/i.test(value) ? value : undefined
   policyCache = { at: now, policy }

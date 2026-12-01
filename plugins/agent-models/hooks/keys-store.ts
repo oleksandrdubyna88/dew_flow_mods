@@ -78,21 +78,29 @@ const CANNOT_USE = /denied|No such file|Read-only|not a directory|No space|quota
 
 // 1.15.0, Windows: the folder's owner and any entry for Users, Authenticated Users or Everyone, by SID (names differ by language).
 export const WIN_ACL = [
-  'try { $acl = Get-Acl -LiteralPath $env:AM_DIR -ErrorAction Stop',
-  '$owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value',
-  "$broad = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Allow' -and @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0') -contains $_.IdentityReference.Value } | ForEach-Object { $_.IdentityReference.Value })",
-  '[pscustomobject]@{ owner = $owner; broad = $broad } | ConvertTo-Json -Compress } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+  'try { $mine = @([Security.Principal.WindowsIdentity]::GetCurrent().Groups | ForEach-Object { $_.Value }) + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+  "$ok = @('S-1-5-32-544', 'S-1-5-18', 'S-1-3-0') + $mine",
+  '$out = @(); foreach ($p in @($env:AM_DIR, (Join-Path $env:AM_DIR "state"), (Join-Path $env:AM_DIR "keys.json"))) { if (-not (Test-Path -LiteralPath $p)) { continue }; $acl = Get-Acl -LiteralPath $p -ErrorAction Stop',
+  "$bad = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Allow' -and $ok -notcontains $_.IdentityReference.Value } | ForEach-Object { $n = $_.IdentityReference.Value; try { $n = $_.IdentityReference.Translate([Security.Principal.NTAccount]).Value } catch {}; $n })",
+  '$out += [pscustomobject]@{ path = $p; owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value; bad = $bad } }',
+  'ConvertTo-Json -Compress -Depth 3 -InputObject @($out) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
 ].join('; ')
-const BROAD: Record<string, string> = { 'S-1-5-32-545': 'Users', 'S-1-5-11': 'Authenticated Users', 'S-1-1-0': 'Everyone' }
 
-/** 1.15.0, Windows: why the folder's rights would expose the tokens (undefined: only the owner's group can read it). */
+/**
+ * 1.15.0, Windows: why the rights would expose the tokens (undefined: the folder, `state` and `keys.json` let in only
+ * Administrators, SYSTEM, CREATOR OWNER and this user's own groups, and Administrators or SYSTEM own them).
+ */
 async function aclProblem($: EngineInterface, dir: string): Promise<string | undefined> {
   const r = await runPowershell($, WIN_ACL, { AM_DIR: win(dir) }).catch((error: unknown) => ({ exitCode: 1, stdout: '', stderr: firstLine(error) }))
   if (r.exitCode !== 0) return `the rights of ${win(dir)} cannot be read (${r.stderr.trim().split(/\r?\n/)[0] ?? ''})`
-  const v = JSON.parse(r.stdout.trim()) as { owner?: string; broad?: string[] | string | null }
-  const broad = (Array.isArray(v.broad) ? v.broad : v.broad ? [v.broad] : []).map(sid => BROAD[sid] ?? sid)
-  if (broad.length > 0) return `${win(dir)} lets ${broad.join(', ')} read it: the tokens would be open to every user (see the README)`
-  if (v.owner !== 'S-1-5-32-544' && v.owner !== 'S-1-5-18') return `${win(dir)} is not owned by Administrators: another user may have made it (see the README)`
+  const parsed = JSON.parse(r.stdout.trim()) as unknown
+  const items = (Array.isArray(parsed) ? parsed : [parsed]) as { path?: string; owner?: string; bad?: string[] | string | null }[]
+  if (items.length === 0) return `the rights of ${win(dir)} cannot be checked (nothing found there)` // never an empty answer taken as safe
+  for (const it of items) {
+    const bad = Array.isArray(it.bad) ? it.bad : it.bad ? [it.bad] : []
+    if (bad.length > 0) return `${it.path ?? win(dir)} lets ${bad.join(', ')} in: only Administrators and the users' group may read the tokens (see the README)`
+    if (it.owner !== 'S-1-5-32-544' && it.owner !== 'S-1-5-18') return `${it.path ?? win(dir)} is not owned by Administrators: another user may have made it (see the README)`
+  }
   return undefined
 }
 

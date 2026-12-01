@@ -139,7 +139,7 @@ jobs:
       - name: Install (no install script)
         run: npm ci --ignore-scripts
       - name: PowerShell scripts tests
-        run: node --test tools/claude-run-ps1.test.mjs
+        run: node --test tools/claude-run-ps1.test.mjs tools/win-snippets.test.mjs
 
   workflows:
     name: workflows · actionlint

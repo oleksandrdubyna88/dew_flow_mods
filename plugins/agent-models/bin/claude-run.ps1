@@ -11,7 +11,7 @@
 # resumes that session in that folder. No marker, a broken one, or one older than 2 minutes: it ends with Claude's code.
 #
 # There is no param() block on purpose: -p, -r and the other Claude flags stay in $args. The script runs in the person's own
-# shell, so the four variables are removed and the folder is restored in `finally`.
+# shell, so the four variables get back the value they had before (or are removed again) and the folder is restored in `finally`.
 # Known limit of Windows PowerShell 5.1 (not of this script): it drops an empty argument and does not escape an inner double quote.
 # AGENT_MODELS_RESTART_DIR replaces the marker folder (for tests only).
 
@@ -134,6 +134,8 @@ function Now-Ms {
 }
 
 $vars = 'AGENT_MODELS_RUN', 'AGENT_MODELS_RUN_PID', 'AGENT_MODELS_RESUMED', 'AGENT_MODELS_PREV_RUN'
+$saved = @{} # the value each one had in the calling shell; $null: it was not set
+foreach ($v in $vars) { $saved[$v] = [Environment]::GetEnvironmentVariable($v) }
 function Set-Var([string]$k, [string]$v) {
   if ([string]::IsNullOrEmpty($v)) { Remove-Item -LiteralPath "Env:\$k" -ErrorAction SilentlyContinue } else { Set-Item -LiteralPath "Env:\$k" -Value $v }
 }
@@ -179,7 +181,7 @@ try {
     $mcwd = ''
     $at = $null
     $turns = 1
-    if ($m.sessionId -is [string] -and $m.sessionId -match '^[A-Za-z0-9-]+$') { $sid = $m.sessionId }
+    if ($m.sessionId -is [string] -and $m.sessionId -match '^[A-Za-z0-9-]+\z') { $sid = $m.sessionId }
     if ($m.cwd -is [string]) { $mcwd = $m.cwd }
     if ($null -ne $m.at) { try { $at = [double]$m.at } catch { $at = $null } }
     if ($null -ne $m.turns) { try { $turns = [double]$m.turns } catch { $turns = 1 } }
@@ -205,6 +207,6 @@ try {
     Write-Err "claude-run: restarting session $sid"
   }
 } finally {
-  foreach ($v in $vars) { Remove-Item -LiteralPath "Env:\$v" -ErrorAction SilentlyContinue }
+  foreach ($v in $vars) { Set-Var $v ([string]$saved[$v]) } # the earlier value back, or the variable removed again
   if ($pushed) { Pop-Location }
 }

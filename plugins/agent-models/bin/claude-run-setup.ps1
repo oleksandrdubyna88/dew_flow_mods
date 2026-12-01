@@ -30,8 +30,16 @@ $script = (Resolve-Path -LiteralPath $script).ProviderPath
 $BEGIN = '# >>> agent-models claude-run (the restart button) >>>'
 $END = '# <<< agent-models claude-run <<<'
 
-# A PowerShell word in single quotes, any character safe: ' becomes ''.
-function Quote([string]$s) { return "'" + $s.Replace("'", "''") + "'" }
+# A PowerShell word in single quotes, any character safe: PowerShell reads ' and the curly quotes U+2018, U+2019, U+201A and
+# U+201B as single quotes, and each one inside the word is doubled.
+function Quote([string]$s) {
+  $q = New-Object Text.StringBuilder
+  foreach ($c in $s.ToCharArray()) {
+    [void]$q.Append($c)
+    if ($c -eq [char]39 -or $c -eq [char]0x2018 -or $c -eq [char]0x2019 -or $c -eq [char]0x201A -or $c -eq [char]0x201B) { [void]$q.Append($c) }
+  }
+  return "'" + $q.ToString() + "'"
+}
 
 $blockLines = @(
   $BEGIN,
@@ -74,20 +82,27 @@ if (-not $near -or -not (Test-FolderWritable $near)) {
   Fail "cannot create $rc; nothing changed" 1
 }
 
-# The text, read as UTF-8 (a BOM is dropped); a file that is not valid UTF-8 is read as the ANSI code page, and is written back as UTF-8.
+# The text. A byte order mark decides: UTF-16LE (FF FE) and UTF-16BE (FE FF) are what Windows PowerShell 5.1 writes with > and
+# Out-File, UTF-8 (EF BB BF) what 5.1 and 7 write with a BOM; the BOM is dropped. No BOM: strict UTF-8, and a file that is not
+# valid UTF-8 is read as the ANSI code page. The profile is written back as UTF-8 with a BOM.
 function Read-Profile([string]$path) {
   $bytes = [IO.File]::ReadAllBytes($path)
-  $start = 0
-  if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $start = 3 }
+  $utf16 = $bytes.Length -ge 2 -and (($bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) -or ($bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF))
+  $utf8bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+  if ($utf16 -or $utf8bom) {
+    $ms = New-Object IO.MemoryStream(, $bytes)
+    $reader = New-Object IO.StreamReader($ms, (New-Object Text.UTF8Encoding($false)), $true)
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+  }
   try {
-    return (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes, $start, $bytes.Length - $start)
+    return (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes)
   } catch {
     try {
       $enc = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage)
     } catch {
       $enc = [Text.Encoding]::GetEncoding(28591)
     }
-    return $enc.GetString($bytes, $start, $bytes.Length - $start)
+    return $enc.GetString($bytes)
   }
 }
 

@@ -353,15 +353,15 @@ test("M2 a newer installed version is told once: restart to load it", async () =
 test('U6 with the starter restart ▾ opens restart now and the auto row; the auto row turns auto over', async ($, on) => {
   const env = new Map([['AGENT_MODELS_RUN', RUN], ['AGENT_MODELS_RUN_PID', '777'], ['HOME', HOME]])
   on('env.get', (_, e) => ({ value: env.get(e.name) }))
-  on('env.set', (_, e) => {
+  on('env.set', (_, e, next) => {
     env.delete(e.name)
-    return { value: undefined }
+    return next(e)
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PID: '4242' } }))
   on('fs.read', (_, e) => (e.path === '/proc/4242/stat' ? { value: stat(777) } : { deny: 'ENOENT' }))
   await wakeWorld($, on)
   const ui = await mountBand($)
-  for (let i = 0; i < 20 && env.has('AGENT_MODELS_RUN'); i += 1) await new Promise(r => setTimeout(r, 10)) // the starter check at the start
+  for (let i = 0; i < 200 && env.has('AGENT_MODELS_RUN'); i += 1) await Promise.resolve() // the starter check at the start
   await ui.redraw()
   expect((await ui.find({ type: 'Button', key: 'restart' }))?.props.label).toBe('restart ▾')
   expect(await ui.find({ type: 'Button', key: 'restart-auto' })).toBeUndefined() // no separate auto button in the row
@@ -371,7 +371,7 @@ test('U6 with the starter restart ▾ opens restart now and the auto row; the au
   expect((await ui.find({ type: 'Button', key: 'restart-auto' }))?.props.label).toBe('  auto: off')
   expect(await ui.find({ type: 'Button', key: 'restart-setup' })).toBeUndefined()
   await ui.press({ key: 'restart-auto' })
-  await new Promise(r => setTimeout(r, 20))
+  for (let i = 0; i < 200; i += 1) await Promise.resolve()
   await ui.redraw()
   expect((await ui.find({ type: 'Button', key: 'restart-auto' }))?.props.label).toBe('● auto: on')
   await ui.unmount()

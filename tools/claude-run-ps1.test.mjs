@@ -340,6 +340,30 @@ for (const shell of SHELLS) {
     assert.deepEqual(runs.map((x) => x[1]), ['', runs[0][0], runs[1][0]])
     assert.notEqual(runs[0][0], runs[1][0])
   })
+
+  S("a session id with a trailing line end in the marker is refused: no restart", (w) => {
+    const r = w.run(shell, [], [`${marker(w, { sessionId: 'abc-123\n' })} 0`, '- 0'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.log.length, 1, r.log.join('\n'))
+  })
+
+  S("the four variables are given back as they were: AGENT_MODELS_RUN='x' in the calling shell is 'x' again; the others are not set again", (w) => {
+    const driver = path.join(w.root, 'driver.ps1')
+    fs.writeFileSync(driver, [
+      "$env:AGENT_MODELS_RUN = 'x'",
+      '& $env:RUN_PS1_UNDER_TEST @args',
+      '"RUN=" + $env:AGENT_MODELS_RUN',
+      '"PID=" + [string]($null -eq $env:AGENT_MODELS_RUN_PID)',
+      '"RESUMED=" + [string]($null -eq $env:AGENT_MODELS_RESUMED)',
+      '"PREV=" + [string]($null -eq $env:AGENT_MODELS_PREV_RUN)',
+      '',
+    ].join('\r\n'))
+    const r = w.run(shell, [], [`${marker(w)} 0`, '- 0'], { script: driver, env: { RUN_PS1_UNDER_TEST: RUN_PS1 } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.log.length, 2)
+    assert.ok(!r.runs.some((l) => l.startsWith('x|')), 'the child got a run id of its own')
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['RUN=x', 'PID=True', 'RESUMED=True', 'PREV=True'], r.stdout + r.stderr)
+  })
 }
 
 // ---------------------------------------------------------------------------------------------------------------- U5
@@ -397,6 +421,39 @@ for (const shell of SHELLS) {
     assert.ok(fs.readFileSync(w.profile, 'utf8').includes("it''s a $x `dir`"), 'the apostrophe is doubled')
     const c = w.claude(shell)
     assert.deepEqual(c.stdout.trim().split(/\r?\n/), ['Function', 'Function', 'starter a b'], c.stdout + c.stderr)
+  })
+
+  U('a UTF-16LE profile (what > and Out-File of Windows PowerShell 5.1 write) keeps its text: no NUL after the add; UTF-8 with a BOM', (w) => {
+    const old = '# Привет\r\n$x = 1\r\n'
+    fs.writeFileSync(w.profile, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(old, 'utf16le')]))
+    const r = w.setup(shell)
+    assert.equal(r.stdout.trim(), 'added', r.stderr)
+    const bytes = fs.readFileSync(w.profile)
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'a UTF-8 BOM')
+    const text = bytes.toString('utf8').replace(/^\ufeff/, '')
+    assert.ok(!text.includes('\u0000'), 'no NUL character')
+    assert.ok(text.startsWith(`${old}${BEGIN}\r\n`), text)
+    assert.ok(text.endsWith(`${END}\r\n`), text)
+    assert.equal(w.setup(shell).stdout.trim(), 'already')
+  })
+
+  U('a UTF-16BE profile keeps its text too', (w) => {
+    const old = '$x = 1\r\n'
+    fs.writeFileSync(w.profile, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(old, 'utf16le').swap16()]))
+    assert.equal(w.setup(shell).stdout.trim(), 'added')
+    const text = fs.readFileSync(w.profile, 'utf8').replace(/^\ufeff/, '')
+    assert.ok(text.startsWith(`${old}${BEGIN}`) && !text.includes('\u0000'), text)
+  })
+
+  U('a curly single quote in the starter path is doubled: the profile still defines the function', (w0) => {
+    for (const q of ['\u2018', '\u2019', '\u201a', '\u201b']) {
+      const w = setupWorld(`it${q}s/claude-run.ps1`)
+      const r = w.setup(shell)
+      assert.equal(r.stdout.trim(), 'added', r.stderr)
+      assert.ok(fs.readFileSync(w.profile, 'utf8').includes(`it${q}${q}s`), 'the quote is doubled')
+      const c = w.claude(shell)
+      assert.deepEqual(c.stdout.trim().split(/\r?\n/), ['Function', 'Function', 'starter a b'], c.stdout + c.stderr)
+    }
   })
 
   U('an old block with another path is replaced (backup first); the lines around it stay; one block at the end', (w) => {

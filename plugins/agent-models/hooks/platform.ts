@@ -1,22 +1,39 @@
 // The platform (1.15.0, todo/PLAN_agent_models_1_15_0.md): native Windows or not, the home folder, the user, the runtime folder
-// and the absolute Windows PowerShell. Asked once per process; when the engine cannot say, the Linux path (unchanged since 1.14).
+// and the absolute Windows PowerShell. An answer is kept per process; when the engine cannot say, the environment (`OS`).
 import type { EngineInterface } from 'claude-code'
 
 let windowsCache: boolean | undefined
 
-/** Native Windows: the engine's `platform` (cast: not in the pinned 2.1.330 types), else `uname -s`; neither known: not Windows. */
+/**
+ * Native Windows: the engine's `platform` (cast: not in the pinned 2.1.330 types), else `uname -s`, else the environment
+ * (`OS=Windows_NT`). Only an answer is kept; a failed question is asked again next time (a cached failure would send Windows down
+ * the Linux paths, where `bash` is WSL's).
+ */
 export async function isWindows($: EngineInterface): Promise<boolean> {
   if (windowsCache !== undefined) return windowsCache
-  let is = false
+  let is: boolean | undefined
   try {
     const info = (await $.session.info()) as { platform?: string }
     if (info.platform !== undefined) is = info.platform === 'windows'
-    else is = (await $.session.machine()).sysname === 'Windows_NT'
   } catch {
-    is = false
+    is = undefined
   }
-  windowsCache = is
-  return is
+  if (is === undefined) {
+    try {
+      is = (await $.session.machine()).sysname === 'Windows_NT'
+    } catch {
+      is = undefined
+    }
+  }
+  if (is !== undefined) {
+    windowsCache = is
+    return is
+  }
+  try {
+    return (await $.env.get('OS')) === 'Windows_NT' // not kept: the engine may answer later
+  } catch {
+    return false
+  }
 }
 
 /** The home folder: on Windows `USERPROFILE` first (Git Bash may set HOME=/c/Users/x), else HOME. Rejects when none is set. */
@@ -54,9 +71,12 @@ export async function powershellPath($: EngineInterface): Promise<string> {
 /** Runs a fixed PowerShell script with data in environment variables (never in the script text). Rejects on a start failure or the timeout. */
 export async function runPowershell($: EngineInterface, script: string, env: Record<string, string> = {}, stdin?: string, timeoutMs = 15_000) {
   const exe = await powershellPath($)
-  // `env` is laid over the host process's own environment (ProcessRunInit)
-  return $.process.run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { env, timeoutMs, ...(stdin === undefined ? {} : { stdin }) })
+  // `env` is laid over the host process's own environment (ProcessRunInit); UTF-8 both ways (5.1's console is the OEM code page)
+  return $.process.run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${PS_UTF8}${script}`], { env, timeoutMs, ...(stdin === undefined ? {} : { stdin }) })
 }
+
+/** Put before every script: stdin and stdout in UTF-8 (a Cyrillic or OneDrive path, a non-ASCII entry). */
+export const PS_UTF8 = '[Console]::InputEncoding = [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; '
 
 /** A path with `/` for the engine's fs. */
 export const toSlash = (p: string): string => p.replace(/\\/g, '/')

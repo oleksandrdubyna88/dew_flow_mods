@@ -28,7 +28,18 @@
   answer: I press it, it opens, there are 2 buttons — restart now, and auto mode on/off"): `restart` is always a list
   (`restart ▾`, ▴ open; the mark `restart ↑ <v> ▾`). With the starter it holds `restart now` and the auto row
   (`auto: off` / `● auto: on`, as the login list's auto row); without the starter the set-up rows, as before. The separate
-  `auto` button leaves the account row. Test U6.)
+  `auto` button leaves the account row. Test U6.
+
+  Change 2 (2026-12-01, the code reviews: the coai code round and the Opus code review; a second change, so a full re-review of
+  the plan and the code follows before the merge): a failed Win32_Process query ends the call (never an empty list, so busy);
+  the shared folder's rights by an allow-list (Administrators, SYSTEM, CREATOR OWNER and the user's own groups) on the folder,
+  `state` and `keys.json`, an empty answer refused, the README's `icacls` by SID; PowerShell 7 only by its install path; every
+  PowerShell call in UTF-8 both ways (a Cyrillic or OneDrive profile path, non-ASCII stdin); the policy without the call's own
+  Bypass; a failed platform question never kept as "not Windows" (the environment's `OS` decides meanwhile); the curly quotes
+  doubled in PowerShell words; the set-up reads a UTF-16 profile by its byte order mark; the starter's ids end with `\z` and its
+  variables get their earlier values back; a Windows CI test runs the five fixed scripts for real (`tools/win-snippets.test.mjs`).
+  Declined: the fixture cast, the fixture's length and the catalogue's counts (the repo's standing patterns); 8.3 short names
+  and backtick escapes in the guard (a best-effort fence, as on Linux); the 5.1 policy also deciding the pwsh profile (noted).)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 

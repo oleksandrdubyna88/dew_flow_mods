@@ -7,9 +7,9 @@ import type { EngineInterface } from 'claude-code'
 import { busyReason, noteStop, noteTurnEnd, resetAuto } from '../hooks/auto-restart'
 import { isGuardedCall, resetKeysProcess } from '../hooks/keys'
 import { WIN_ACL, WIN_REMOVE, WIN_WRITE, folderOf, liveCounts, resetKeysStore, sharedDirOf, writeShared } from '../hooks/keys-store'
-import { homeOf, isWindows, powershellPath, resetPlatform, runtimeDir, userOf } from '../hooks/platform'
+import { PS_UTF8, homeOf, isWindows, powershellPath, resetPlatform, runtimeDir, userOf } from '../hooks/platform'
 import { WIN_CHILDREN, WIN_PROCESS, childrenOf, processInfo } from '../hooks/procs'
-import { blockingPolicy, currentRestart, detectStarter, installedNeeds, pressRestart, psSetupLine, setRestartBusy } from '../hooks/restart'
+import { POLICY_SCRIPT, blockingPolicy, currentRestart, detectStarter, installedNeeds, pressRestart, psSetupLine, psWord, setRestartBusy } from '../hooks/restart'
 
 const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 const RUN = '0123456789abcdef'
@@ -66,7 +66,7 @@ const modOf = (w: World): EngineInterface => {
         w.runs.push({ argv, ...(init?.env === undefined ? {} : { env: init.env }), ...(init?.stdin === undefined ? {} : { stdin: init.stdin }) })
         if (argv[0] === PS) {
           if (w.failPs === true) throw new Error('the command did not end in 15000 ms')
-          const script = argv.at(-1) ?? ''
+          const script = (argv.at(-1) ?? '').replace(PS_UTF8, '')
           const pid = init?.env?.AM_PID ?? ''
           if (script === WIN_PROCESS) {
             const p = w.procs.get(pid)
@@ -77,7 +77,7 @@ const modOf = (w: World): EngineInterface => {
             const kids = [...w.procs.entries()].filter(([, p]) => p.parent === pid).map(([k, p]) => ({ pid: k, age: 5, args: p.args ?? null, name: p.name ?? null }))
             return json({ me: '9999', kids: [...kids, { pid: '9999', age: 0, args: 'powershell.exe -NoProfile', name: 'powershell.exe' }] })
           }
-          if (script === WIN_ACL) return json(w.acl)
+          if (script === WIN_ACL) return json([{ path: 'C:\\ProgramData\\claude-keys', owner: w.acl.owner, bad: w.acl.broad }])
           if (script === WIN_WRITE) {
             w.files.set((init?.env?.AM_PATH ?? '').replace(/\\/g, '/'), { text: init?.stdin ?? '', mtimeMs: w.now })
             return { exitCode: 0, stdout: '', stderr: '' }
@@ -86,7 +86,7 @@ const modOf = (w: World): EngineInterface => {
             w.files.delete((init?.env?.AM_PATH ?? '').replace(/\\/g, '/'))
             return { exitCode: 0, stdout: '', stderr: '' }
           }
-          if (script === 'Get-ExecutionPolicy') return { exitCode: 0, stdout: `${w.policy}\r\n`, stderr: '' }
+          if (script === POLICY_SCRIPT) return { exitCode: 0, stdout: `${w.policy}\r\n`, stderr: '' }
           throw new Error(`unexpected script ${script.slice(0, 40)}`)
         }
         if (argv[0] === 'C:\\Users\\ann\\.local\\bin\\claude.exe' && argv[1] === '--version') return { exitCode: 0, stdout: `${w.version} (Claude Code)\n`, stderr: '' }
@@ -152,6 +152,13 @@ test('W1 the platform: Windows by info().platform, else machine(); USERPROFILE b
   expect(await isWindows(fresh(noInfo))).toBe(true) // by uname: Windows_NT
   const linux = worldOf({ info: { platform: 'linux' } })
   expect(await isWindows(fresh(linux))).toBe(false)
+  // a failed question is never kept as "not Windows": the environment answers, and the engine is asked again
+  const failing = worldOf({ info: new Error('not bound') as unknown })
+  const $f = fresh(failing) as unknown as { session: { info: () => Promise<unknown>; machine: () => Promise<unknown> } }
+  $f.session.info = () => Promise.reject(new Error('not bound'))
+  $f.session.machine = () => Promise.reject(new Error('not bound'))
+  failing.env.set('OS', 'Windows_NT')
+  expect(await isWindows($f as unknown as EngineInterface)).toBe(true)
 })
 
 test('W2 process facts on Windows: parent and start, gone, the children without the check itself, the pid in the environment only', async () => {
@@ -162,8 +169,8 @@ test('W2 process facts on Windows: parent and start, gone, the children without 
   expect(await processInfo($, 1234)).toBeUndefined()
   const kids = await childrenOf($, '4242')
   expect(kids?.map(k => k.pid)).toEqual(['5000']) // the check's own powershell.exe is left out
-  const call = w.runs.find(r => r.argv.at(-1) === WIN_PROCESS)
-  expect(call?.argv.slice(0, 7)).toEqual([PS, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_PROCESS])
+  const call = w.runs.find(r => r.argv.at(-1) === `${PS_UTF8}${WIN_PROCESS}`)
+  expect(call?.argv.slice(0, 7)).toEqual([PS, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${PS_UTF8}${WIN_PROCESS}`])
   expect(call?.env?.AM_PID).toBe('4242')
   expect(WIN_PROCESS).not.toMatch(/4242/)
   w.failPs = true
@@ -181,6 +188,7 @@ test('W3 the restart on Windows: the starter check by the parent pid, the marker
   expect(psSetupLine({ setup: 'C:/p/bin/claude-run-setup.ps1', profile: "C:\\Users\\O'Brien\\Documents\\WindowsPowerShell\\profile.ps1", starter: 'C:/m/bin/claude-run.ps1' }))
     .toBe("powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\\p\\bin\\claude-run-setup.ps1' 'C:\\Users\\O''Brien\\Documents\\WindowsPowerShell\\profile.ps1' 'C:\\m\\bin\\claude-run.ps1'")
   expect(await blockingPolicy($)).toBeUndefined()
+  expect(psWord('C:\\OneDrive - O\u2019Reilly\\x')).toBe("'C:\\OneDrive - O\u2019\u2019Reilly\\x'") // the curly quote doubled too
   const blocked = worldOf({ policy: 'Undefined', now: w.now + 120_000 }) // the policy is asked once a minute
   expect(await blockingPolicy(fresh(blocked))).toBe('Undefined')
   // the mark: claude.exe --version once per change of the file
@@ -227,14 +235,14 @@ test('W5 the keys on Windows: the shared folder under ProgramData with its ACL c
   const $ = fresh(w)
   expect(await sharedDirOf($)).toBe('C:/ProgramData/claude-keys')
   expect(await folderOf($)).toEqual({ kind: 'shared', dir: 'C:/ProgramData/claude-keys' })
-  const write = w.runs.find(r => r.argv.at(-1) === WIN_WRITE)
+  const write = w.runs.find(r => r.argv.at(-1) === `${PS_UTF8}${WIN_WRITE}`)
   expect(write?.env?.AM_PATH).toBe('C:\\ProgramData\\claude-keys\\state\\.check.PC-ann')
   await writeShared($, 'C:/ProgramData/claude-keys/state/reading.k1.json', '{"at":1}')
   expect(w.files.get('C:/ProgramData/claude-keys/state/reading.k1.json')?.text).toBe('{"at":1}')
   // ProgramData's default rights (Users read) or a folder another user made: not used, with the reason
   const open = worldOf({ acl: { owner: 'S-1-5-32-544', broad: ['S-1-5-32-545'] } })
   open.files.set('C:/ProgramData/claude-keys/keys.json', { text: '[]' })
-  expect((await folderOf(fresh(open))).sharedReason).toMatch(/lets Users read it/)
+  expect((await folderOf(fresh(open))).sharedReason).toMatch(/lets S-1-5-32-545 in/)
   const theirs = worldOf({ acl: { owner: 'S-1-5-21-1-2-3-1001', broad: [] } })
   theirs.files.set('C:/ProgramData/claude-keys/keys.json', { text: '[]' })
   expect((await folderOf(fresh(theirs))).sharedReason).toMatch(/not owned by Administrators/)
@@ -246,7 +254,7 @@ test('W5 the keys on Windows: the shared folder under ProgramData with its ACL c
   expect(await liveCounts($w, f, 'sess-w')).toEqual({ k1: 1 }) // the first count reads this process's own start once
   const calls = w.runs.length
   expect(await liveCounts($w, f, 'sess-w')).toEqual({ k1: 1 })
-  expect(w.runs.slice(calls).some(r => r.argv.at(-1) === WIN_PROCESS)).toBe(false)
+  expect(w.runs.slice(calls).some(r => r.argv.at(-1) === `${PS_UTF8}${WIN_PROCESS}`)).toBe(false)
   // the guard: backslashes, any case, Windows roots, the PowerShell tool
   expect(isGuardedCall('Read', { file_path: 'C:\\Users\\ann\\.config\\claude-tokens\\keys.json' })).toBe(true)
   expect(isGuardedCall('Read', { file_path: 'C:\\ProgramData\\Claude-Keys\\keys.json' })).toBe(true)

@@ -24,21 +24,22 @@ export const parseChildren = (stdout: string): Child[] =>
     return m === null ? [] : [{ pid: m[1] ?? '', age: Number(m[2]), args: m[3] ?? '' }]
   })
 
-// The Windows scripts: fixed text; AM_PID carries the pid. A null field is JSON null, a gone process {"gone":true}.
+// The Windows scripts: fixed text; AM_PID carries the pid. A null field is JSON null, a gone process {"gone":true}; a failed query
+// ends the call with exit 1 (never an empty list: the caller takes it as not known, so busy).
 export const WIN_PROCESS = [
-  '$p = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$env:AM_PID) -ErrorAction SilentlyContinue',
+  'try { $p = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$env:AM_PID) -ErrorAction Stop',
   'if ($null -eq $p) { \'{"gone":true}\'; exit 0 }',
   '$s = $null; if ($null -ne $p.CreationDate) { $s = [string]$p.CreationDate.ToUniversalTime().Ticks }',
-  '[pscustomobject]@{ parent = [string]$p.ParentProcessId; start = $s } | ConvertTo-Json -Compress',
+  '[pscustomobject]@{ parent = [string]$p.ParentProcessId; start = $s } | ConvertTo-Json -Compress } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
 ].join('; ')
 
 export const WIN_CHILDREN = [
-  '$me = $PID; $now = [DateTime]::UtcNow',
-  '$p = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$env:AM_PID) -ErrorAction SilentlyContinue',
+  'try { $me = $PID; $now = [DateTime]::UtcNow',
+  '$p = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$env:AM_PID) -ErrorAction Stop',
   'if ($null -eq $p) { \'{"gone":true}\'; exit 0 }',
   '$pc = $p.CreationDate',
-  '$kids = @(Get-CimInstance Win32_Process -Filter ("ParentProcessId=" + [int]$env:AM_PID) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $me -and ($null -eq $pc -or $null -eq $_.CreationDate -or $_.CreationDate -ge $pc) } | ForEach-Object { $a = 0; if ($null -ne $_.CreationDate) { $a = [int]($now - $_.CreationDate.ToUniversalTime()).TotalSeconds }; [pscustomobject]@{ pid = [string]$_.ProcessId; age = $a; args = [string]$_.CommandLine; name = [string]$_.Name } })',
-  '[pscustomobject]@{ me = [string]$me; kids = $kids } | ConvertTo-Json -Compress -Depth 3',
+  '$kids = @(Get-CimInstance Win32_Process -Filter ("ParentProcessId=" + [int]$env:AM_PID) -ErrorAction Stop | Where-Object { $_.ProcessId -ne $me -and ($null -eq $pc -or $null -eq $_.CreationDate -or $_.CreationDate -ge $pc) } | ForEach-Object { $a = 0; if ($null -ne $_.CreationDate) { $a = [int]($now - $_.CreationDate.ToUniversalTime()).TotalSeconds }; [pscustomobject]@{ pid = [string]$_.ProcessId; age = $a; args = [string]$_.CommandLine; name = [string]$_.Name } })',
+  '[pscustomobject]@{ me = [string]$me; kids = $kids } | ConvertTo-Json -Compress -Depth 3 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
 ].join('; ')
 
 /** A process's parent and start; `undefined` when it is gone. Rejects when it cannot be known (a failed read or call). */
