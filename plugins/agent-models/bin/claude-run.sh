@@ -21,9 +21,11 @@ if [ "${1:-}" = "--key" ]; then
   [ $# -ge 2 ] || { echo "claude-run: --key needs a label" >&2; exit 2; }
   start_key=$2
   shift 2
+  [ -n "$start_key" ] || { echo "claude-run: --key needs a label" >&2; exit 2; }
 elif [[ "${1:-}" == --key=* ]]; then
   start_key=${1#--key=}
   shift
+  [ -n "$start_key" ] || { echo "claude-run: --key needs a label" >&2; exit 2; }
 fi
 cmd=(claude)
 if [ "${1:-}" = "claude-as" ]; then
@@ -88,7 +90,7 @@ key_token() { # the token of label $1 in file $2 (empty when none); never printe
 if [ -n "$start_key" ]; then
   if [ "$(basename -- "${cmd[0]}")" = claude-as ]; then
     echo "claude-run: started as claude-as: --key is not used" >&2
-  elif ! [[ "$start_key" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+  elif ! [[ "$start_key" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
     echo "claude-run: --key: '$start_key' is not a key label" >&2
     exit 2
   else
@@ -107,7 +109,7 @@ while :; do
     # the token only in the child's environment: never an argument (ps) and never printed
     CLAUDE_CODE_OAUTH_TOKEN="$login_token" AGENT_MODELS_LOGIN_KEY="$login_key" AGENT_MODELS_GO_ON="$go_on" AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   else
-    AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
+    AGENT_MODELS_LOGIN_KEY='' AGENT_MODELS_GO_ON='' AGENT_MODELS_RUN="$run" AGENT_MODELS_RUN_PID=$$ AGENT_MODELS_RESUMED="${resume_id:-}" AGENT_MODELS_PREV_RUN="${prev_run:-}" "${cmd[@]}" "${args[@]+"${args[@]}"}"
   fi
   code=$?
   marker="$dir/$run.json"
@@ -123,6 +125,7 @@ while :; do
   at=$(printf '%s' "$m" | sed -n 's/.*"at":\([0-9]*\).*/\1/p')
   turns=$(printf '%s' "$m" | sed -n 's/.*"turns":\([0-9]*\).*/\1/p')
   want_login=$(printf '%s' "$m" | sed -n 's/.*"login":"\([A-Za-z0-9][A-Za-z0-9._-]*\)".*/\1/p')
+  [ ${#want_login} -le 64 ] || want_login='' # as the mod's labels
   keys_file=$(printf '%s' "$m" | sed -n 's/.*"keysFile":"\([^"]*\)".*/\1/p')
   go_on=$(printf '%s' "$m" | grep -q '"goOn":true' && echo 1 || true)
   now=$(($(date +%s) * 1000))

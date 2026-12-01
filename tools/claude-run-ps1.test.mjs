@@ -106,6 +106,7 @@ public static class FakeClaude
         File.AppendAllText(Path.Combine(root, "log"), Directory.GetCurrentDirectory() + "|" + prefix + string.Join(" ", args) + "|" + ok + "\n", utf8);
         File.AppendAllText(Path.Combine(root, "resumed"), Env("AGENT_MODELS_RESUMED") + "\n", utf8);
         File.AppendAllText(Path.Combine(root, "runs"), Env("AGENT_MODELS_RUN") + "|" + Env("AGENT_MODELS_PREV_RUN") + "\n", utf8);
+        File.AppendAllText(Path.Combine(root, "logins"), Env("AGENT_MODELS_LOGIN_KEY") + "|" + Env("CLAUDE_CODE_OAUTH_TOKEN") + "|" + Env("AGENT_MODELS_GO_ON") + "\n", utf8);
         string planPath = Path.Combine(root, "plan");
         List<string> lines = new List<string>(File.ReadAllLines(planPath, utf8));
         string line = lines.Count > 0 ? lines[0] : "- 0";
@@ -159,7 +160,7 @@ const world = () => {
   const path_ = (...dirs) => [...dirs, SYSPATH].join(';')
   const run = (shell, args, plan, { script = RUN_PS1, bins = [bin], env = {} } = {}) => {
     fs.writeFileSync(path.join(root, 'plan'), plan.join('\n') + '\n', 'utf8')
-    for (const f of ['log', 'resumed', 'runs']) fs.rmSync(path.join(root, f), { force: true })
+    for (const f of ['log', 'resumed', 'runs', 'logins']) fs.rmSync(path.join(root, f), { force: true })
     const r = ps(shell, script, args, {
       cwd: root,
       env: { PATH: path_(...bins), FAKE_ROOT: root, AGENT_MODELS_RESTART_DIR: restart, ...env },
@@ -170,7 +171,7 @@ const world = () => {
       lines.pop() // after the last line end
       return lines
     }
-    return { ...r, log: read('log'), resumed: read('resumed'), runs: read('runs') }
+    return { ...r, log: read('log'), resumed: read('resumed'), runs: read('runs'), logins: read('logins') }
   }
   return { root, work, restart, run, path_ }
 }
@@ -363,6 +364,84 @@ for (const shell of SHELLS) {
     assert.equal(r.log.length, 2)
     assert.ok(!r.runs.some((l) => l.startsWith('x|')), 'the child got a run id of its own')
     assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['RUN=x', 'PID=True', 'RESUMED=True', 'PREV=True'], r.stdout + r.stderr)
+  })
+}
+
+// ---------------------------------------------------------------------------------------------------------------- P1, P2
+// 1.15.3 (todo/PLAN_agent_models_1_15_3.md): the key login on Windows. The tokens here are test strings, never real keys.
+
+for (const shell of SHELLS) {
+  const P = (name, fn) => test(`P [${shell.name}] ${name}`, { skip: SKIP }, () => fn(world()))
+  const keysOf = (w, file = path.join(w.root, 'keys.json')) => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, keys: [{ label: 'K4', token: 'sk-test-upper' }, { label: 'k4', account: 'a@x', token: 'sk-test-4' }, { label: 'k1', token: 'sk-test-1' }] }))
+    return file.replace(/\\/g, '/') // as the mod writes it in the marker
+  }
+
+  P('P1 a marker with login restarts on that key (the token only in the child\'s environment); goOn reaches that start only; no login is the normal login', (w) => {
+    const keysFile = keysOf(w)
+    const r = w.run(shell, [], [`${marker(w, { login: 'k4', keysFile, goOn: true })} 0`, `${marker(w, { login: 'k4', keysFile })} 0`, `${marker(w)} 0`, '- 0'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(r.logins, ['||', 'k4|sk-test-4|1', 'k4|sk-test-4|', '||'])
+    assert.ok(![r.stdout, r.stderr, ...r.log].join('\n').includes('sk-test'), 'the token is in no argument and no output')
+    assert.match(r.stderr, /restarting on key k4/)
+  })
+
+  P('P1 a missing or broken keys file, or an unknown label, resumes on the normal login and says so (no continue prompt)', (w) => {
+    const broken = path.join(w.root, 'broken.json')
+    fs.writeFileSync(broken, '{ "keys": [ { "label": "k4", ')
+    const r = w.run(shell, [], [`${marker(w, { login: 'k4', keysFile: broken, goOn: true })} 0`, `${marker(w, { login: 'k9', keysFile: keysOf(w) })} 0`, `${marker(w, { login: 'k4', keysFile: path.join(w.root, 'none.json') })} 0`, '- 0'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(r.logins, ['||', '||', '||', '||'])
+    assert.match(r.stderr, /no token for key 'k9'/)
+    assert.match(r.stderr, /no continue prompt is sent/)
+  })
+
+  P('P1 the calling shell gets its own values back: a token and a login key it had before stay, the others are removed', (w) => {
+    const keysFile = keysOf(w)
+    const driver = path.join(w.root, 'driver.ps1')
+    fs.writeFileSync(driver, [
+      "$env:CLAUDE_CODE_OAUTH_TOKEN = 'pre-token'",
+      "$env:AGENT_MODELS_LOGIN_KEY = 'pre-key'",
+      '& $env:RUN_UNDER_TEST',
+      "foreach ($v in 'CLAUDE_CODE_OAUTH_TOKEN', 'AGENT_MODELS_LOGIN_KEY', 'AGENT_MODELS_GO_ON') { Write-Output (\"$v=\" + [Environment]::GetEnvironmentVariable($v)) }",
+      '',
+    ].join('\r\n'))
+    fs.writeFileSync(path.join(w.root, 'plan'), `${marker(w, { login: 'k4', keysFile, goOn: true })} 0\n- 0\n`)
+    const r = ps(shell, driver, [], { cwd: w.root, env: { PATH: w.path_(fakeFolder()), FAKE_ROOT: w.root, AGENT_MODELS_RESTART_DIR: w.restart, RUN_UNDER_TEST: RUN_PS1 } })
+    const logins = fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split(/\r?\n/)
+    assert.deepEqual(logins, ['|pre-token|', 'k4|sk-test-4|1'], r.stdout + r.stderr) // the first start keeps the shell's own token
+    const lines = r.stdout.split(/\r?\n/)
+    assert.ok(lines.includes('CLAUDE_CODE_OAUTH_TOKEN=pre-token') && lines.includes('AGENT_MODELS_LOGIN_KEY=pre-key') && lines.includes('AGENT_MODELS_GO_ON='), r.stdout)
+  })
+
+  P('P2 -Key, --key and --key= start on that key (the shared file when it can be read); through the profile function too; an unknown label exits 2', (w) => {
+    const shared = path.join(w.root, 'shared')
+    fs.mkdirSync(shared)
+    keysOf(w, path.join(shared, 'keys.json'))
+    for (const args of [['-Key', 'k1'], ['--key', 'k1'], ['--key=k1']]) {
+      const r = w.run(shell, [...args, '--model', 'opus'], ['- 0'], { env: { AGENT_MODELS_SHARED_DIR: shared } })
+      assert.equal(r.status, 0, r.stderr)
+      assert.deepEqual(r.logins, ['k1|sk-test-1|'], args.join(' '))
+      sameLog(r.log, [`${w.root}|--model opus|ok`])
+      assert.match(r.stderr, /starting on key k1/)
+      assert.ok(!(r.stdout + r.stderr).includes('sk-test'))
+    }
+    const empty = w.run(shell, ['--key='], ['- 0'], { env: { AGENT_MODELS_SHARED_DIR: shared } })
+    assert.equal(empty.status, 2)
+    assert.match(empty.stderr, /--key needs a label/)
+    const bad = w.run(shell, ['--key', 'k9'], ['- 0'], { env: { AGENT_MODELS_SHARED_DIR: shared } })
+    assert.equal(bad.status, 2)
+    assert.match(bad.stderr, /no token for key 'k9'/)
+    assert.deepEqual(bad.log, [], 'nothing started')
+    const profile = path.join(w.root, 'profile.ps1')
+    const setup = ps(shell, SETUP_PS1, [profile, RUN_PS1], { env: { AGENT_MODELS_SETUP_POLICY: 'RemoteSigned' } })
+    assert.equal(setup.stdout.trim(), 'added', setup.stderr)
+    const driver = path.join(w.root, 'driver.ps1')
+    fs.writeFileSync(driver, ['. $env:PROFILE_UNDER_TEST', 'claude --key k1 -p hi', ''].join('\r\n'))
+    fs.writeFileSync(path.join(w.root, 'plan'), '- 0\n')
+    fs.rmSync(path.join(w.root, 'logins'), { force: true })
+    const pr = ps(shell, driver, [], { cwd: w.root, env: { PATH: w.path_(fakeFolder()), FAKE_ROOT: w.root, AGENT_MODELS_RESTART_DIR: w.restart, PROFILE_UNDER_TEST: profile, AGENT_MODELS_SHARED_DIR: shared } })
+    assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split(/\r?\n/), ['k1|sk-test-1|'], pr.stdout + pr.stderr)
   })
 }
 

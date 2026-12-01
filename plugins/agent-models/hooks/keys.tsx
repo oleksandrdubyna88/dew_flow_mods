@@ -503,8 +503,17 @@ export const loginKeyHeld = (): string | undefined => loginHeld
 /** The starter logged this process in with `label`: the session holds that key's place (the cap counts it although the mod sees no request). Never rejects. */
 export async function holdLoginKey($: EngineInterface, label: string): Promise<void> {
   loginHeld = label
+  try {
+    const file = await loadKeys($)
+    if (!('error' in file) && !file.keys.some(k => k.label === label)) note($, loginNotInFile(label, await keysPath($))) // 1.15.3: the starter read another file
+  } catch {
+    // the keys file is told by the login list
+  }
   await keepLoginKey($)
 }
+
+export const loginNotInFile = (label: string, file: string): string =>
+  `agent-models: this session is logged in with key ${label}, which is not in ${file} — the moves to another key cannot follow it`
 
 /** Takes the held login key again when this process's own entry is not on it (a failed take, a lapse, a move held back). Never rejects. */
 export async function keepLoginKey($: EngineInterface): Promise<void> {
