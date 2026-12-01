@@ -1,0 +1,60 @@
+# PLAN — agent-models mod 1.15.1: the engine's own usage check goes out with the session's key
+
+> Status: **DRAFT 2026-12-01; for review.** Scope: `plugins/agent-models/` (`hooks/keys-rules.ts`, `hooks/keys.tsx`, `hooks/notes.ts`,
+> version 1.15.1, the mod's tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `d4f32cb` (1.15.0).
+> The owner said "yes, do 1.15.1" (2026-12-01). A merge waits while a promotion waits (1.15.0's).
+
+## Plan changes
+
+> Epoch 1 · draft 2026-12-01 · state: open
+
+  (First draft.)
+
+## Goal (the owner's case, 2026-12-01)
+
+A session on key 4 (5h 76% left) on the shared folder: every prompt is refused by the engine itself with "You've hit your 5-hour
+limit · resets 11:40am (UTC)" and "/usage-credits to request more usage from your admin". 11:40 matches no key. The owner's
+normal login is an organization account with a usage limit. The engine stops the prompt before any model request, so the mod
+never sees a 429 and cannot move to a key with room.
+
+## Cause (seen in the engine)
+
+The mod keys only `POST https://api.anthropic.com/v1/messages`. The engine also asks the logged-in account's usage
+(`https://api.anthropic.com/api/oauth/usage`, with query variants such as `?at_wall=1` and `?skip_spend=1`, seen in the 2.1.330
+binary). That call goes out on the normal login, so the engine's own limit state is the organization account's, not the key's,
+and it stops prompts while that account is at its wall — also after a restart, since the engine asks again.
+
+## Design
+
+- **The usage check is keyed too:** in a session on keys (a pick or `auto`), a request of the engine to
+  `https://api.anthropic.com/api/oauth/usage` (any query) goes out with the session's key (`withKey`: the Bearer and the oauth
+  beta), as a model request does. The answer goes back to the engine unchanged (it now reads the key's own windows).
+- **Which key:** the key this session holds now (its entry). A session on keys that holds none yet (a fresh start, a restart)
+  takes one first, by the same rules as a model request (`keyForRequest`: the cap 3, else 6; the order); so the engine's first
+  usage check already reads a key with room. No key can be taken (all out or full): the call goes out untouched (the normal
+  login), as a model request would fall back.
+- **Never more:** other engine calls under `/api/oauth/` (the profile, the account, the organizations, files) stay on the normal
+  login: they are about who the person is. A normal session's calls are never changed. The token is never logged or shown.
+- The usage answer writes no reading and moves no key (it is not a model answer): readings stay as they are (from model answers
+  and probes).
+- Version 1.15.1: `plugin.json`, `MOD_VERSION`, a `WHATS_NEW` line `keys: the engine's own usage check reads the session's key (no
+  more "5-hour limit" stops from the normal login)`.
+
+## Tests
+
+- **K30** a session on a key: a usage request (with a query) goes out with the key's Bearer and the oauth beta; the answer comes
+  back unchanged; no reading is written.
+- **K31** a session on keys with no key yet: the usage request takes a key first (the cap holds); all keys out → it goes untouched.
+- **K32** a normal session's usage request and a key session's `/api/oauth/profile` go out untouched; `isUsageRequest` takes only
+  `https://api.anthropic.com/api/oauth/usage` (not another host, not `http:`, not another path).
+
+## Owner checks (after the release)
+
+1. With the normal login at its 5-hour wall and a key with room, a new prompt in a session on that key goes through (no "5-hour
+   limit" stop).
+2. A normal-login session still shows its own limit.
+
+## Definition of done
+
+The tests GREEN in CI; the reviews resolved; the PR merged on green checks; the promotion approved by the owner; the owner check
+recorded; this plan moved to `research/` as IMPLEMENTED.
