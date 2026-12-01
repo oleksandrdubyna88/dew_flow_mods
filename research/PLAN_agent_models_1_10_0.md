@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.10.0: the tasks notes are kept on disk, per session, until the owner removes them
 
-> Status: **APPROVED 2026-11-29 (epoch 1, by reviewers: the Opus plan review and the Opus re-review; coai skipped by the
-> owner, "skip coai", because its data drive V: was not mounted); build next.** Scope: `plugins/agent-models/` (where the tasks list keeps its notes, version
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.10.0 on 2026-11-29 (PR #11, `8b0fe4d`, tag `agent-models--v1.10.0`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-11-29 (epoch 1, by reviewers: the Opus plan review and the Opus re-review; coai skipped by the
+> owner, "skip coai", because its data drive V: was not mounted); build next.) Scope: `plugins/agent-models/` (where the tasks list keeps its notes, version
 > 1.10.0, the mod's tests), `todo/README.md`, `research/module_tests.md`. The release goes the normal way of this repository
-> (the promotion with the owner's approval click). Parent: the mod at `8483e44` (1.9.0; plan `todo/PLAN_agent_models_1_9_0.md`).
+> (the promotion with the owner's approval click). Parent: the mod at `8483e44` (1.9.0; plan `research/PLAN_agent_models_1_9_0.md`).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-29 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-29 · by reviewers · state: closed
 
   (Accepted in the plan round — the Opus review: the store is the only source (each change reads it before its set), the key
   fixed per change and taken at the press for apply and to prompt, `key: null` vs absent for the move, the id compared at

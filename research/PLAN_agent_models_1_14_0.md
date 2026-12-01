@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.14.0: the shared keys folder `/home/claude-keys`, and 3 sessions per key (6 when none has room)
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); build next.** Scope:
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.14.0 on 2026-12-01 (PR #20, `3386c92`, tag `agent-models--v1.14.0`). Deviations: 2 changes after approval, each recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); build next.) Scope:
 > `plugins/agent-models/` (`hooks/keys.tsx`, `hooks/keys-rules.ts`, `hooks/keys-store.ts` new, `bin/claude-keys-sync.sh`, `hooks/keys-rows.tsx` or the list's draw, `hooks/notes.ts`, `types/index.d.ts`, version 1.14.0, the
 > mod's tests), `README.md`, `research/module_tests.md`, `research/module_marketplace.md`, `todo/README.md`, `tools/` (the sync test, a two-user test). Parent: the mod at
 > `f3d92f8` (1.13.3). The owner allowed building, merging and deploying autonomously (2026-11-30); a merge waits while a
@@ -8,7 +8,7 @@
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: closed
 
   (The coai plan round (proceed, 6 findings): accepted a session paused over 3 minutes taking its key again before it sends,
   group access for the state files, a `keys.json` group members can sync, and safe labels in file names; declined a lock for the

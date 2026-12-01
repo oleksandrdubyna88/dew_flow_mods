@@ -1,4 +1,4 @@
-// S1 (agent-models 1.13.0, todo/PLAN_agent_models_1_13_0.md): plugins/agent-models/bin/claude-run.sh with a fake `claude` that
+// S1 (agent-models 1.13.0, research/PLAN_agent_models_1_13_0.md): plugins/agent-models/bin/claude-run.sh with a fake `claude` that
 // records each start (its arguments and folder) and, as the mod's restart button would, writes the marker for its run id.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

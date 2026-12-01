@@ -50,7 +50,7 @@ Since 1.7.0 the mod is developed in this repository, so cases are added with eac
 `plugins/agent-models/` still needs a higher `plugin.json` version.
 
 Four flows were added here. The 1.7.0 wake: W1-W14, in `tests/wake.test.tsx` (its helpers are in `tests/wake-fixtures.tsx`).
-The 1.9.0 flow, the questions of the `last answer` list read from the transcript file (plan `todo/PLAN_agent_models_1_9_0.md`;
+The 1.9.0 flow, the questions of the `last answer` list read from the transcript file (plan `research/PLAN_agent_models_1_9_0.md`;
 it replaced the 1.5.0-1.8.1 question cases, which tested code that 1.9.0 removed: the lookup of a submit, `lastQuestion`,
 `earlierQuestions`, the settle and its races, the repair of a wake value): A1-A21 with their sub-cases, in
 `tests/asked-read.test.tsx` (the live chain, the compaction mark, a rewind, the window and its one deeper read, the byte
@@ -60,7 +60,7 @@ points and the tick, the guard, refusals, the session end, a reload, the expiry 
 are in `tests/asked-fixtures.tsx` (a transcript file the test owns, built from invented text in the shapes of the engine's
 own lines, and the engine calls that reach it). `tests/answer.test.tsx` and `tests/answer-list.test.tsx` keep the button, the
 list's rows, the pins in the list and the views closing each other (T1, T2, T10-T12b, T14, L1-L11, Q1-Q2, P9).
-The 1.10.0 flow, the tasks notes kept in `$.store` per session (plan `todo/PLAN_agent_models_1_10_0.md`): K0-K22, in
+The 1.10.0 flow, the tasks notes kept in `$.store` per session (plan `research/PLAN_agent_models_1_10_0.md`): K0-K22, in
 `tests/tasks-kept.test.tsx` (a new process, a session switch and its tick, the move of a 1.9.0 list, refused reads and saves,
 fast adds, a save or an Apply held over a session end, ids kept on an empty list, a press drawn for another session, a store
 call that never answers, a draw right after a session end, a hung load at a session end, the draft at Close). Their
@@ -69,7 +69,7 @@ process is a fresh test with the store seeded (a remount keeps the module variab
 older tasks tests (`tests/tasks*.test.tsx`) get the store through the same helper; H7 in `tests/viewer.test.tsx` counts
 two session id reads (the viewer's and the tasks list's first load).
 
-The 1.11.0 flow, the long-lived keys (plan `todo/PLAN_agent_models_1_11_0.md`): K1-K24 in `tests/keys.test.tsx` (the order of
+The 1.11.0 flow, the long-lived keys (plan `research/PLAN_agent_models_1_11_0.md`): K1-K24 in `tests/keys.test.tsx` (the order of
 the choice, the outs, the header swap and the host rule, the readings and the limit rule, a normal session untouched, a key
 session, `auto` at the limit with the retry inside the request, a throttle, a confirmed 401, no key left, a fixed key, parallel
 429s, the 3-session rule with dead and reused pids, the failure rule before and after the send, `/clear`, the list, the probes

@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.11.1: say so when the organization's guard hides model requests from the mod
 
-> Status: **APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed: unavailable); build next.** Scope: `plugins/agent-models/hooks/keys.tsx`, `hooks/register.tsx`, version 1.11.1,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.11.1 on 2026-11-30 (PR #13, `78a22dd`, tag `agent-models--v1.11.1`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-11-30 (epoch 1, by reviewers: the Opus plan review; coai not reviewed: unavailable); build next.) Scope: `plugins/agent-models/hooks/keys.tsx`, `hooks/register.tsx`, version 1.11.1,
 > the mod's tests, `research/claude_long_tokens.md`, `todo/README.md`. Parent: the mod at `15c2c31` (1.11.0,
-> `todo/PLAN_agent_models_1_11_0.md`).
+> `research/PLAN_agent_models_1_11_0.md`).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-30 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-30 · by reviewers · state: closed
 
   (Accepted from the Opus review: the check tied to one turn by `turnId`, `hidden` cleared when an engine request is seen,
   the presses reading the state only, `usage` required, `noteTurn` not blocking the turn. Added in the same round at the

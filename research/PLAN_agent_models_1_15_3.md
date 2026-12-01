@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.15.3: the key login on Windows (the limit restart, the key-login moves, `-Key`)
 
-> Status: **APPROVED 2026-12-01 (the owner); in review.** Scope: `plugins/agent-models/` (`bin/claude-run.ps1`,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.15.3 on 2026-12-01 (PR #24, `a95d500`, tag `agent-models--v1.15.3`). Deviations: 1 change after approval, each recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (the owner); in review.) Scope: `plugins/agent-models/` (`bin/claude-run.ps1`,
 > `hooks/auto-restart.tsx`, `hooks/notes.ts`, version 1.15.3, the mod's tests), `tools/claude-run-ps1.test.mjs`, `README.md`,
 > `research/module_tests.md`, `research/module_marketplace.md`, `todo/README.md`. Parent: the mod at `f3151de` (1.15.2). A merge
 > waits while a promotion waits.
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by owner · state: open
+> Epoch 1 · approved 2026-12-01 · by owner · state: closed
 
   (The owner: "yes, plan and do 1.15.3" (2026-12-01), after "is the Windows part ready too?".)
 

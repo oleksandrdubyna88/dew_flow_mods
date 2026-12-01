@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.13.3: the automatic restart (`auto` button)
 
-> Status: **APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); build next.** Scope:
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.13.3 on 2026-12-01 (PR #19, `f3d92f8`, tag `agent-models--v1.13.3`). Deviations: 2 changes after approval, each recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (epoch 1, by reviewers: the coai plan round and the Opus plan review); build next.) Scope:
 > `plugins/agent-models/` (`hooks/auto-restart.tsx` new, `hooks/restart.tsx`, `bin/claude-run.sh` (one variable), `hooks/register.tsx`, `hooks/answer.tsx` (the row width), `hooks/notes.ts`, `types/index.d.ts`, version 1.13.3, the mod's
 > tests), `README.md`, `research/module_tests.md`, `todo/README.md`, `research/module_marketplace.md`, and in `tools/`: `claude-run.test.mjs`,
 > `agent-models-extract.test.mjs` (X17), `type-baseline.json`. Parent: the mod at `eab5448` (1.13.2). The owner allowed
@@ -8,7 +8,7 @@
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by reviewers · state: open
+> Epoch 1 · approved 2026-12-01 · by reviewers · state: closed
 
   (The coai plan round (proceed, 5 findings): accepted a background job that `exec`s or runs as a grandchild (the engine's own
   list is now the main check), the last checks right before the exit, and a loop record that cannot block a restart that never

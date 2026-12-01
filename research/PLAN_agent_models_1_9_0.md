@@ -1,14 +1,14 @@
 # PLAN — agent-models mod 1.9.0: the `last answer` list keeps every question in order and drops rows a compaction removed
 
-> Status: **APPROVED 2026-11-27 (epoch 1, by reviewers: coai `proceed`, the Opus review and the Opus re-review of the
-> transcript-file design); build next.** Scope: `plugins/agent-models/` (where the `last answer` list takes its questions
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.9.0 on 2026-11-27 (PR #10, `8483e44`, tag `agent-models--v1.9.0`). Deviations: no change after approval was recorded; what the reviews changed is in the review records of this plan, where present. Owner checks: not reported back one by one. (Before: APPROVED 2026-11-27 (epoch 1, by reviewers: coai `proceed`, the Opus review and the Opus re-review of the
+> transcript-file design); build next.) Scope: `plugins/agent-models/` (where the `last answer` list takes its questions
 > from, the press on a pin row, version 1.9.0, the mod's tests), `todo/README.md`, `research/module_tests.md`.
 > The release goes the normal way of this repository (the promotion with the owner's approval click). Parent: the mod at
-> `bc28b00` (1.8.1; plans `research/PLAN_agent_models_1_8_0.md`, `todo/PLAN_agent_models_1_8_1.md`).
+> `bc28b00` (1.8.1; plans `research/PLAN_agent_models_1_8_0.md`, `research/PLAN_agent_models_1_8_1.md`).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-11-27 · by reviewers · state: open
+> Epoch 1 · approved 2026-11-27 · by reviewers · state: closed
 
   (The baseline: the first design (one `asked` list settled from drawn rows) was reviewed by coai and Opus and replaced
   by the transcript-file design, which the Opus re-review checked on 145 real transcripts; its findings (probe P7, byte

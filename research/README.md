@@ -10,5 +10,21 @@ What this repository is and how it works, once it exists as built. The design re
 | [module_tests.md](module_tests.md) | The two harnesses (`npm test` for the tools, `claude plugin test` for the mod), the flows each covers, where they run in CI, the known R4 flake |
 | [PLAN_agent_models_1_7_0.md](PLAN_agent_models_1_7_0.md) | IMPLEMENTED 2026-11-25: mod 1.7.0, the `wake` button that sends `продолжай автономно` every 2 hours (the claim, one wake in flight, the probe) |
 | [PLAN_agent_models_1_8_0.md](PLAN_agent_models_1_8_0.md) | IMPLEMENTED 2026-11-25: mod 1.8.0, the `last answer` list with the last three questions, a separator and the pins (the rebuild at settle, list open and session start) |
+| [PLAN_agent_models_1_8_1.md](PLAN_agent_models_1_8_1.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.8.1: the wake text is never a question in the `last answer` list |
+| [PLAN_agent_models_1_9_0.md](PLAN_agent_models_1_9_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.9.0: the `last answer` list keeps every question in order and drops rows a compaction removed |
+| [PLAN_agent_models_1_10_0.md](PLAN_agent_models_1_10_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.10.0: the tasks notes are kept on disk, per session, until the owner removes them |
+| [PLAN_agent_models_1_11_0.md](PLAN_agent_models_1_11_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.11.0: sign-in with long-lived keys, a login list, and automatic key rotation at the limit |
+| [PLAN_agent_models_1_11_1.md](PLAN_agent_models_1_11_1.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.11.1: say so when the organization's guard hides model requests from the mod |
+| [PLAN_agent_models_1_11_2.md](PLAN_agent_models_1_11_2.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.11.2: the picked key at once, every limit window, one name per row |
+| [PLAN_agent_models_1_12_0.md](PLAN_agent_models_1_12_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.12.0: the wake every hour, on by default, a new wake text |
+| [PLAN_agent_models_1_13_0.md](PLAN_agent_models_1_13_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.13.0: a restart button that brings the same session back, and the "restart needed" mark |
+| [PLAN_agent_models_1_13_1.md](PLAN_agent_models_1_13_1.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.13.1: the restart starter set up from the button (no hand edit of ~/.bashrc) |
+| [PLAN_agent_models_1_13_2.md](PLAN_agent_models_1_13_2.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.13.2: messages at the top right — a mod update, the hourly wake, a key switch |
+| [PLAN_agent_models_1_13_3.md](PLAN_agent_models_1_13_3.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.13.3: the automatic restart (`auto` button) |
+| [PLAN_agent_models_1_14_0.md](PLAN_agent_models_1_14_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.14.0: the shared keys folder `/home/claude-keys`, and 3 sessions per key (6 when none has room) |
+| [PLAN_agent_models_1_15_0.md](PLAN_agent_models_1_15_0.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.0: native Windows — the restart, the auto restart, the keys and the shared folder |
+| [PLAN_agent_models_1_15_1.md](PLAN_agent_models_1_15_1.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.1: under 5% left switch; at Claude's own limit, restart the session with a key as the login |
+| [PLAN_agent_models_1_15_2.md](PLAN_agent_models_1_15_2.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.2: a key login moves to the next key — at its limit, and under 5% left |
+| [PLAN_agent_models_1_15_3.md](PLAN_agent_models_1_15_3.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.3: the key login on Windows (the limit restart, the key-login moves, `-Key`) |
 
 Open work is in [todo](../todo/README.md).

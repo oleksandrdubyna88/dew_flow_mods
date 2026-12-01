@@ -1,4 +1,4 @@
-// K13 (agent-models 1.11.0, todo/PLAN_agent_models_1_11_0.md): plugins/agent-models/bin/claude-keys-sync.sh with a fake `creds`
+// K13 (agent-models 1.11.0, research/PLAN_agent_models_1_11_0.md): plugins/agent-models/bin/claude-keys-sync.sh with a fake `creds`
 // and a temp folder for ~/.config/claude-tokens. The script writes the keys file as tmp + rename with mode 0600, prints the labels
 // only, and leaves the old file when the read fails.
 import { test } from 'node:test'

@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.15.2: a key login moves to the next key — at its limit, and under 5% left
 
-> Status: **APPROVED 2026-12-01 (the owner); in review.** Scope: `plugins/agent-models/` (`hooks/auto-restart.tsx`, `hooks/keys.tsx`,
+> Status: **IMPLEMENTED, 2026-12-01.** Released as 1.15.2 on 2026-12-01 (PR #23, `f3151de`, tag `agent-models--v1.15.2`). Deviations: 1 change after approval, each recorded with its cause under `Plan changes` below (with the review records). Owner checks: not reported back one by one. (Before: APPROVED 2026-12-01 (the owner); in review.) Scope: `plugins/agent-models/` (`hooks/auto-restart.tsx`, `hooks/keys.tsx`,
 > `hooks/keys-rules.ts`, `hooks/restart.tsx`, `hooks/register.tsx`, `hooks/notes.ts`, version 1.15.2, the mod's tests), `README.md`,
 > `research/module_tests.md`, `research/module_marketplace.md`, `todo/README.md`. Parent: the mod at `0c20316` (1.15.1). The owner
 > said "yes, plan and do" (2026-12-01). A merge waits while a promotion waits.
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-01 · by owner · state: open
+> Epoch 1 · approved 2026-12-01 · by owner · state: closed
 
   (The owner: "yes, plan and do" (2026-12-01).)
 
