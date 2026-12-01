@@ -71,11 +71,22 @@ export async function powershellPath($: EngineInterface): Promise<string> {
   return `${root.replace(/[\\/]$/, '')}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`
 }
 
+/**
+ * The environment every Windows PowerShell 5.1 call gets over the host's: its own module path. A PSModulePath of PowerShell 7 (Claude
+ * started from pwsh, a CI runner) makes 5.1 fail to load its own modules (`Get-Acl`, `Get-ExecutionPolicy`: "the module could not
+ * be loaded").
+ */
+export async function ps51Env($: EngineInterface): Promise<Record<string, string>> {
+  const root = ((await $.env.get('SystemRoot')) || (await $.env.get('SYSTEMROOT')) || 'C:\\Windows').replace(/[\\/]$/, '')
+  const programFiles = ((await $.env.get('ProgramFiles')) || 'C:\\Program Files').replace(/[\\/]$/, '')
+  return { PSModulePath: `${programFiles}\\WindowsPowerShell\\Modules;${root}\\System32\\WindowsPowerShell\\v1.0\\Modules` }
+}
+
 /** Runs a fixed PowerShell script with data in environment variables (never in the script text). Rejects on a start failure or the timeout. */
 export async function runPowershell($: EngineInterface, script: string, env: Record<string, string> = {}, stdin?: string, timeoutMs = 15_000) {
   const exe = await powershellPath($)
   // `env` is laid over the host process's own environment (ProcessRunInit); UTF-8 both ways (5.1's console is the OEM code page)
-  return $.process.run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${PS_UTF8}${script}`], { env, timeoutMs, ...(stdin === undefined ? {} : { stdin }) })
+  return $.process.run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${PS_UTF8}${script}`], { env: { ...(await ps51Env($)), ...env }, timeoutMs, ...(stdin === undefined ? {} : { stdin }) })
 }
 
 /** Put before every script: stdin and stdout in UTF-8 (a Cyrillic or OneDrive path, a non-ASCII entry). */

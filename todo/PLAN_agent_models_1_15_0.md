@@ -50,7 +50,9 @@
   groups need a number of 1000 or more (never Domain Users); the owner is checked for the folder and `state` only, so a
   `keys.json` a user synced keeps the folder usable; also the agents' message names `restart now`, and with no policy set a
   Windows server reads as RemoteSigned. Not this version's: `prompts.ts` starts `node` by name (from before; on Windows a
-  `node.exe` in the project folder could answer first) — a follow-up.)
+  `node.exe` in the project folder could answer first) — a follow-up. The Windows CI job then showed that Windows PowerShell 5.1
+  cannot load its own modules (`Get-Acl`, `Get-ExecutionPolicy`) under PowerShell 7's `PSModulePath` (a runner, or Claude started
+  from pwsh): every 5.1 call now gets 5.1's own module path.)
 
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 

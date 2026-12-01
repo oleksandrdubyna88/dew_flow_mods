@@ -15,7 +15,7 @@ import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
 import { autoRow, autoTick, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { forgetSharedCheck, syncFolder } from './keys-store'
-import { isWindows, powershellPath } from './platform'
+import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
@@ -174,7 +174,7 @@ async function runKeysSync($: EngineInterface): Promise<string> {
     const folder = await syncFolder($) // 1.14.0: the folder in use, or the set-up shared one before its first keys file (group-readable)
     const isWin = await isWindows($) // 1.15.0: Windows runs the PowerShell port (never a `bash.exe`: on PATH it is WSL's)
     const out: Record<string, string> = { CLAUDE_KEYS_OUT: folder.kind === 'shared' ? (isWin ? folder.dir.replace(/\//g, '\\') : folder.dir) : '' } // empty: the personal folder, never one the environment brought
-    const env = { ...(await $.process.hookEnv()), ...out }
+    const env = { ...(await $.process.hookEnv()), ...(isWin ? await ps51Env($) : {}), ...out }
     const r = isWin
       ? await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', `${$.plugin.root}\\bin\\claude-keys-sync.ps1`], { timeoutMs: SYNC_TIMEOUT_MS, env })
       : await $.process.run(['bash', `${$.plugin.root}/bin/claude-keys-sync.sh`], { timeoutMs: SYNC_TIMEOUT_MS, env })

@@ -45,12 +45,14 @@ const temp = () => {
   return r
 }
 
+const PS51_MODULES = `${process.env.ProgramFiles || 'C:\\Program Files'}\\WindowsPowerShell\\Modules;${SYSROOT}\\System32\\WindowsPowerShell\\v1.0\\Modules`
+
 const UTF8_PREFIX = '[Console]::InputEncoding = [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; '
 
 // One run: the snippet as the -Command text, the data in the environment, an optional stdin.
 const run = (code, env = {}, input) => {
   const r = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', code], {
-    env: { ...process.env, ...env },
+    env: { ...process.env, PSModulePath: PS51_MODULES, ...env }, // as the mod runs it (platform.ts ps51Env): 5.1's own module path
     input,
     encoding: 'utf8',
     timeout: 60000,

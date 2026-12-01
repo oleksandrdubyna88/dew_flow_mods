@@ -10,7 +10,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { RestartRun, RestartView } from '../types'
 import { isNewer, note } from './notes'
-import { PS_UTF8, homeOf, isWindows, powershellPath, runPowershell, runtimeDir, toSlash } from './platform'
+import { PS_UTF8, homeOf, isWindows, powershellPath, ps51Env, runPowershell, runtimeDir, toSlash } from './platform'
 import { parentPid, processInfo } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 
@@ -316,12 +316,12 @@ const win = (p: string): string => p.replace(/\//g, '\\')
 /** 1.15.0: each PowerShell host's own profile (`$PROFILE.CurrentUserAllHosts`: Documents may be in OneDrive); `pwsh` only when it really runs. */
 async function profilesOf($: EngineInterface): Promise<string[]> {
   const found: string[] = []
-  const ask = async (argv: string[]) => {
-    const r = await $.process.run([...argv, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000 }).catch(() => undefined) // UTF-8: a Cyrillic or OneDrive path
+  const ask = async (argv: string[], env?: Record<string, string>) => {
+    const r = await $.process.run([...argv, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000, ...(env === undefined ? {} : { env }) }).catch(() => undefined) // UTF-8: a Cyrillic or OneDrive path
     const path = r?.exitCode === 0 ? r.stdout.trim().split(/\r?\n/)[0] : undefined
     if (path !== undefined && /^[A-Za-z]:\\/.test(path) && !found.includes(path)) found.push(path)
   }
-  await ask([await powershellPath($)])
+  await ask([await powershellPath($)], await ps51Env($))
   // PowerShell 7 only by its install path (never a pwsh.exe found in the project folder, never the Store's alias stub)
   const programFiles = (await $.env.get('ProgramFiles')) || 'C:\\Program Files'
   const pwsh = `${programFiles.replace(/[\\/]$/, '')}\\PowerShell\\7\\pwsh.exe`
@@ -412,7 +412,7 @@ async function setupWindows($: EngineInterface, setup: string, profiles: readonl
   }
   const done: string[] = []
   for (const profile of profiles) {
-    const r = await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', win(setup), profile, win(starter)], { timeoutMs: 20_000 })
+    const r = await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', win(setup), profile, win(starter)], { timeoutMs: 20_000, env: await ps51Env($) })
     const word = r.stdout.trim()
     if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) {
       say($, `restart: set up of ${profile} failed: ${(r.stderr.trim() || `exit ${r.exitCode}`).split(/\r?\n/)[0]}`)

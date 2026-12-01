@@ -174,6 +174,7 @@ test('W2 process facts on Windows: parent and start, gone, the children without 
   const call = w.runs.find(r => r.argv.at(-1) === `${PS_UTF8}${WIN_PROCESS}`)
   expect(call?.argv.slice(0, 7)).toEqual([PS, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `${PS_UTF8}${WIN_PROCESS}`])
   expect(call?.env?.AM_PID).toBe('4242')
+  expect(call?.env?.PSModulePath).toBe('C:\\Program Files\\WindowsPowerShell\\Modules;C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules') // 5.1's own modules, never 7's
   expect(WIN_PROCESS).not.toMatch(/4242/)
   w.failPs = true
   expect(await childrenOf($, '4242')).toBeUndefined()
