@@ -11,6 +11,7 @@ this folder holds this repository's side of it.
 | [PLAN_agent_models_1_12_0.md](PLAN_agent_models_1_12_0.md) | approved (2026-11-30), building | mod 1.12.0: the wake every hour, on by default, a new wake text (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_13_0.md](PLAN_agent_models_1_13_0.md) | approved (2026-11-30), building | mod 1.13.0: a restart button that brings the same session back (the claude-run starter), and the "restart needed" mark (the owner, 2026-11-30) |
 | [PLAN_agent_models_1_13_1.md](PLAN_agent_models_1_13_1.md) | approved (2026-12-01), building | mod 1.13.1: the restart starter set up from the button — one press, or copy the lines (the owner, 2026-12-01) |
+| [PLAN_agent_models_1_15_3.md](PLAN_agent_models_1_15_3.md) | approved (2026-12-01) | mod 1.15.3: the key login on Windows (the limit restart, the key-login moves, claude-run.ps1 -Key) |
 | [PLAN_agent_models_1_15_2.md](PLAN_agent_models_1_15_2.md) | draft (2026-12-01) | mod 1.15.2: a key login moves to the next key at its limit and under 5% left (the owner, 2026-12-01) |
 | [PLAN_agent_models_1_15_1.md](PLAN_agent_models_1_15_1.md) | approved (2026-12-01), building | mod 1.15.1: the engine's own usage check with the session's key; under 5% left auto moves (the owner, 2026-12-01) |
 | [PLAN_agent_models_1_15_0.md](PLAN_agent_models_1_15_0.md) | approved (2026-12-01), building | mod 1.15.0: native Windows — restart (PowerShell starter), auto restart, keys, shared folder (the owner, 2026-12-01) |
