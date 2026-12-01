@@ -4,7 +4,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { LIMIT_NO_STARTER, LIMIT_ON_KEY, LIMIT_RESTART_NOTE, LIMIT_WAITS_NOTE, limitStop, noteStop, resetAuto } from '../hooks/auto-restart'
+import { LIMIT_NO_STARTER, LIMIT_ON_KEY, LIMIT_RESTART_NOTE, LIMIT_WAITS_NOTE, PROMPT_KEY, isLimitDrop, isLimitStopSignal, limitStop, noteStop, resetAuto } from '../hooks/auto-restart'
 import { resetKeysProcess } from '../hooks/keys'
 import { resetKeysStore } from '../hooks/keys-store'
 import { resetPlatform } from '../hooks/platform'
@@ -137,4 +137,28 @@ test('L3 after the restart on a key: the variable leaves, "restored on key" is t
   await limitStop($)
   expect(w.commands).toEqual([])
   expect(w.toasts).toContain(`agent-models: ${LIMIT_ON_KEY}`)
+})
+
+test('L4 the signals: rate_limit with no model request in the turn, or a limit drop; a keyed 429 (a request went out) is not one', () => {
+  expect(isLimitStopSignal('rate_limit', false)).toBe(true)
+  expect(isLimitStopSignal('rate_limit', true)).toBe(false) // the mod sent it: a key's own 429, handled by the keys
+  expect(isLimitStopSignal('rate_limit', undefined)).toBe(false) // no turn heard
+  expect(isLimitStopSignal('overloaded', false)).toBe(false)
+  expect(isLimitDrop("You've hit your 5-hour limit")).toBe(true)
+  expect(isLimitDrop('a hook refused it')).toBe(false)
+  expect(isLimitDrop(undefined)).toBe(false)
+})
+
+test('L5 a prompt the limit dropped is kept and sent after the restart instead of the continue text', async () => {
+  const w = worldOf()
+  const $ = await fresh(w)
+  await limitStop($, 'build the report')
+  expect(w.store.get(PROMPT_KEY + 'sess-l')).toBe('build the report')
+  const back = worldOf({ store: new Map([...w.store]) })
+  back.env.set('AGENT_MODELS_RESUMED', 'sess-l')
+  back.env.set('AGENT_MODELS_LOGIN_KEY', 'k4')
+  await fresh(back)
+  for (let i = 0; i < 50; i += 1) await Promise.resolve()
+  expect(back.submits).toEqual(['build the report'])
+  expect(back.store.get(PROMPT_KEY + 'sess-l')).toBeNull()
 })

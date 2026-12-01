@@ -370,6 +370,7 @@ export async function keysTick($: EngineInterface): Promise<void> {
 export function resetKeysProcess(): void {
   turn = undefined
   lastTurnSawEngine = undefined
+  everSawEngine = false
   folderCache = undefined
   usedFolder = new Map()
   fileCache = undefined
@@ -415,9 +416,10 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   if (current !== undefined && isLow(currentReading, now) && (await hasHighKey($, keys, current.label))) {
     // 1.15.1, the owner: under 5% left, move now to a key with more (never wait for the wall: the engine's own check stops at it)
     // only keys not known to be low: a low key is never taken and given back (no extra writes, no low-to-low move)
-    const lows: string[] = []
-    for (const k of keys) if (isLow(await readingOf($, k.label).catch(() => undefined), now)) lows.push(k.label)
-    const higher = await nextKey($, sid, keys, new Set([current.label, ...lows]))
+    // only keys whose reading shows 5% or more (a low key or one with no reading is never taken and given back)
+    const notConfirmed: string[] = []
+    for (const k of keys) if (!(await isConfirmedHigh($, k.label))) notConfirmed.push(k.label)
+    const higher = await nextKey($, sid, keys, new Set([current.label, ...notConfirmed]))
     if (higher !== undefined && (await isConfirmedHigh($, higher.label))) {
       await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
       return higher
@@ -511,6 +513,10 @@ async function showCurrent($: EngineInterface, key: Key, reading: Reading | unde
 export const GUARD_HIDDEN = "the organization's guard hides model requests from this mod: keys cannot be used in this session (log in with a personal account to use them)"
 let turn: { id: string; sawEngine: boolean } | undefined // the main-loop turn this module heard start
 let lastTurnSawEngine: boolean | undefined // 1.15.1: the last finished main turn's
+let everSawEngine = false // 1.15.1: this process sent a model request (it may have started background work)
+
+/** 1.15.1: whether this process ever sent a model request (none: it cannot have started background work). */
+export const everSawModelRequest = (): boolean => everSawEngine
 
 /** The main loop's turn starts: nothing seen in it yet. */
 export function startKeysTurn(turnId: string): void {
@@ -520,6 +526,7 @@ export function startKeysTurn(turnId: string): void {
 /** An engine request reached this mod: the turn saw one, and a `hidden` state goes back to false. Never rejects. */
 export async function sawEngineRequest($: EngineInterface): Promise<void> {
   if (turn !== undefined) turn.sawEngine = true
+  everSawEngine = true
   try {
     if ((await read($, keysView)).hidden === true) await update($, keysView, v => ({ ...v, hidden: false }))
   } catch {

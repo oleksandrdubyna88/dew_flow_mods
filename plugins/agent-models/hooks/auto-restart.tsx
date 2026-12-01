@@ -14,7 +14,7 @@ import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
 import type { RestartCheck } from './restart'
-import { keyLoginTarget } from './keys'
+import { everSawModelRequest, keyLoginTarget } from './keys'
 import { currentTasks } from './tasks'
 import { currentWake } from './wake'
 
@@ -135,9 +135,10 @@ export async function busyReason($: EngineInterface, now: number, isLimitStop = 
     if (isWorkUnknown || work === undefined || work === null || work.isUnknown === true) return NO_LIST
     if (work.turnAt !== undefined && (work.stopAt ?? -1) <= work.turnAt) return NO_LIST // a turn with no Stop list after it
   }
-  if (work === undefined || work === null) {
-    // 1.15.1, a limit stop: no list yet (a turn stopped before any request ran nothing); the process check below still holds
-  } else {
+  // 1.15.1, a limit stop: the list may be one stopped turn old (that turn ran nothing); an unknown list is busy, except in a
+  // process that never sent a model request (it cannot have started background work)
+  if (isWorkUnknown || work === undefined || work?.isUnknown === true || (work === null && everSawModelRequest())) return NO_LIST
+  if (work !== null) {
     if (work.tasks > 0) return 'background work runs'
     if (work.crons > 0) return 'a wake-up or cron is scheduled'
   }
@@ -273,9 +274,19 @@ function tellLimit($: EngineInterface, text: string): void {
  * A session on keys with the starter restarts on a key as its login (the marker's `login`), when nothing runs in the background;
  * the restored session goes on by itself (restart.tsx). Never rejects.
  */
-export async function limitStop($: EngineInterface): Promise<void> {
+/** 1.15.1: a StopFailure of Claude's own limit: rate_limit in a main turn that sent no model request (a keyed 429 sent one). */
+export const isLimitStopSignal = (error: string, sawModelRequest: boolean | undefined): boolean => error === 'rate_limit' && sawModelRequest === false
+
+/** 1.15.1: a prompt the engine dropped at a limit. */
+export const isLimitDrop = (drop: string | undefined): boolean => drop !== undefined && /limit/i.test(drop)
+
+export const LIMIT_FAILED_NOTE = (reason: string): string => `restart: Claude's own limit stops the normal login — the restart on a key failed (${reason}); it tries again in a minute`
+export const PROMPT_KEY = 'restart/prompt/' // + session id: a prompt the limit dropped, sent again after the restart on a key
+
+export async function limitStop($: EngineInterface, dropped?: string): Promise<void> {
+  if (!isInteractive || isPressing) return
+  isPressing = true // one limit restart at a time; only this call clears it
   try {
-    if (!isInteractive || isPressing) return
     const { run } = await currentRestart($)
     if (run?.loginKey !== undefined) return tellLimit($, LIMIT_ON_KEY) // already a key login: never again
     const target = await keyLoginTarget($)
@@ -289,11 +300,13 @@ export async function limitStop($: EngineInterface): Promise<void> {
       return tellLimit($, LIMIT_WAITS_NOTE(reason))
     }
     limitPending = false
-    isPressing = true // one restart at a time
+    if (dropped !== undefined && dropped.trim() !== '') await $.store.set(PROMPT_KEY + (await $.session.id()), dropped).catch(() => undefined) // the person's prompt comes back after the restart
     const prepared = await prepareRestart($, run.run, now, target)
-    await commitRestart($, prepared, LIMIT_RESTART_NOTE(target.label))
-  } catch {
-    // a failed step ends nothing; a pending stop is tried again at the next minute check
+    const isEnded = await commitRestart($, prepared, LIMIT_RESTART_NOTE(target.label))
+    if (!isEnded) limitPending = true // a refused exit: tried again at the next minute check
+  } catch (error) {
+    limitPending = true // tried again at the next minute check
+    tellLimit($, LIMIT_FAILED_NOTE(reasonLine(error)))
   } finally {
     isPressing = false
   }

@@ -48,6 +48,13 @@ Narrowed: yes — the owner's check: all 6 keys answer 403 to /api/oauth/usage, 
   give the command 'продолжай автономно', like the restart now?" and decided: "yes, do it that way". Epoch 2: the keyed usage
   call is removed; the 5% rule (Change 1 of epoch 1, with its review fixes) stays; new: the limit restart (design L).)
 
+  (The coai code round of epoch 2 (proceed): an unknown background list is busy for a limit restart too, except in a process
+  that never sent a model request; a failed limit restart is told and tried again each minute; one limit restart at a time; the
+  5% move takes only keys with a confirmed reading; a prompt the limit dropped is kept per session and sent after the restart in
+  place of the continue text; a refused continue prompt is told; the two signals have tests (L4, L5). Declined: the Russian
+  continue text (the owner's own choice, like the wake text), the fixture cast, and "the starter is not changed" (it is: bin/ is
+  not in the shaped diff).)
+
 ## Goal (the owner's case, 2026-12-01)
 
 A session on key 4 (5h 76% left) on the shared folder: every prompt is refused by the engine itself with "You've hit your 5-hour

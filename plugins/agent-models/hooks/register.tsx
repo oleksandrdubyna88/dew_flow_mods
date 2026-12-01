@@ -13,7 +13,7 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
-import { autoRow, autoTick, clearLimitStop, limitStop, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { autoRow, autoTick, clearLimitStop, isLimitDrop, isLimitStopSignal, limitStop, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
 import { forgetSharedCheck, syncFolder } from './keys-store'
 import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
@@ -397,7 +397,7 @@ export const register: Register = on => {
   })
   // 1.15.1 (the owner): Claude's own 5-hour limit of the normal login ends a main turn that sent no model request: restart on a key
   on('classic.StopFailure', async ($, e, next) => {
-    if (e.error === 'rate_limit' && turnSawModelRequest() === false) void limitStop($)
+    if (isLimitStopSignal(e.error, turnSawModelRequest())) void limitStop($)
     return next(e)
   })
 
@@ -444,7 +444,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const at = submitSize($) // the file's length BEFORE the engine stores an idle prompt's line
     const result = await next(e)
-    if (result.drop !== undefined && /limit/i.test(result.drop) && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void limitStop($) // 1.15.1: Claude's own limit dropped it
+    if (isLimitDrop(result.drop) && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void limitStop($, e.text) // 1.15.1: Claude's own limit dropped it: the prompt comes back after the restart
     void noteSubmit($, e, result, at) // not awaited: a slow transcript read never delays the prompt; it never rejects
     if (result.drop === undefined && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) void noteWakeActivity($) // 1.12.0: a prompt of the person
     return result

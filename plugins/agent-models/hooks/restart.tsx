@@ -113,7 +113,7 @@ export async function detectStarter($: EngineInterface): Promise<void> {
         if (resumed !== undefined && resumed !== '' && isInteractive) {
           if (isLoginKey) {
             note($, `${await restoredText($, resumed)} on key ${loginKey}`) // 1.15.1: Claude's own limit stopped the normal login
-            void $.prompt.submit({ text: CONTINUE_TEXT, asUser: true }).catch(() => undefined) // and it goes on by itself, once
+            void goOn($, resumed) // and it goes on by itself, once
           } else note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
         }
       }
@@ -124,6 +124,20 @@ export async function detectStarter($: EngineInterface): Promise<void> {
     // no starter known: the button says how to start one
   } finally {
     isDetecting = false
+  }
+}
+
+/** 1.15.1: after a restart on a key: the prompt the limit dropped (kept per session), else CONTINUE_TEXT; a refused send is told. Never rejects. */
+async function goOn($: EngineInterface, sid: string): Promise<void> {
+  const key = `restart/prompt/${sid}`
+  const kept = await $.store.get(key).catch(() => undefined)
+  const text = typeof kept === 'string' && kept.trim() !== '' ? kept : CONTINUE_TEXT
+  if (typeof kept === 'string') await $.store.set(key, null).catch(() => undefined) // sent once
+  try {
+    const r = (await $.prompt.submit({ text, asUser: true })) as { drop?: string } | undefined
+    if (r?.drop !== undefined) note($, `restart: the prompt was not sent (${r.drop}) — type it again`)
+  } catch (error) {
+    note($, `restart: the prompt was not sent (${reasonLine(error)}) — type it again`)
   }
 }
 
