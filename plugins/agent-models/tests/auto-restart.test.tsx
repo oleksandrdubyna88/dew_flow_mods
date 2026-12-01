@@ -1,4 +1,4 @@
-// A1-A8 (1.13.3, todo/PLAN_agent_models_1_13_3.md): the automatic restart with a fake `$` (the test kit's engine `$` has no
+// A1-A8 (1.13.3, research/PLAN_agent_models_1_13_3.md): the automatic restart with a fake `$` (the test kit's engine `$` has no
 // store, fs, session, process or prompt nouns, so the fake is cast to EngineInterface as in restart.test.tsx).
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'

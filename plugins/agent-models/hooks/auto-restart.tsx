@@ -1,4 +1,4 @@
-// The automatic restart (1.13.3, todo/PLAN_agent_models_1_13_3.md). With `auto on` (one choice per OS user, `$.store`
+// The automatic restart (1.13.3, research/PLAN_agent_models_1_13_3.md). With `auto on` (one choice per OS user, `$.store`
 // restart/auto) and the starter, a session whose minute check finds a newer Claude Code or mod installed restarts by itself, but
 // only when it is quiet at two checks in a row. It never ends background work: the engine's own list (`classic.Stop`) must be
 // known and empty, every agent ended, no engine shell alive, and a question it cannot answer counts as busy. The marker is built

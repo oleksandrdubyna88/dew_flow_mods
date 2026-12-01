@@ -6,7 +6,7 @@ import { endKeysSession, FULL, GUARD, isGuardedCall, keyAccountText, keyReadingL
 import { apiAnswer, engineRequest, entry, KEYS, keysWorld, LIMIT, mode, MODEL_URL, modOf, outOf, reading, sessionKey, spin, used } from './keys-fixtures'
 import type { KeysWorld } from './keys-fixtures'
 
-// 1.11.0 (todo/PLAN_agent_models_1_11_0.md, K1-K18): a session's model requests go out with its long-lived key, the answers are
+// 1.11.0 (research/PLAN_agent_models_1_11_0.md, K1-K18): a session's model requests go out with its long-lived key, the answers are
 // its readings, and in `auto` a key at its limit is marked out and the same request goes again with the next key.
 
 const BAND = {

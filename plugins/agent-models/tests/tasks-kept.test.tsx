@@ -9,7 +9,7 @@ import { ownClock } from './limits-fixtures'
 import { add, addField, kept, KEPT_SID } from './tasks-fixtures'
 import type { KeptWorld } from './tasks-fixtures'
 
-// 1.10.0 (todo/PLAN_agent_models_1_10_0.md, K1-K17): the notes live in `$.store` under `tasks/<session id>`; a new process, a
+// 1.10.0 (research/PLAN_agent_models_1_10_0.md, K1-K17): the notes live in `$.store` under `tasks/<session id>`; a new process, a
 // resume and a session end keep them, and only the person's own press removes one. "A new process" is a fresh test with the store
 // seeded: a remount inside one test keeps the module's variables. A hot reload (module variables reset while an old copy runs)
 // cannot be modelled here; the plan says the race of two writers of one key is narrowed, not closed.

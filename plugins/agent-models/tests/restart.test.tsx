@@ -1,4 +1,4 @@
-// B1-B3, C1 (1.13.0, todo/PLAN_agent_models_1_13_0.md): the restart button with a fake `$` (the test kit's engine `$` has no fs,
+// B1-B3, C1 (1.13.0, research/PLAN_agent_models_1_13_0.md): the restart button with a fake `$` (the test kit's engine `$` has no fs,
 // session or env-write nouns, so the fake is cast to EngineInterface as in keys-fixtures.tsx), and its draw in the real band.
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
@@ -235,7 +235,7 @@ test('B3d a starter whose check cannot read /proc says that, not "needs claude-r
   expect(w.toasts.at(-1)).toContain('the starter could not be checked')
 })
 
-// 1.13.1: the set-up list (todo/PLAN_agent_models_1_13_1.md)
+// 1.13.1: the set-up list (research/PLAN_agent_models_1_13_1.md)
 test('U1 without the starter a press opens the set-up list (three rows); opening the login list closes it', async ($, on) => {
   await wakeWorld($, on)
   const ui = await mountBand($)

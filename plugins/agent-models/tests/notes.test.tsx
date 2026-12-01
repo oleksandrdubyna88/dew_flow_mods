@@ -1,4 +1,4 @@
-// M1 (1.13.2, todo/PLAN_agent_models_1_13_2.md): the update message, told once per OS user. A fake `$` (the test kit's engine `$`
+// M1 (1.13.2, research/PLAN_agent_models_1_13_2.md): the update message, told once per OS user. A fake `$` (the test kit's engine `$`
 // has no store noun), cast to EngineInterface as in keys-fixtures.tsx.
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'

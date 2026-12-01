@@ -1,4 +1,4 @@
-// L1-L3 (1.15.1, todo/PLAN_agent_models_1_15_1.md, design L): Claude's own limit of the normal login stops a prompt before any model
+// L1-L3 (1.15.1, research/PLAN_agent_models_1_15_1.md, design L): Claude's own limit of the normal login stops a prompt before any model
 // request; a session on keys with the starter restarts on a key as its login and goes on by itself. A fake `$` (the test kit's
 // engine `$` has no store, fs, session, process or prompt nouns, so the fake is cast to EngineInterface as in restart.test.tsx).
 import { expect, test } from 'claude-code/testing'

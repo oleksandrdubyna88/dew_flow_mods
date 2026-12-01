@@ -4,7 +4,7 @@ import { endKeysSession, keyAccountText, keysFetch, NORMAL_FALLBACK, readingPart
 import { isWorthWriting, mergeOther, otherName, otherWindowsOf, parseKeys, tokenHash } from '../hooks/keys-rules'
 import { apiAnswer, engineRequest, entry, keysWorld, mode, MODEL_URL, modOf, reading, spin } from './keys-fixtures'
 
-// 1.11.2 (todo/PLAN_agent_models_1_11_2.md, N1-N4): the picked key at once, every limit window, one name per row.
+// 1.11.2 (research/PLAN_agent_models_1_11_2.md, N1-N4): the picked key at once, every limit window, one name per row.
 
 const BAND = {
   plugin: 'agent-models',
@@ -143,7 +143,7 @@ test('K11b a /clear carries a saved normal login too: the new session does not f
   expect(w.sent.at(-1)?.token).toBe('[redacted]')
 })
 
-// 1.13.2: the key told at the top right once per change (todo/PLAN_agent_models_1_13_2.md, M4)
+// 1.13.2: the key told at the top right once per change (research/PLAN_agent_models_1_13_2.md, M4)
 test('M4 the first key, a manual pick and the fall back to the normal login are each told once; the same key again tells nothing', async ($, on) => {
   const w = keysWorld(on)
   const m = modOf($, w)

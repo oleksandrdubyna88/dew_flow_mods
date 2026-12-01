@@ -6,7 +6,7 @@ import { keysFetch } from '../hooks/keys'
 import { apiAnswer, engineRequest, KEYS, keysWorld, mode, MODEL_URL, modOf, sessionKey, spin } from './keys-fixtures'
 import type { KeysWorld } from './keys-fixtures'
 
-// K33, K35, K36 (1.15.1, todo/PLAN_agent_models_1_15_1.md, design F): under 5% left auto moves to another key, before the wall.
+// K33, K35, K36 (1.15.1, research/PLAN_agent_models_1_15_1.md, design F): under 5% left auto moves to another key, before the wall.
 
 
 /** One engine request through the hook body; the token it went out with. */

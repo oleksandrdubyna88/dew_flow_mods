@@ -12,7 +12,7 @@ import {
 import type { World } from './asked-fixtures'
 import { A, pin, SCROLL_REJECTED, seededPins } from './pins-fixtures'
 
-// The last answer list of 1.9.0 (plan todo/PLAN_agent_models_1_9_0.md, A5-A13, A15, A17, A20): the rows, the pending row of a question the
+// The last answer list of 1.9.0 (plan research/PLAN_agent_models_1_9_0.md, A5-A13, A15, A17, A20): the rows, the pending row of a question the
 // transcript does not hold yet, the refresh points, the refusals, the session end, a reload. The questions come from the file (see
 // asked-read.test.tsx); here the file is built with `script` and grows between the steps, as a real transcript does.
 // Tests that assert an absence also assert what IS drawn or written, so none passes against 1.8.1 by doing nothing: A8, A10a, A11b.

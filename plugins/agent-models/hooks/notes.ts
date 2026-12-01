@@ -1,11 +1,11 @@
-// Messages at the top right (1.13.2, todo/PLAN_agent_models_1_13_2.md): `$.ui.toast` boxes over the transcript's top right corner,
+// Messages at the top right (1.13.2, research/PLAN_agent_models_1_13_2.md): `$.ui.toast` boxes over the transcript's top right corner,
 // shown for NOTE_MS. This file holds the message call, the version compare, the short "what is new" table and the update message
 // told once per OS user (`$.store` notes/seenVersion), in the first interactive session that loads a new version.
 import type { EngineInterface } from 'claude-code'
 
 export const NOTE_MS = 15_000
 /** This mod's version, equal to plugin.json (tools/mod-version.test.mjs holds them equal): read with no file read at the start. */
-export const MOD_VERSION = '1.15.3'
+export const MOD_VERSION = '1.15.4'
 const SEEN_KEY = 'notes/seenVersion'
 const MAX_LINES = 4
 
@@ -34,6 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
+  ['1.15.4', 'Windows: the messages list runs node by its full path'],
   ['1.15.3', 'Windows: the restart on a key at the limit, the key-login moves and claude-run -Key'],
   ['1.15.2', 'keys: a key login moves to the next key at its limit or under 5% left, and goes on'],
   ['1.15.1', 'keys: under 5% left auto switches; at Claude\'s own limit the session restarts on a key and goes on'],

@@ -4,7 +4,7 @@ import { WAKE_MS, WAKE_ON_NOTE, WAKE_SENT_NOTE, WAKE_TEXT } from '../hooks/wake'
 import { TURN } from './account-fixtures'
 import { advance, H, labelOf, lastWake, mountBand, pressWake, spin, START, wakeToasts, wakeWorld } from './wake-fixtures'
 
-// 1.12.0 (todo/PLAN_agent_models_1_12_0.md, E1-E7): the wake every hour of quiet, on by default; a press turns it off and it stays off.
+// 1.12.0 (research/PLAN_agent_models_1_12_0.md, E1-E7): the wake every hour of quiet, on by default; a press turns it off and it stays off.
 
 test('E1 a new interactive session arms the wake by itself at now + 1 h; the label counts down', async ($, on) => {
   const w = await wakeWorld($, on, { isDefaultOn: true })

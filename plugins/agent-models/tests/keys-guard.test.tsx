@@ -5,7 +5,7 @@ import { tickLimits } from '../hooks/limits'
 import { tokenHash } from '../hooks/keys-rules'
 import { entry, keysWorld, mode, modOf, spin } from './keys-fixtures'
 
-// 1.11.1 (todo/PLAN_agent_models_1_11_1.md, G1-G6): an answered main-loop turn with no engine request seen means the
+// 1.11.1 (research/PLAN_agent_models_1_11_1.md, G1-G6): an answered main-loop turn with no engine request seen means the
 // organization's guard hides the requests from this mod; the list says so. The key rows in the limits line's colors.
 
 const BAND = {

@@ -10,6 +10,14 @@
 
   (The owner: "yes, do 4–6" (2026-12-01); this is 6, the follow-up named in the 1.15.0 work.)
 
+  Change 1 (2026-12-01, the coai plan review, proceed, 5 findings): no `Get-Command`: WIN_NODE walks PATH itself and takes only
+  absolute folders (`C:\…` or `\\server\…`), so `.` and other relative entries (the session's folder) are never searched; the check
+  has a 5 s timeout (the engine's run ends it) and a failed or empty check is no node for the process; the Windows CI job runs the
+  real WIN_NODE text against a decoy `node.exe` in the current folder (`tools/win-snippets.test.mjs`). Declined: "PowerShell is
+  started by name" (`powershellPath` is the full path under `SystemRoot`) and the copy proof (the mod's home is this repo).
+  (Built: the printed union of one type-baseline message changed order when `prompts.ts` began to import `platform.ts`; the entry's
+  text was replaced, its count unchanged.)
+
 ## Goal
 
 The `messages` list reads the session log with `node -e <script>` (`hooks/prompts.ts`, `logPrompts`), started by its name. On
@@ -31,6 +39,8 @@ looked for on `PATH` only.
 
 - **N1** Windows: the run gets the full path from the check (once per process: a second read runs no second check); a path that
   is not rooted, not `node.exe`, or no answer: no run (the transcript road). Linux: `node`, no check.
+- **WIN_NODE** (Windows CI): the first absolute PATH folder with `node.exe`; a decoy in the current folder, `.` and relative entries
+  are never taken.
 - The viewer tests H6/H7 (Linux) stay as they are.
 
 ## Definition of done

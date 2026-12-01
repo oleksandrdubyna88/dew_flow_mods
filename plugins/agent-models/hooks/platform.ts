@@ -1,4 +1,4 @@
-// The platform (1.15.0, todo/PLAN_agent_models_1_15_0.md): native Windows or not, the home folder, the user, the runtime folder
+// The platform (1.15.0, research/PLAN_agent_models_1_15_0.md): native Windows or not, the home folder, the user, the runtime folder
 // and the absolute Windows PowerShell. An answer is kept per process; when the engine cannot say, the environment (`OS`).
 import type { EngineInterface } from 'claude-code'
 
