@@ -25,6 +25,7 @@ const world = () => {
 log="${root}/log"; plan="${root}/plan"
 echo "$(pwd)|$*|$([ "$AGENT_MODELS_RUN_PID" = "$PPID" ] && echo ok || echo bad)" >> "$log"
 echo "\${AGENT_MODELS_RESUMED:-}" >> "${root}/resumed"
+echo "\${AGENT_MODELS_RUN}|\${AGENT_MODELS_PREV_RUN:-}" >> "${root}/runs"
 line=$(head -n 1 "$plan"); sed -i '1d' "$plan"
 body=\${line% *}; code=\${line##* }
 if [ "$body" != "-" ]; then
@@ -139,4 +140,15 @@ test("S1 1.13.2: a resumed launch passes the session id in AGENT_MODELS_RESUMED;
   const r = w.run([], [`${marker(w)} 0`, `${marker(w, { turns: 0 })} 0`, "- 0"])
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(fs.readFileSync(path.join(w.root, "resumed"), "utf8").split("\n").slice(0, 3), ["", "abc-123", ""])
+})
+
+test("S1 1.13.3: every restart passes the run id before it in AGENT_MODELS_PREV_RUN (a resume and a plain start); the first launch none", () => {
+  const w = world()
+  const r = w.run([], [`${marker(w)} 0`, `${marker(w, { turns: 0 })} 0`, "- 0"])
+  assert.equal(r.status, 0, r.stderr)
+  const runs = fs.readFileSync(path.join(w.root, "runs"), "utf8").trim().split("\n").map(l => l.split("|"))
+  assert.equal(runs.length, 3)
+  assert.match(runs[0][0], /^[0-9a-f]{16}$/)
+  assert.deepEqual(runs.map(x => x[1]), ["", runs[0][0], runs[1][0]])
+  assert.notEqual(runs[0][0], runs[1][0])
 })

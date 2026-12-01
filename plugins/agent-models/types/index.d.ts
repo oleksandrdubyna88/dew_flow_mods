@@ -170,7 +170,13 @@ export type KeysView = {
 export type RestartRun = { run: string } | null
 
 /** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents; 1.13.1: `isOpen` the set-up list (no starter). */
-export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean }
+export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean; auto?: boolean } // 1.13.3: `auto` the auto button as last read from the store
+
+/**
+ * 1.13.3: the engine's last list of background work (`classic.Stop` or `classic.SubagentStop`): its counts and time; `stopAt` the
+ * last main Stop, `turnAt` the last main turn's start (a turn after the last Stop has no list yet). Absent before 1.13.3: null.
+ */
+export type RestartWork = { tasks: number; crons: number; at: number; stopAt?: number; turnAt?: number } | null
 
 declare module 'claude-code' {
   interface PluginState {
@@ -205,6 +211,8 @@ declare module 'claude-code' {
       restartRun: RestartRun
       /** 1.13.0: the restart button's mark and its confirm time. */
       restartView: RestartView
+      /** 1.13.3: the background work the engine last listed, for the auto restart. */
+      restartWork: RestartWork
       /** The long-lived keys (1.11.0): the login list and the key line of a key session. Absent before 1.11.0: read it as closed and normal. */
       keys: KeysView
     }

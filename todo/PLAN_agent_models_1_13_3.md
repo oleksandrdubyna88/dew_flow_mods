@@ -18,6 +18,11 @@
   `session_crons`) kept in `$.state`; the loop guard follows the starter's runs, not the session id; idle teammates, a missing
   state and a near wake hold it; `ps -ww`, the snapshot path anywhere in the line.)
 
+  Change 1 (2026-12-01, during the build): a `classic.*` hook was banned in 1.3 (X17: on 2026-11-11 one was skipped, with a
+  warning per prompt). Only `classic.Stop` and `classic.SubagentStop` are allowed now (X17 names them). If the engine skips
+  them, no list comes, so no automatic restart: safe. The mod then tells once per process `restart: auto waits — the last turn
+  left no list of its background work …` (test A3e), so the owner sees why it does not restart.
+
 ## Goal (the owner's words, 2026-12-01, translated from Russian)
 
 "Yes, the manual restart works. Make the auto button." The 1.13.0 plan set the rule for it: the automatic restart must never end

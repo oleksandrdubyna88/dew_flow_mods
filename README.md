@@ -27,7 +27,8 @@ Short messages over the transcript's top right corner, 15 s each (a click takes 
 - the first session after an update: `agent-models updated <old> → <new>` and one line per version;
 - a newer Claude Code or mod installed but not loaded: `… is installed — press restart to load it`;
 - the wake: when it turns itself on at the start, and each time it sends;
-- the key: the first key of a session, a pick, a switch at a limit, the normal login when no key has room.
+- the key: the first key of a session, a pick, a switch at a limit, the normal login when no key has room;
+- the automatic restart (1.13.3): one minute before it, and when it did not load the new version.
 
 ### Restart (1.13.0)
 
@@ -45,7 +46,21 @@ in <folder>`. (`claude-run claude-as <label> …` starts with a long-lived key.)
 turn runs, a press waits for the next press; with running subagents, a second press within 10 s is needed. Background shell jobs of the session (`run_in_background`) end
 with the restart, with no question: start long jobs detached (for example `systemd-run --user`). When a newer Claude
 Code or a newer version of this mod is installed, the button says `restart ↑ <version>`. Linux and WSL only (it reads `/proc`).
-The automatic restart comes in a later version.
+
+### Automatic restart (1.13.3)
+
+With the starter, `auto off` stands after `restart`; a press turns it to `auto on` for every session of this OS user. With
+`auto on`, when a newer Claude Code or mod is installed, a session restarts by itself (the same restart as the button) only
+when it is quiet at two minute checks in a row:
+- no turn runs, and the last one ended 2 minutes ago or more;
+- the engine's own list of background work is empty (background commands, subagents, monitors, workflows) and no wake-up,
+  cron or `/loop` is scheduled;
+- no agent or teammate is alive, no command shell of the session is running, the wake is not due within 10 minutes;
+- the tasks view is closed and the prompt box is empty (read last, right before the exit).
+
+At the first quiet check it tells `restart: auto in 1 minute — … is installed; press auto to stop`. A restart that did not
+load the new version (another `claude` on the PATH, another copy of the mod) is not tried again for that version. If the engine
+does not send its list (a turn stopped by hand), it says that auto waits until the next answered turn.
 
 ### Long-lived keys (1.11.0)
 

@@ -317,8 +317,12 @@ function hookRegistrations() {
   return found;
 }
 
-test('X17: no hook of the mod is registered on a classic.* event', () => {
-  const classic = hookRegistrations().filter(h => h.event.startsWith('classic.'));
+// 1.13.3: the two Stop events are the only exception: the auto restart reads the engine's own list of background work from them
+// (no other event carries it). A skipped one is safe: no list, no automatic restart, and the mod says once that it waits.
+const CLASSIC_ALLOWED = new Set(['classic.Stop', 'classic.SubagentStop']);
+
+test('X17: no hook of the mod is registered on a classic.* event but the two Stop events of the auto restart', () => {
+  const classic = hookRegistrations().filter(h => h.event.startsWith('classic.') && !CLASSIC_ALLOWED.has(h.event));
   assert.deepEqual(
     classic.map(h => `${h.file}:${h.line} ${h.event}`),
     [],
