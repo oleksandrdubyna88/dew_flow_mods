@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 export const NOTE_MS = 15_000
 /** This mod's version, equal to plugin.json (tools/mod-version.test.mjs holds them equal): read with no file read at the start. */
-export const MOD_VERSION = '1.15.5'
+export const MOD_VERSION = '1.15.6'
 const SEEN_KEY = 'notes/seenVersion'
 const MAX_LINES = 4
 
@@ -34,6 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
+  ['1.15.6', 'keys and restart work on Claude Code 2.1.334'],
   ['1.15.5', 'messages: a slash command with text is shown whole'],
   ['1.15.4', 'Windows: the messages list runs node by its full path'],
   ['1.15.3', 'Windows: the restart on a key at the limit, the key-login moves and claude-run -Key'],

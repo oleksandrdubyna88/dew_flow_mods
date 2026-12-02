@@ -235,6 +235,35 @@ test('B3d a starter whose check cannot read /proc says that, not "needs claude-r
   expect(w.toasts.at(-1)).toContain('the starter could not be checked')
 })
 
+test('P4 on Claude Code 2.1.334, which refuses the mod\'s $.fs read of its own /proc entry, the starter is still recognised', async () => {
+  // 1.15.6 (todo/PLAN_agent_models_1_15_6.md): the parent pid of this process is read through `cat`.
+  const w = worldOf()
+  const base = modOf(w) as unknown as Record<string, Record<string, unknown>>
+  const cats: string[][] = []
+  const $ = {
+    ...base,
+    fs: {
+      ...base.fs,
+      read: async (path: string) => (path === '/proc/4242/stat' ? Promise.reject(new Error(`agent-models: $.fs.read(${path}) failed: UNHELD`)) : (base.fs?.read as (p: string) => Promise<string>)(path)),
+    },
+    process: {
+      ...base.process,
+      run: async (argv: string[]) => {
+        if (argv[0] !== 'cat') return (base.process?.run as (a: string[]) => Promise<unknown>)(argv)
+        cats.push(argv)
+        const text = w.files.get(argv[1] ?? '')
+        return text === undefined ? { exitCode: 1, stdout: '', stderr: `cat: ${argv[1]}: No such file or directory\n` } : { exitCode: 0, stdout: text, stderr: '' }
+      },
+    },
+  } as unknown as EngineInterface
+  await detectStarter($)
+  expect(cats).toEqual([['cat', '/proc/4242/stat']])
+  expect((await currentRestart($)).run).toEqual({ run: RUN })
+  await pressRestart($)
+  expect(w.toasts.join('\n')).not.toContain('the starter could not be checked')
+  expect(w.writes.at(-1)?.path.endsWith(`/agent-models/restart/${RUN}.json`)).toBe(true) // the folder is the module's cached runtime dir
+})
+
 // 1.13.1: the set-up list (research/PLAN_agent_models_1_13_1.md)
 test('U1 without the starter a press opens the set-up list (three rows); opening the login list closes it', async ($, on) => {
   await wakeWorld($, on)
