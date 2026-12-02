@@ -9,6 +9,7 @@ this folder holds this repository's side of it.
 | Plan | Status | Scope |
 |---|---|---|
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
+| [PLAN_agent_models_1_15_6.md](PLAN_agent_models_1_15_6.md) | plan only (2026-12-02) | agent-models 1.15.6: Claude Code 2.1.334 refuses the mod's `$.fs` read of its own `/proc/<pid>/stat` (UNHELD); the key switch and the restart check read it through `cat` |
 
 ## Follow-ups (no plan yet)
 
