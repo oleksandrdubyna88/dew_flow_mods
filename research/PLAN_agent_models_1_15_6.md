@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.15.6: the key switch and the restart check work again on Claude Code 2.1.334
 
-> Status: **code on the branch, in review, 2026-12-02; not released; the owner's check on WSL is open.** Scope: `plugins/agent-models/` (`hooks/procs.ts` `processInfo`,
+> Status: **IMPLEMENTED, 2026-12-02.** Released as 1.15.6 on 2026-12-02 (PR #33, `b188df4`; the conventions pin #34; tag `agent-models--v1.15.6` = `36fa4cf`). Deviations: none in the code; the release needed the pin bump #34 (the pin check went red on main after #33). Owner check on WSL: 1.15.6 installed, "seems to work" (2026-12-02). Scope: `plugins/agent-models/` (`hooks/procs.ts` `processInfo`,
 > `hooks/notes.ts`, version 1.15.6, tests), `research/module_tests.md`, `research/module_marketplace.md`, `todo/README.md`.
 > Parent: the mod at `60fc440` (1.15.5).
 
 ## Plan changes
 
-> Epoch 1 · in review · state: open
+> Epoch 1 · approved 2026-12-02 · by owner ("merge") · state: closed
 
 ## Symptom
 
