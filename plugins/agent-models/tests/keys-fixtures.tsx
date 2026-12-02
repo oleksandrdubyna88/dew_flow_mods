@@ -26,6 +26,8 @@ export type KeysWorld = {
   sent: { token: string; isProbe: boolean }[] // the Bearer of every request that reached the API
   toasts: string[]
   failGet?: (key: string) => string | undefined // a store.get refused with this reason
+  ownUnheld?: boolean // 1.15.6: the engine refuses `$.fs` on this process's own /proc entry (Claude Code 2.1.334); `cat` reads it
+  cats?: string[][] // the argv of every `cat` the mod ran
 }
 
 /** Headers of a key's reading: utilization as 0..1, resets as epoch seconds. */
@@ -43,6 +45,8 @@ export const LIMIT = {
   'anthropic-ratelimit-unified-7d-reset': '2000600000',
   'anthropic-ratelimit-unified-7d-utilization': '1',
 }
+
+export const UNHELD = (path: string) => `agent-models: $.fs.read(${path}) failed: UNHELD` // the 2.1.334 engine's message
 
 const stat = (start: string) => `100 (claude code) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 ${start} 20 21` // field 22 is the start time
 
@@ -74,6 +78,7 @@ export const keysWorld = (on: On, o: Partial<KeysWorld> = {}): KeysWorld => {
   on('fs.stat', (_, e) => (e.path === KEYS_PATH && w.keysText !== undefined ? { value: { kind: 'file', size: w.keysText.length, mtimeMs: w.keysMtime, isLink: false } } : { deny: 'ENOENT' }))
   on('fs.read', (_, e) => {
     if (e.path === KEYS_PATH && w.keysText !== undefined) return { value: w.keysText }
+    if (w.ownUnheld === true && e.path === `/proc/${w.pid}/stat`) return { deny: UNHELD(e.path) }
     const m = /^\/proc\/(\d+)\/stat$/.exec(e.path)
     const start = m === null ? undefined : w.procs.get(Number(m[1]))
     if (start === 'EACCES') return { deny: 'EACCES: permission denied' } // a read error that is not a missing process
@@ -119,7 +124,16 @@ export const modOf = (_$: Engine, w: KeysWorld): EngineInterface => {
   const state = new Map<string, { value: unknown; version: number }>()
   const fake = {
     session: { id: async () => w.sid },
-    process: { hookEnv: async () => ({ CLAUDE_PID: String(w.pid) }) },
+    process: {
+      hookEnv: async () => ({ CLAUDE_PID: String(w.pid) }),
+      run: async (argv: string[]) => {
+        const m = argv[0] === 'cat' && argv.length === 2 ? /^\/proc\/(\d+)\/stat$/.exec(argv[1] ?? '') : null
+        if (m === null) return deny(`no fake for ${argv.join(' ')}`)
+        ;(w.cats ??= []).push(argv)
+        const start = w.procs.get(Number(m[1]))
+        return start === undefined ? { exitCode: 1, stdout: '', stderr: `cat: ${argv[1]}: No such file or directory\n` } : { exitCode: 0, stdout: stat(start), stderr: '' }
+      },
+    },
     env: { get: async (name: string) => (name === 'HOME' ? HOME : undefined) },
     clock: { now: async () => w.now, sleep: () => new Promise<void>(() => undefined) },
     ui: { toast: (text: string) => void w.toasts.push(text) },
@@ -127,6 +141,7 @@ export const modOf = (_$: Engine, w: KeysWorld): EngineInterface => {
       stat: async (path: string) => (path === KEYS_PATH && w.keysText !== undefined ? { kind: 'file', size: w.keysText.length, mtimeMs: w.keysMtime, isLink: false } : deny('ENOENT')),
       read: async (path: string) => {
         if (path === KEYS_PATH && w.keysText !== undefined) return w.keysText
+        if (w.ownUnheld === true && path === `/proc/${w.pid}/stat`) return deny(UNHELD(path))
         const m = /^\/proc\/(\d+)\/stat$/.exec(path)
         const start = m === null ? undefined : w.procs.get(Number(m[1]))
         if (start === 'EACCES') return deny('EACCES: permission denied')

@@ -62,8 +62,9 @@ The fakes refuse the own pid the way the real engine does (stricter than the rea
 
 ## What the tests do not prove
 
-That the 2.1.334 engine lets `$.process.run(['cat', '/proc/<own pid>/stat'])` through. Checked by the owner's run of the branch
-build in a session on keys (WSL), before the promotion.
+That the 2.1.334 engine lets `$.process.run(['cat', '/proc/<own pid>/stat'])` through, on both roads. Checked with the branch
+build on WSL before the promotion, in a session started by `claude-run` on keys: a request is sent on a key, and the restart button
+knows the starter (no `the starter could not be checked`).
 
 ## Definition of done
 

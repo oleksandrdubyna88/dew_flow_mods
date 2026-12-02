@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 
 import { chooseKey, isModelRequest, leftOf, limitOf, parseKeys, procStart, tokenHash, windowsOf, withKey, isWorthWriting } from '../hooks/keys-rules'
 import { endKeysSession, FULL, GUARD, isGuardedCall, keyAccountText, keyReadingLine, keysFetch, NO_FILE, NO_KEY_LEFT, pickFull, pickGone, switchFailed } from '../hooks/keys'
+import { resetKeysStore } from '../hooks/keys-store'
 import { apiAnswer, engineRequest, entry, KEYS, keysWorld, LIMIT, mode, MODEL_URL, modOf, outOf, reading, sessionKey, spin, used } from './keys-fixtures'
 import type { KeysWorld } from './keys-fixtures'
 
@@ -96,6 +97,23 @@ test('K4 a session on a key: the key goes out, the reading is written from the a
   for (const k of KEYS) expect(everything.includes(k.token)).toBe(false)
   expect(await send($, 'https://api.anthropic.com/v1/messages/count_tokens').then(x => x.status)).toBe(200)
   expect(w.sent.at(-1)?.token).toBe('[redacted]') // another path keeps the base login
+})
+
+test('P3 on Claude Code 2.1.334, which refuses the mod\'s $.fs read of its own /proc entry, a session on a key still sends with the key', async ($, on) => {
+  // 1.15.6 (todo/PLAN_agent_models_1_15_6.md): the engine refuses `$.fs.read(/proc/<own pid>/stat)` with UNHELD; the key switch
+  // failed and stopped every request. The start time is read through `cat`, in the same format as before.
+  resetKeysStore() // the start time of this process is cached per process: read it again
+  try {
+    const w = (world = keysWorld(on, { ownUnheld: true, api: () => ({ status: 200, headers: reading(0.25, 0.5) }) }))
+    mode(w, 'k2', false)
+    const r = await send($)
+    expect(r.status).toBe(200)
+    expect(tokens(w)).toEqual(['tok-two'])
+    expect(w.cats).toEqual([['cat', '/proc/100/stat']])
+    expect((w.store.get('keys/session/sess-1') as { pidStart?: string } | undefined)?.pidStart).toBe('5000') // field 22, as an older mod writes it
+  } finally {
+    resetKeysStore()
+  }
 })
 
 // --- K5-K8, K14, K15: the limit ---

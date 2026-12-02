@@ -42,15 +42,28 @@ export const WIN_CHILDREN = [
   '[pscustomobject]@{ me = [string]$me; kids = $kids } | ConvertTo-Json -Compress -Depth 3 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
 ].join('; ')
 
+/** `/proc/<pid>/stat` through a child process: the text, `undefined` when the process is gone; rejects when it cannot be known. */
+async function catStat($: EngineInterface, pid: string): Promise<string | undefined> {
+  if (!/^\d+$/.test(pid)) throw new Error(`not a pid: ${pid}`)
+  const r = await $.process.run(['cat', `/proc/${pid}/stat`], { timeoutMs: 5000 })
+  if (r.exitCode === 0 && r.stdout.trim() !== '') return r.stdout
+  if (r.exitCode !== 0 && /No such file or directory/.test(r.stderr)) return undefined
+  throw new Error(r.stderr.trim().split('\n')[0] || `cat /proc/${pid}/stat ended ${r.exitCode}`)
+}
+
 /** A process's parent and start; `undefined` when it is gone. Rejects when it cannot be known (a failed read or call). */
 export async function processInfo($: EngineInterface, pid: string | number): Promise<{ parent?: string; start?: string } | undefined> {
   if (!(await isWindows($))) {
-    let stat: string
+    let stat: string | undefined
     try {
       stat = String(await $.fs.read(`/proc/${pid}/stat`))
     } catch (error) {
       if (/ENOENT/.test(String(error))) return undefined
-      throw error
+      // 1.15.6: Claude Code 2.1.334 refuses a mod's $.fs call on the Claude process's own /proc entry (UNHELD); a child process
+      // reads the same text, so the start time keeps its format (field 22) for the entries older sessions write.
+      if (!/ failed: UNHELD$/.test(String(error))) throw error
+      stat = await catStat($, String(pid))
+      if (stat === undefined) return undefined
     }
     return { parent: parentPid(stat), start: procStart(stat) }
   }
