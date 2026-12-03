@@ -394,7 +394,7 @@ export const pickFull = (label: string, cap = ROOM_PER_KEY): string => `agent-mo
  * The key this request goes out with; `{ deny }` when the session is on keys but none may be used (the request never goes out on
  * the base login unseen). Every session takes its key through `takeKey`, also after a resume or a crash, so the count holds.
  */
-async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMode, keys: readonly Key[]): Promise<Key | { deny: string }> {
+async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMode, keys: readonly Key[], unusable: ReadonlySet<string> = new Set()): Promise<Key | { deny: string }> {
   let mode = chosenMode
   const f = await folderNow($)
   const was = usedFolder.get(sid)
@@ -403,7 +403,7 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   const entry = await getSession($, f, sid)
   const isLeased = f.kind !== 'shared' || !isSessionEntry(entry) || (await $.clock.now()) - entry.at <= LEASE_RENEW_MS // a paused process takes its key again
   const inUse = isSessionEntry(entry) ? entry.key : undefined
-  const byLabel = (label: string | null | undefined) => (label === null || label === undefined ? undefined : keys.find(k => k.label === label))
+  const byLabel = (label: string | null | undefined) => (label === null || label === undefined || unusable.has(label) ? undefined : keys.find(k => k.label === label)) // `unusable`: labels a restart's starter cannot read: never chosen, never taken
   if (!mode.auto && byLabel(mode.pick) === undefined && was !== undefined && was.kind !== f.kind) {
     mode = { pick: null, auto: true } // 1.14.0: the pick is not in the new folder: auto there
     await $.store.set(KEY_STORE.mode + sid, mode).catch(() => undefined)
@@ -427,7 +427,7 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
     // only keys whose reading shows 5% or more (a low key or one with no reading is never taken and given back)
     const notConfirmed: string[] = []
     for (const k of keys) if (!(await isConfirmedHigh($, k.label))) notConfirmed.push(k.label)
-    const higher = await nextKey($, sid, keys, new Set([current.label, ...notConfirmed]))
+    const higher = await nextKey($, sid, keys, new Set([current.label, ...notConfirmed, ...unusable]))
     if (higher !== undefined && (await isConfirmedHigh($, higher.label))) {
       await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
       return higher
@@ -438,7 +438,7 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
   if (current !== undefined && !isOut(currentReading, now, tokenHash(current.token))) {
     if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, keys)) === true) return current
   }
-  const next = await nextKey($, sid, keys, new Set(current === undefined ? [] : [current.label]))
+  const next = await nextKey($, sid, keys, new Set([...(current === undefined ? [] : [current.label]), ...unusable]))
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
 }
 
@@ -484,8 +484,10 @@ export async function keyLoginTarget($: EngineInterface): Promise<{ label: strin
   if (isNormal(mode)) return undefined
   const file = await loadKeys($)
   if ('error' in file) return undefined
-  const chosen = await keyForRequest($, sid, mode, file.keys)
-  if ('deny' in chosen || !isFileLabel(chosen.label)) return undefined
+  const unusable = new Set(file.keys.filter(k => !isFileLabel(k.label)).map(k => k.label)) // the starter cannot read them: no place is taken on one
+  if (!mode.auto && mode.pick !== null && unusable.has(mode.pick)) return undefined
+  const chosen = await keyForRequest($, sid, mode, file.keys, unusable)
+  if ('deny' in chosen) return undefined
   return { label: chosen.label, keysFile: await keysPath($) }
 }
 

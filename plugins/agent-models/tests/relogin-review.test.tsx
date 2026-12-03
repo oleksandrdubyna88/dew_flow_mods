@@ -371,3 +371,29 @@ test('RV15 a request file is read with a bound: 2 KiB is ignored although stat s
   await looks($)
   expect(w.commands).toEqual([])
 })
+
+const myKeys = (w: World): World => {
+  w.files.set(KEYS_FILE, JSON.stringify([{ label: 'my key', account: 'a@x', token: 'tok-a' }, { label: 'k2', account: 'b@x', token: 'tok-b' }]))
+  reading(w, 'my key', 1) // the most left
+  reading(w, 'k2', 50)
+  return w
+}
+
+test('RV16 the limit move of a normal login never takes a label the starter cannot read: it restarts on the usable key and leaves no entry on the other', async () => {
+  const w = myKeys(worldOf())
+  w.store.set('keys/mode/sess-l', { pick: null, auto: true })
+  const $ = await fresh(w)
+  await limitStop($)
+  expect(w.commands).toEqual(['exit'])
+  expect(markerOf(w)).toMatchObject({ login: 'k2', goOn: true })
+  expect([...w.store.values()].some(v => (v as { key?: string } | undefined)?.key === 'my key')).toBe(false)
+})
+
+test('RV16b a session that picked a label the starter cannot read takes no place for a limit move and restarts nothing', async () => {
+  const w = myKeys(worldOf())
+  w.store.set('keys/mode/sess-l', { pick: 'my key', auto: false })
+  const $ = await fresh(w)
+  await limitStop($)
+  expect(w.commands).toEqual([])
+  expect(sessionEntry(w)).toBeUndefined()
+})
