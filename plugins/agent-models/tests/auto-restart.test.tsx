@@ -303,7 +303,7 @@ test('A8 a hot reload keeps the Stop list and the previous run ($.state); a fail
   resetAuto() // the module's own variables start over; $.state stays
   noteTurnEnd(w.now - 180_000)
   expect(await busyReason($, w.now)).toBe('background work runs')
-  expect((await currentRestart($)).run).toEqual({ run: RUN, prev: PREV })
+  expect((await currentRestart($)).run).toEqual({ run: RUN, runPid: '777', prev: PREV })
   await noteStop($, { background_tasks: [], session_crons: [] })
   expect(await busyReason($, w.now)).toBeUndefined()
   const failing = modOf({ ...w, state: new Map() })

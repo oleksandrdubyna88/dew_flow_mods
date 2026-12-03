@@ -135,12 +135,48 @@ at `wsl --shutdown`). The readings, probe marks and the sessions on each key are
 - A session of another user or another WSL distribution counts while it renews its entry (every minute; 3 minutes of lease).
 - After the update, restart the sessions still on 1.13 (their entries are in their own user's store); `auto on` (1.13.3) does it.
 
+### Relogin on a key (1.16.0)
+
+On an organization login Claude seats the organization's guard, which hides the model requests from this mod, so the in-place key
+switch cannot work there (the list says so). A restart of the session with a key's token as its login does work, and 1.16.0 puts
+it on a button. It needs the `claude-run` starter (the press restarts the session; the starter reads the token from the keys file, the
+mod never sees it).
+
+- **`relogin`** before each key row of the `login ▾` list: the session ends when it is idle and comes back (the same session, resumed)
+  on that key as its login, saying `restored on key …`. The account row then reads `key login · <label> · <account>` with that
+  key's reading. A turn that runs makes the press say so (press again when it ends); running agents need a second press of the same
+  key within 10 s. The key's place counts the moment the session leaves (the starter holds it across the exit), and goes back if the
+  exit is refused. A session with no answered turn yet starts as a new one.
+- **`relogin` before `normal login`** (only in a session whose login is a key): the session comes back on the normal login. `restart
+  now` in a key-login session keeps the key, as before.
+- **Dim, with the reason in the note when pressed**: no starter, a session whose login is its own token (`claude-as <key>`, or
+  `CLAUDE_CODE_OAUTH_TOKEN` set before Claude started: that token stays the login), a key that is out or has no room (3 sessions, then 6), the key this session is already logged in with, a label the starter
+  cannot read (letters, digits, `.`, `_`, `-` only; the in-place pick of that key still works).
+- If the starter fell back to the normal login (no token for the key in the file, or no `jq`), the new session says `relogin on <label>
+  failed: the starter read no token for it (jq, the keys file) — on the normal login`.
+- **`relogin all idle sessions onto keys`** (under `auto`): one press asks every session of the keys group to restart on a key. The
+  request is one file, `state/relogin-all.json` in the shared folder (every OS user of the folder reads it; in the personal folder
+  only this OS user's sessions do). A session acts on it within 10 minutes, once, when it is on the normal login behind the guard
+  (the mod saw the guard hide its requests, or an earlier process of that account did), has the starter, is not a `-p` run and is
+  quiet (no turn, no agent, no background command, no draft). It restarts on a key with 5% or more left by the usual rules, at
+  most 3 per key (never the 6 of a full house). A request older than 10 minutes, or written before the session started, does nothing.
+  No key with room: it says so once. An error is told once for the request.
+- **A low-limit notice**: every 10 minutes, with another key at 5% or more, a key login under 5% left with `auto` off says `login
+  <label> has under 5% left — press relogin on a key with room` (with `auto` on the 5% move already restarts it), and so does a
+  normal login the guard hides, once its 5-hour or weekly window is under 5% (its limits are fetched when the last fetch is over 10
+  minutes old); only with the starter, since the notice points to a button that needs it, and only when a key has room (3). Told once
+  per login until it went back over 5%.
+- One restart runs at a time: the `restart` button, `relogin`, `relogin all`, the 5% move, a limit move and the automatic version
+  restart share one claim, and a press while another runs says so. A turn that starts after the key's place was taken stops the exit
+  and gives the place back.
+
 ### Long-lived keys (1.11.0)
 
 The `login ▾` button opens a list:
 - `normal login`: your normal login (a press logs in again when the session already uses it);
 - one row per key, with its readings and how many sessions use it (`200usd · <account> · 5h 40% · week 86% · 2/3`);
-- `auto: on/off` (1.12.0: on by default when there is more than one key; a `-p` run keeps the normal login).
+- `auto: on/off` (1.12.0: on by default when there is more than one key; a `-p` run keeps the normal login);
+- 1.16.0: a `relogin` button before each key row and before `normal login`, and `relogin all idle sessions onto keys` (see Relogin on a key).
 
 How it works:
 - A session on a key sends each model request with that key, in place, with no restart.

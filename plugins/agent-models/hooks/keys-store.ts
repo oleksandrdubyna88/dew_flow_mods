@@ -327,6 +327,64 @@ export async function liveCounts($: EngineInterface, f: Folder, sid: string): Pr
   return counts
 }
 
+// --- 1.16.0: relogin all idle sessions, and the guarded-account mark ---
+
+/** The request of `relogin all idle sessions`: one file in the shared folder's `state/` (every OS user of the folder reads it) or one store key (this OS user only). */
+export const RELOGIN_ALL_FILE = 'relogin-all.json'
+const RELOGIN_ALL_STORE = 'keys/relogin-all'
+const GUARDED_STORE = 'keys/guarded/'
+export const RELOGIN_ALL_MS = 10 * 60_000 // a request is acted on this long at most
+const RELOGIN_REQUEST_MAX = 1024 // bytes: a real request is about 80; a larger file in a shared folder is never read
+export type ReloginRequest = { id: string; at: number; user: string }
+
+/** A request read strictly: exactly `id` (16 hex), `at` (epoch ms) and `user` (a name safe to show); nothing else becomes a path or a label. */
+export const isReloginRequest = (x: unknown): x is ReloginRequest => {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return false
+  const r = x as Record<string, unknown>
+  return Object.keys(r).sort().join(',') === 'at,id,user' && typeof r.id === 'string' && /^[0-9a-f]{16}$/.test(r.id) && typeof r.at === 'number' && Number.isSafeInteger(r.at) && r.at > 0 && typeof r.user === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(r.user)
+}
+
+const reloginAllPath = (f: Folder): string => `${stateOf(f.dir)}/${RELOGIN_ALL_FILE}`
+
+/** The request file when it is small (any user of the shared folder can write it); a missing, large or unreadable one is none. */
+async function readRequestFile($: EngineInterface, path: string): Promise<unknown> {
+  const st = await $.fs.stat(path).catch(() => undefined)
+  if (st === undefined || st.size > RELOGIN_REQUEST_MAX) return undefined // the cheap first look
+  try {
+    const text = String(await $.fs.read(path, { offset: 0, length: RELOGIN_REQUEST_MAX + 1 })) // the bound that holds: a file swapped in after the stat is cut here
+    return text.length > RELOGIN_REQUEST_MAX ? undefined : (JSON.parse(text) as unknown)
+  } catch {
+    return undefined // missing, unreadable or broken: none
+  }
+}
+
+/** The request in the folder this OS user uses; undefined when there is none, or it is not a well-formed one. */
+export async function readReloginRequest($: EngineInterface): Promise<ReloginRequest | undefined> {
+  const f = await folderOf($)
+  const v = f.kind === 'shared' ? await readRequestFile($, reloginAllPath(f)) : await $.store.get(RELOGIN_ALL_STORE)
+  return isReloginRequest(v) ? v : undefined
+}
+
+/** Writes the request over the one before it (one file or one key: it never grows). Rejects with the first line of what the shell said. */
+export async function writeReloginRequest($: EngineInterface, req: ReloginRequest): Promise<Folder> {
+  const f = await folderOf($)
+  if (f.kind === 'personal') await $.store.set(RELOGIN_ALL_STORE, req)
+  else await writeShared($, reloginAllPath(f), JSON.stringify(req))
+  return f
+}
+
+/** The mark "this account's requests are hidden by the guard" (a fresh process has no turn yet): per account, in this OS user's store. */
+export const guardedKey = (account: string): string => `${GUARDED_STORE}${account}`
+export async function markGuarded($: EngineInterface, account: string, at: number): Promise<void> {
+  await $.store.set(guardedKey(account), at)
+}
+export async function clearGuarded($: EngineInterface, account: string): Promise<void> {
+  await $.store.delete(guardedKey(account))
+}
+export async function isGuardMarked($: EngineInterface, account: string): Promise<boolean> {
+  return typeof (await $.store.get(guardedKey(account))) === 'number'
+}
+
 /** After a sync wrote the shared keys file: the folder is asked again at once (not a minute later). */
 export function forgetSharedCheck(): void {
   usable = undefined

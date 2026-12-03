@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { GUARD_HIDDEN, isKeyClockShown, KEYS_SEPARATOR, keyAccountText, noteKeysTurn, readingParts, readingView, sawEngineRequest, startKeysTurn } from '../hooks/keys'
+import { GUARD_HIDDEN, KEYS_SEPARATOR, noteKeysTurn, readingView, sawEngineRequest, startKeysTurn } from '../hooks/keys'
+import { isKeyClockShown, keyAccountText, readingParts } from '../hooks/keys-list'
 import { tickLimits } from '../hooks/limits'
 import { tokenHash } from '../hooks/keys-rules'
 import { entry, keysWorld, mode, modOf, spin } from './keys-fixtures'

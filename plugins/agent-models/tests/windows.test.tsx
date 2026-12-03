@@ -184,7 +184,7 @@ test('W3 the restart on Windows: the starter check by the parent pid, the marker
   const w = worldOf()
   const $ = fresh(w)
   await detectStarter($)
-  expect((await currentRestart($)).run).toEqual({ run: RUN })
+  expect((await currentRestart($)).run).toEqual({ run: RUN, runPid: '777', runStart: '639316426283000000' })
   await pressRestart($)
   expect(w.commands).toEqual(['exit'])
   expect(JSON.parse(w.files.get(`C:/Users/ann/AppData/Local/agent-models/restart/${RUN}.json`)?.text ?? '{}')).toMatchObject({ sessionId: 'sess-w', cwd: 'C:\\work\\repo', turns: 2 })

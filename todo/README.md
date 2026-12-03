@@ -9,6 +9,7 @@ this folder holds this repository's side of it.
 | Plan | Status | Scope |
 |---|---|---|
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
+| [PLAN_agent_models_1_16_0.md](PLAN_agent_models_1_16_0.md) | implemented on branch feat/agent-models-1-16-0-relogin, in review (2026-12-03) | agent-models 1.16.0: relogin on a key by hand (and back to the normal login), relogin all idle sessions onto keys, a low-limit notice, the login source in the account row |
 
 ## Follow-ups (no plan yet)
 

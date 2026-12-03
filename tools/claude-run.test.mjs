@@ -200,3 +200,17 @@ test('S4 1.15.2: goOn in the marker passes AGENT_MODELS_GO_ON=1 to that start on
   assert.equal(b.status, 2)
   assert.match(b.stderr, /no token for key 'k9'/)
 })
+
+test('S5 1.16.0: a relogin marker (login and keys file, no goOn) restarts the child on that key; a second relogin moves it to another key; the marker without login brings the normal login back; no continue prompt in any of them', () => {
+  const w = world()
+  const keysFile = path.join(w.root, 'keys.json')
+  fs.writeFileSync(keysFile, JSON.stringify([{ label: 'k1', token: 'sk-secret-1' }, { label: 'k4', token: 'sk-secret-4' }]))
+  const r = w.run([], [`${marker(w, { login: 'k1', keysFile })} 0`, `${marker(w, { login: 'k4', keysFile })} 0`, `${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['|', 'k1|sk-secret-1', 'k4|sk-secret-4', '|'])
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'goon'), 'utf8').split('\n').slice(0, 4), ['', '', '', ''])
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'resumed'), 'utf8').split('\n').slice(0, 4), ['', 'abc-123', 'abc-123', 'abc-123']) // the same session each time
+  assert.ok(!r.stderr.includes('sk-secret') && !r.log.join('\n').includes('sk-secret'), 'the token is never printed or an argument')
+  assert.match(r.stderr, /restarting on key k1/)
+  assert.match(r.stderr, /restarting on key k4/)
+})

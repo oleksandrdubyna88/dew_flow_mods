@@ -6,6 +6,7 @@ export const KEYS_DIR = '.config/claude-tokens' // under HOME: the keys file and
 export const KEYS_FILE = 'keys.json'
 export const ROOM_PER_KEY = 3 // the owner (2026-12-01): at most 3 sessions on one key while any key has room
 export const MAX_PER_KEY = 6 // … and up to 6 when no usable key has room
+export const NORMAL_TARGET = '(normal login)' // 1.16.0: relogin's target for the normal login: never a key label (a label starts with a letter or digit)
 export const STALE_MS = 10 * 60_000 // a reading older than this is probed before a choice or when the list opens
 export const PROBING_MS = 60_000 // a probe mark keeps other sessions from probing the same key this long
 export const READING_EVERY_MS = 60_000 // a reading that moved less than a point is written at most this often

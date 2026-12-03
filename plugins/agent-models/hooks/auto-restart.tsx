@@ -6,15 +6,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { RestartWork } from '../types'
+import type { RestartRun, RestartWork } from '../types'
 import { note } from './notes'
 import { isWindows, PS_UTF8 } from './platform'
 import { childrenOf, parseChildren } from './procs'
 import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
-import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, showAuto } from './restart'
-import type { RestartCheck } from './restart'
-import { currentKeysFile, everSawModelRequest, isHiddenAuto, lastModelAnswer, isLoginKeyLow, keepLoginKey, keyLoginTarget, markKeyOut, moveTarget } from './keys'
+import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, setRestartClaim, showAuto } from './restart'
+import type { PreparedRestart, RestartCheck } from './restart'
+import { currentKeysFile, everSawModelRequest, hasKeyWithRoom, heldPlace, isGuardHidden, isGuardedLogin, isHiddenAuto, lastModelAnswer, isLoginKeyLow, keyLoginTarget, markKeyOut, moveTarget } from './keys'
+import { LOW_LEFT, ROOM_PER_KEY } from './keys-rules'
+import { RELOGIN_ALL_MS, readReloginRequest } from './keys-store'
+import { limitsForNotice } from './limits'
 import { currentTasks } from './tasks'
 import { currentWake } from './wake'
 
@@ -196,6 +199,21 @@ function hold($: EngineInterface, reason: string): void {
   armedFor = undefined
 }
 
+/** Whether the record of the last automatic restart stops this one (told or held): it was for this very version and did not load it, or it cannot be read. */
+async function isRestartRecorded($: EngineInterface, run: NonNullable<RestartRun>, needs: string, what: string): Promise<boolean> {
+  let done: AutoFor | undefined
+  try {
+    done = run.prev === undefined ? undefined : await autoForOf($, run.prev)
+  } catch {
+    hold($, 'the record of the last automatic restart cannot be read') // unknown: never a second try
+    return true
+  }
+  if (done === undefined || done.needs !== needs || done.loaded !== loadedText()) return false
+  armedFor = undefined // this process is the automatic restart for this very version, and it did not load: never again for it
+  if (toldStuck !== needs && note($, autoStuckText(what))) toldStuck = needs
+  return true
+}
+
 /**
  * After each minute check (restart.tsx `restartTick`): the two quiet checks in a row, the recheck of the installed versions,
  * the loop guard, then the exit. Never rejects.
@@ -204,6 +222,7 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
   try {
     if (scan !== undefined) await scanOnce($) // 1.15.2: a limit entry not yet in the transcript at the turn's end
     await lowMoveTick($) // 1.15.2: a key login under 5% left
+    await reloginAllTick($) // 1.16.0: a request to relogin all idle sessions onto keys
     limitTicks += 1
     if (limitPending && limitTicks >= LIMIT_RETRY_TICKS) {
       limitTicks = 0
@@ -223,18 +242,8 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
       return
     }
     const what = check.what ?? check.needs
-    let done: AutoFor | undefined
-    try {
-      done = run.prev === undefined ? undefined : await autoForOf($, run.prev)
-    } catch {
-      return hold($, 'the record of the last automatic restart cannot be read') // unknown: never a second try
-    }
-    if (done !== undefined && done.needs === check.needs && done.loaded === loadedText()) {
-      // this process is the automatic restart for this very version, and it did not load: never again for it
-      armedFor = undefined
-      if (toldStuck !== check.needs && note($, autoStuckText(what))) toldStuck = check.needs
-      return
-    }
+    if (await isRestartRecorded($, run, check.needs, what)) return
+    if (isPressing) return hold($, 'another restart is running') // 1.16.0: a press (or a move) holds the claim: this one starts again when it is over
     const reason = await busyReason($, await $.clock.now())
     if (reason !== undefined) {
       if (reason === NO_LIST && !isBlindTold && quietFrom !== undefined && (await $.clock.now()) - quietFrom >= QUIET_MS) isBlindTold = note($, AUTO_BLIND_NOTE)
@@ -246,13 +255,24 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
       note($, autoSoonText(what))
       return
     }
-    const again = await installedNeeds($) // the versions read again just before the exit
-    if (again.needs !== check.needs) return hold($, 'the newer version is no longer installed')
-    if (!(await isAutoOn($))) return hold($, 'auto was turned off')
+    await autoExit($, run, check.needs, what)
+  } catch {
+    armedFor = undefined // a failed step ends nothing; the count starts again
+  }
+}
+
+/** The version restart's last steps (after two quiet checks): the versions again, then the marker, the last checks and the exit; it holds the claim of the restart paths. */
+async function autoExit($: EngineInterface, run: NonNullable<RestartRun>, needs: string, what: string): Promise<void> {
+  const again = await installedNeeds($) // the versions read again just before the exit
+  if (again.needs !== needs) return hold($, 'the newer version is no longer installed')
+  if (!(await isAutoOn($))) return hold($, 'auto was turned off')
+  const release = claimRestartPath()
+  if (release === undefined) return hold($, 'another restart is running')
+  try {
     const now = await $.clock.now()
-    let prepared: Awaited<ReturnType<typeof prepareRestart>>
+    let prepared: PreparedRestart
     try {
-      await $.store.set(autoForKey(run.run), { needs: check.needs, loaded: loadedText() ?? '', at: now })
+      await $.store.set(autoForKey(run.run), { needs, loaded: loadedText() ?? '', at: now })
       prepared = await prepareRestart($, run.run, now, run.loginKey === undefined ? undefined : { label: run.loginKey, keysFile: await currentKeysFile($) }) // 1.15.1: a key login stays one
       await $.fs.write(prepared.path, prepared.text) // written before the last checks: the gap to the exit is nothing but the checks' answer
     } catch (error) {
@@ -269,8 +289,8 @@ export async function autoTick($: EngineInterface, check: RestartCheck | undefin
     armedFor = undefined
     const isEnded = await commitRestart($, prepared, autoNowText(what), true)
     if (!isEnded) await markAutoFailed($) // in $.state: a hot reload does not try again; the button still works by hand
-  } catch {
-    armedFor = undefined // a failed step ends nothing; the count starts again
+  } finally {
+    release()
   }
 }
 
@@ -347,6 +367,51 @@ export const LIMIT_FAILED_NOTE = (reason: string): string => `restart: Claude's 
 const LIMIT_PENDING_MS = 5 * 60 * 60_000 // a waiting limit stop older than this is given up (the login's window has reset)
 let limitSince = 0
 
+type MoveEnd = { kind: 'ended' } | { kind: 'refused' } | { kind: 'held'; reason: string }
+
+/**
+ * 1.16.0: the last steps of a restart on a key (the limit move, the 5% move, relogin all). The marker is written and the key's place goes
+ * to the starter BEFORE the last look at the session (the prompt box last), so a turn that starts meanwhile finds the place already
+ * handed and gives it back. `ended`: the exit ran. `held`: the session was not quiet (nothing ended). `refused`: the exit was refused.
+ * Either way short of `ended` the marker is emptied and the place restored; a step that throws does the same, then rejects.
+ */
+async function moveOnKey($: EngineInterface, run: NonNullable<RestartRun>, moved: { label: string; keysFile: string }, text: string, mode: BusyMode, goOn = false): Promise<MoveEnd> {
+  const place = heldPlace($, moved.label) // its place goes to the starter before the exit (it counts across it)
+  let prepared: PreparedRestart | undefined
+  let isEnded = false
+  try {
+    prepared = await prepareRestart($, run.run, await $.clock.now(), { ...moved, ...(goOn ? { goOn } : {}) }) // goOn: the restored session goes on by itself
+    await $.fs.write(prepared.path, prepared.text)
+    await place.handOver(run, prepared.turns)
+    const last = await busyReason($, await $.clock.now(), mode) // all again, the prompt box last
+    if (last !== undefined || isRestartBusy() || (mode !== 'limit' && limitPending)) return { kind: 'held', reason: last ?? 'a turn runs' }
+    isEnded = await commitRestart($, prepared, text, true)
+    return { kind: isEnded ? 'ended' : 'refused' }
+  } finally {
+    if (!isEnded) {
+      if (prepared !== undefined) await $.fs.write(prepared.path, '{}').catch(() => undefined) // the starter takes an emptied marker for none
+      await place.restore()
+    }
+  }
+}
+
+/** The key a limit stop moves to and the message, or undefined (told, nothing waits) when no key can be used. */
+async function limitTarget($: EngineInterface, run: NonNullable<RestartRun>): Promise<{ target: { label: string; keysFile: string }; text: string } | undefined> {
+  if (run.loginKey !== undefined) {
+    // 1.15.2: a key login at its own limit (marked out): the session moves to another key, never back to it
+    const moved = await moveTarget($, run.loginKey)
+    if (!('none' in moved)) return { target: moved, text: LIMIT_MOVE_NOTE(run.loginKey, moved.label) }
+    limitPending = false
+    tellLimit($, LIMIT_KEY_NONE(run.loginKey, moved.none))
+    return undefined
+  }
+  const login = await keyLoginTarget($) // takes the key (its lease) only now
+  if (login !== undefined) return { target: login, text: LIMIT_RESTART_NOTE(login.label) }
+  limitPending = false
+  tellLimit($, LIMIT_NO_KEY)
+  return undefined
+}
+
 /** `onlyPending`: from a turn's end or the minute retry — acts only when a limit stop waits. Never rejects. */
 export async function limitStop($: EngineInterface, onlyPending = false, resetAt?: number): Promise<void> {
   if (resetAt !== undefined) limitReset = resetAt
@@ -370,36 +435,17 @@ export async function limitStop($: EngineInterface, onlyPending = false, resetAt
       await markKeyOut($, run.loginKey, limitReset)
     }
     if (run === null) return tellLimit($, LIMIT_NO_STARTER)
-    const now = await $.clock.now()
-    const reason = await busyReason($, now, 'limit')
+    const reason = await busyReason($, await $.clock.now(), 'limit')
     if (reason !== undefined) {
       limitPending = true
       return tellLimit($, LIMIT_WAITS_NOTE(reason))
     }
-    let target: { label: string; keysFile: string }
-    let text: string
-    if (run.loginKey !== undefined) {
-      // 1.15.2: a key login at its own limit (marked out above): the session moves to another key, never back to it
-      const moved = await moveTarget($, run.loginKey)
-      if ('none' in moved) {
-        limitPending = false
-        return tellLimit($, LIMIT_KEY_NONE(run.loginKey, moved.none))
-      }
-      target = moved
-      text = LIMIT_MOVE_NOTE(run.loginKey, moved.label)
-    } else {
-      const login = await keyLoginTarget($) // takes the key (its lease) only now
-      if (login === undefined) {
-        limitPending = false
-        return tellLimit($, LIMIT_NO_KEY)
-      }
-      target = login
-      text = LIMIT_RESTART_NOTE(login.label)
-    }
+    const chosen = await limitTarget($, run)
+    if (chosen === undefined) return
     limitPending = false
-    const prepared = await prepareRestart($, run.run, now, { ...target, goOn: true }) // the restored session goes on by itself
-    const isEnded = await commitRestart($, prepared, text)
-    if (!isEnded) limitPending = true // a refused exit: tried again at the next minute check
+    const end = await moveOnKey($, run, chosen.target, chosen.text, 'limit', true)
+    if (end.kind !== 'ended') limitPending = true // a refused exit, or a session not quiet at the last look: tried again at the next minute check
+    if (end.kind === 'held') tellLimit($, LIMIT_WAITS_NOTE(end.reason))
   } catch (error) {
     limitPending = true // tried again at the next minute check
     tellLimit($, LIMIT_FAILED_NOTE(reasonLine(error)))
@@ -465,34 +511,127 @@ async function scanOnce($: EngineInterface): Promise<void> {
   }
 }
 
-/** 1.15.2 (the owner's 5% rule): a key login under 5% left moves to a key with 5% or more, only with the login list on auto, when the session is quiet. Never rejects. */
+export const LOW_NOTICE = (who: string): string => `login ${who} has under 5% left — press relogin on a key with room`
+export const NOTICE_LIMITS_MS = 10 * 60_000 // a hidden normal login's limits are fetched again when the last fetch is this old
+const NORMAL_WHO = 'normal'
+let lowTold: ReadonlySet<string> = new Set() // the logins the notice was told for, until each went back over 5%
+
+/** The notice, once per login until it went back over 5% (a message the surface refused is told again). */
+function tellLow($: EngineInterface, who: string): void {
+  if (lowTold.has(who)) return
+  if (note($, LOW_NOTICE(who))) lowTold = new Set([...lowTold, who])
+}
+
+const forgetLow = (who: string): void => {
+  if (lowTold.has(who)) lowTold = new Set([...lowTold].filter(x => x !== who))
+}
+
+/** 1.16.0: a hidden normal login (no automatic move exists for it): its limits (fetched when stale) say a window is under 5% and a key has room. Never rejects. */
+async function normalLowNotice($: EngineInterface): Promise<void> {
+  if (!(await hasKeyWithRoom($))) return
+  const value = await limitsForNotice($, NOTICE_LIMITS_MS)
+  if (value === undefined) return
+  const isLow = [value.fiveHour, value.week].some(left => left !== null && left < LOW_LEFT)
+  if (isLow) tellLow($, NORMAL_WHO)
+  else forgetLow(NORMAL_WHO)
+}
+
+/**
+ * 1.15.2 (the owner's 5% rule): a key login under 5% left moves to a key with 5% or more, only with the login list on auto, when the
+ * session is quiet. 1.16.0: with auto off it says so instead (and so does a hidden normal login, which has no automatic move).
+ * Never rejects.
+ */
 async function lowMoveTick($: EngineInterface): Promise<void> {
   lowTicks += 1
   if (lowTicks < LOW_TICKS) return
   lowTicks = 0
   if (!isInteractive || isPressing || limitPending) return // a waiting limit move goes first (it sends the continue prompt)
   isPressing = true // before the first wait: a limit retry of the next tick never runs beside it
-  let armed: string | undefined // a marker written and not yet committed
   try {
     const { run } = await currentRestart($)
-    if (run === null || run.loginKey === undefined || !(await isHiddenAuto($))) return // 1.15.3: on Windows too
-    if ((await isLoginKeyLow($, run.loginKey)) !== true) return
+    if (!(await isGuardHidden($))) return // 1.15.3: on Windows too
+    if (run === null) return // 1.16.0: no starter: relogin cannot work, so the notice would only point to a button that says so
+    if (run.loginKey === undefined) {
+      if (run.asToken !== true) await normalLowNotice($) // a login of its own token cannot be changed by relogin
+      return
+    }
+    if ((await isLoginKeyLow($, run.loginKey)) !== true) return forgetLow(run.loginKey)
+    if (!(await isHiddenAuto($))) {
+      if (await hasKeyWithRoom($, run.loginKey)) tellLow($, run.loginKey) // auto is off: the person moves it
+      return
+    }
     if ((await busyReason($, await $.clock.now(), 'move')) !== undefined) return // looked at again in 10 minutes
     const moved = await moveTarget($, run.loginKey, true)
     if ('none' in moved) return // no key with 5% or more: it stays
-    const prepared = await prepareRestart($, run.run, await $.clock.now(), moved)
-    armed = prepared.path
-    await $.fs.write(prepared.path, prepared.text)
-    const last = await busyReason($, await $.clock.now(), 'move') // all again, the prompt box last
-    if (last !== undefined || isRestartBusy() || limitPending) return
-    if (await commitRestart($, prepared, LOW_MOVE_NOTE(run.loginKey, moved.label), true)) armed = undefined
+    await moveOnKey($, run, moved, LOW_MOVE_NOTE(run.loginKey, moved.label), 'move')
   } catch {
-    // nothing ended: the marker is emptied below
+    // nothing ended: moveOnKey gave the place back and emptied the marker
   } finally {
-    if (armed !== undefined) {
-      await $.fs.write(armed, '{}').catch(() => undefined) // the starter takes an emptied marker for none
-      await keepLoginKey($) // the session's entry goes back to its own key
+    isPressing = false
+  }
+}
+
+// --- 1.16.0: relogin all idle sessions onto keys (research/PLAN_agent_models_1_16_0.md, design F) ---
+
+export const RELOGIN_ALL_NO_ROOM = 'relogin all: no key with room'
+export const reloginAllText = (label: string, user: string): string => `relogin all (asked by ${user}): the session ends and comes back on key ${label}`
+export const reloginAllFailedText = (reason: string): string => `relogin all: failed (${reason}) — it tries again at the next look`
+const RELOGIN_ALL_TICKS = 5 // the 2 s tick: every 10 s
+let reloginTicks = 0
+let startedAt: number | undefined // when this process started: an older request is never acted on (a new process after one would repeat it)
+let actedId: string | undefined // the request this process acted on (memory only)
+let toldNoRoom: string | undefined // the request whose "no key with room" was told
+let toldFailed: string | undefined // the request whose error was told
+
+/** From session.start: the moment this process started. */
+export function markProcessStart(now: number): void {
+  startedAt ??= now
+}
+
+/** 1.16.0: the claim of the restart paths (a press of relogin takes it for its run); undefined when another restart runs or a limit move waits. */
+export function claimRestartPath(): (() => void) | undefined {
+  if (isPressing || limitPending) return undefined
+  isPressing = true
+  return () => {
+    isPressing = false
+  }
+}
+
+setRestartClaim(claimRestartPath) // the restart button takes the same claim (restart.tsx cannot import this file)
+
+/**
+ * The request `relogin all idle sessions` wrote (the shared folder's file, or this OS user's store): acted on once by an idle session of
+ * the normal login that the guard hides, within 10 minutes and only when written after this process started. It restarts on a key with
+ * room (5% or more), the usual rules. A session that is not quiet is looked at again at the next check. Never rejects.
+ */
+async function reloginAllTick($: EngineInterface): Promise<void> {
+  reloginTicks += 1
+  if (reloginTicks < RELOGIN_ALL_TICKS) return
+  reloginTicks = 0
+  if (!isInteractive || isPressing || limitPending) return
+  isPressing = true // before the first wait
+  let id: string | undefined // the request being acted on (an error is told once for it)
+  try {
+    const { run } = await currentRestart($) // the cheap state first: most sessions have no starter, or a key login
+    if (run === null || run.loginKey !== undefined || run.asToken === true) return
+    const req = await readReloginRequest($)
+    if (req === undefined || req.id === actedId) return
+    const now = await $.clock.now()
+    startedAt ??= now
+    if (now - req.at < 0 || now - req.at > RELOGIN_ALL_MS || req.at <= startedAt) return // old, from the future, or before this process
+    id = req.id
+    if (!(await isGuardedLogin($))) return
+    if ((await busyReason($, now, 'move')) !== undefined) return // looked at again, until the request is 10 minutes old
+    const moved = await moveTarget($, '', true, ROOM_PER_KEY) // a key is filled to 3, never to the 6 of a full house
+    if ('none' in moved) {
+      if (toldNoRoom !== req.id && note($, RELOGIN_ALL_NO_ROOM)) toldNoRoom = req.id
+      return
     }
+    const end = await moveOnKey($, run, moved, reloginAllText(moved.label, req.user), 'move')
+    if (end.kind !== 'held') actedId = req.id // an exit that ran, or was refused: not tried again for this request
+  } catch (error) {
+    if (id !== undefined && toldFailed !== id && note($, reloginAllFailedText(reasonLine(error)))) toldFailed = id // nothing ended: moveOnKey gave everything back
+  } finally {
     isPressing = false
   }
 }
@@ -551,6 +690,12 @@ export function resetAuto(): void {
   scan = undefined
   lowTicks = 0
   stopSeen = false
+  lowTold = new Set()
+  reloginTicks = 0
+  startedAt = undefined
+  actedId = undefined
+  toldNoRoom = undefined
+  toldFailed = undefined
   cronMade = false
   wakeAt = undefined
   flowRan = false
