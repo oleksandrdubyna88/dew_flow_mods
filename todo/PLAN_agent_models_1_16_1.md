@@ -1,6 +1,7 @@
 # PLAN — agent-models mod 1.16.1: relogin works on keys named by an email
 
-> Status: **plan only, 2026-12-03.** Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`,
+> Status: **implemented on branch fix/agent-models-1-16-1-email-labels, in review (PR #39), 2026-12-03.** The EL tests are in a
+> new `tests/email-labels.test.tsx`. Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`,
 > `bin/claude-run.sh`, `bin/claude-run.ps1`, `hooks/notes.ts`, version 1.16.1, tests), `tools/claude-run.test.mjs`,
 > `tools/claude-run-ps1.test.mjs`, `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `a11debe` (1.16.0).
 
@@ -34,10 +35,10 @@ relogin target, and in the shared folder (1.14.0) such a key is not used at all 
 
 ## Tests (RED first, against 1.16.0)
 
-- **EL1** (`tests/relogin.test.tsx`): `isFileLabel` accepts `a.b@c.com` and `x+y@z.com`; still rejects `my key`, `../x`, `a/b`,
+- **EL1** (`tests/email-labels.test.tsx`): `isFileLabel` accepts `a.b@c.com` and `x+y@z.com`; still rejects `my key`, `../x`, `a/b`,
   `-x`, a 65-character name; `reloginReason` for `a.b@c.com` is none.
-- **EL2** (`tests/relogin.test.tsx`): a relogin press on a key labelled `one.two@example.com` writes the marker with that `login`.
-- **EL3** (`tests/restart.test.tsx` or the relogin fixtures): the starter's `AGENT_MODELS_LOGIN_KEY=one.two@example.com` is taken as
+- **EL2** (`tests/email-labels.test.tsx`): a relogin press on a key labelled `one.two@example.com` writes the marker with that `login`.
+- **EL3** (`tests/email-labels.test.tsx`): the starter's `AGENT_MODELS_LOGIN_KEY=one.two@example.com` is taken as
   the key login.
 - **S6** (`tools/claude-run.test.mjs`): a marker with `login` `one.two@example.com` restarts the child with that key's token; `--key
   one.two@example.com` starts on it.
