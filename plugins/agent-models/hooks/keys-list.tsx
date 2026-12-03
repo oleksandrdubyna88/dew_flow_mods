@@ -184,14 +184,22 @@ export function keysButton($: EngineInterface, e: RenderEvent, isPending: boolea
   )
 }
 
-/** The account line of a session on a key: `<label> · <account>` and its reading, in place of the email. */
+/** Whether a key is in use in place for this session's requests (not the normal mode, requests seen, a key chosen). */
+const isInPlace = (v: KeysView): boolean => v.current !== undefined && !isNormal(v.mode) && v.hidden !== true
+
+/**
+ * The account line of a session on a key: `<label> · <account>` and its reading, in place of the email. A key in use in place
+ * draws that key; else a key login draws `key login · …` (1.16.2: hidden or not, as a key's token cannot read the usage endpoint);
+ * else undefined (the normal limits line).
+ */
 export function keyAccountText(v: KeysView): string | undefined {
-  if (v.hidden === true && v.login !== undefined) return `key login · ${v.login.label}${v.login.account === '' ? '' : ` · ${v.login.account}`}` // 1.16.0: the starter's key login, while the guard hides the requests
-  return v.current === undefined || isNormal(v.mode) || v.hidden === true ? undefined : `${v.current.label}${v.current.account === '' ? '' : ` · ${v.current.account}`}`
+  if (isInPlace(v) && v.current !== undefined) return `${v.current.label}${v.current.account === '' ? '' : ` · ${v.current.account}`}`
+  if (v.login !== undefined) return `key login · ${v.login.label}${v.login.account === '' ? '' : ` · ${v.login.account}`}`
+  return undefined
 }
 
-/** 1.16.0: the reading the account row draws: the key login's while the guard hides the requests, else the key in use's. */
-export const shownReading = (v: KeysView): KeyReadingView | undefined => (v.hidden === true && v.login !== undefined ? v.login.reading : v.current?.reading)
+/** The reading the account row draws, by the same rule as keyAccountText. */
+export const shownReading = (v: KeysView): KeyReadingView | undefined => (isInPlace(v) ? v.current?.reading : v.login?.reading)
 
 /** The parts of a reading in the limits line's colors: the windows, an out in red, or a dim `no reading`. */
 export const readingParts = (r: KeyReadingView | undefined, now: number | null): Part[] => {

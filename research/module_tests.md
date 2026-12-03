@@ -111,7 +111,7 @@ list's own draws go through the real band.
   button is shown only in a key-login session; every key row has one, dim without the starter with the reason in the note.
 - The guard note, RL4: both texts, and relogin is not dim while the guard hides the requests. A starter that fell back, RL5: the
   new process says the relogin failed and drops the handed-over entry; a login that matches, or the normal login as asked, says nothing.
-- The account row of a hidden key login, AR1: `key login · <label> · <account>` and that key's reading; not hidden: no change.
+- The account row of a key login, AR1: `key login · <label> · <account>` and that key's reading, hidden or not (1.16.2).
 - The low-limit notice, LN1-LN1e (`tests/relogin-notice.test.tsx`): a key login under 5% with `auto` off and another key high tells
   once and again only after it went back over 5%; `auto` on moves and tells nothing; no high key, or requests not hidden: nothing;
   a hidden normal login fetches its limits when stale (and not again within 10 minutes) and a window under 5% tells; not hidden, no
@@ -146,6 +146,11 @@ mod (`isFileLabel`, also for the starter's key login in `hooks/restart.tsx`) and
 login named by an email is taken. S6 (`tools/claude-run.test.mjs`): a marker with an email `login` restarts the child on that key, and
 `--key` with an email starts on it. P3 (`tools/claude-run-ps1.test.mjs`, Windows CI): the PowerShell starter restarts on email-named
 keys.
+
+1.16.2 (the account row of a key login; plan `todo/PLAN_agent_models_1_16_2.md`): KR1-KR2 (`tests/key-login-row.test.tsx`): a key login
+whose requests are seen draws `key login · <label> · <account>` and that key's reading (a key in use in place draws that key); a model
+request of a key login in the normal mode records the answer as the login key's reading, and the answer is returned unchanged. Not
+covered: the real usage endpoint's 403 to a key's token (measured 2026-11-30, `research/claude_long_tokens.md`).
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

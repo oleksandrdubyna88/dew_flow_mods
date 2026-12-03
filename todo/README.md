@@ -9,7 +9,8 @@ this folder holds this repository's side of it.
 | Plan | Status | Scope |
 |---|---|---|
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
-| [PLAN_agent_models_1_16_1.md](PLAN_agent_models_1_16_1.md) | implemented on branch fix/agent-models-1-16-1-email-labels, in review (2026-12-03) | agent-models 1.16.1: relogin works on keys named by an email (`@` and `+` in the one label rule of the mod and both starters) |
+| [PLAN_agent_models_1_16_1.md](PLAN_agent_models_1_16_1.md) | released as 1.16.1 (2026-12-03); waits for the owner's check | agent-models 1.16.1: relogin works on keys named by an email (`@` and `+` in the one label rule of the mod and both starters) |
+| [PLAN_agent_models_1_16_2.md](PLAN_agent_models_1_16_2.md) | implemented on branch fix/agent-models-1-16-2-key-login-row, in review (2026-12-03) | agent-models 1.16.2: the account row of a key login shows the key and its reading, never `limits unavailable` |
 
 ## Follow-ups (no plan yet)
 

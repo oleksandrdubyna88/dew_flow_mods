@@ -359,11 +359,11 @@ test('AR1 the account row of a hidden key login says "key login · <label> · <a
   expect(view.hidden).toBe(true)
   expect(keyAccountText(view)).toBe('key login · k4 · b@x')
   expect(shownReading(view)).toEqual({ fiveHour: { left: 60 } })
-  // not hidden: the key in use (none yet) decides, never the login's data
-  expect(keyAccountText({ ...view, hidden: false })).toBeUndefined()
-  // a request is seen: the guard does not hide them any more
+  // 1.16.2: not hidden and no key in use in place: still the key login (its token cannot read the usage endpoint)
+  expect(keyAccountText({ ...view, hidden: false })).toBe('key login · k4 · b@x')
+  // a request is seen: the guard does not hide them any more; the row stays the key login's
   await sawEngineRequest($)
   const after = (await $.state.get(KEYS_REF)).value
   if (after === undefined) throw new Error('the keys view is not written')
-  expect(keyAccountText(after)).toBeUndefined()
+  expect(keyAccountText(after)).toBe('key login · k4 · b@x')
 })

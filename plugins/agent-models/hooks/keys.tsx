@@ -634,7 +634,20 @@ export function heldPlace($: EngineInterface, label: string): LoginPlace {
   })
 }
 
-/** The login's row data for the account line: its key, account and shared reading (drawn while the guard hides the requests). Never rejects. */
+/** 1.16.2: an answer of a key-login session in the normal mode is the login key's reading; the row data follows. Never rejects. */
+async function noteLoginAnswer($: EngineInterface, label: string, answer: Answer): Promise<void> {
+  try {
+    const file = await loadKeys($)
+    const key = 'keys' in file ? file.keys.find(k => k.label === label) : undefined
+    if (key === undefined) return
+    await noteAnswer($, key, answer.value.status, answer.value.headers)
+    await showLogin($)
+  } catch {
+    // the reading waits for the next answer; the request's own answer is already the caller's
+  }
+}
+
+/** The login's row data for the account line: its key, account and shared reading. Never rejects. */
 export async function showLogin($: EngineInterface): Promise<void> {
   try {
     if (loginHeld === undefined) return
@@ -904,7 +917,11 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
     const sid = await $.session.id()
     await carryClear($, sid)
     const mode = await modeFor($, sid)
-    if (isNormal(mode)) return await send(e)
+    if (isNormal(mode)) {
+      const answer = await send(e)
+      if (loginHeld !== undefined && isAnswer(answer)) await noteLoginAnswer($, loginHeld, answer) // 1.16.2: the key login's own reading
+      return answer
+    }
     const file = await loadKeys($)
     if ('error' in file) {
       if (!isFileToldOf) $.ui.toast(`agent-models: ${file.error}; requests use the normal login`)
