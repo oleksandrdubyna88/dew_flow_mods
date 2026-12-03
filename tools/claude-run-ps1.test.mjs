@@ -386,6 +386,16 @@ for (const shell of SHELLS) {
     assert.match(r.stderr, /restarting on key k4/)
   })
 
+  P('P3 1.16.1: a marker with a login named by an email restarts on that key', (w) => {
+    const keysFile = path.join(w.root, 'mail-keys.json')
+    fs.writeFileSync(keysFile, JSON.stringify([{ label: 'one.two@example.com', token: 'sk-test-mail' }, { label: 'x+y@z.com', token: 'sk-test-plus' }]))
+    const file = keysFile.replace(/\\/g, '/')
+    const r = w.run(shell, [], [`${marker(w, { login: 'one.two@example.com', keysFile: file })} 0`, `${marker(w, { login: 'x+y@z.com', keysFile: file })} 0`, '- 0'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(r.logins, ['||', 'one.two@example.com|sk-test-mail|', 'x+y@z.com|sk-test-plus|'])
+    assert.match(r.stderr, /restarting on key one\.two@example\.com/)
+  })
+
   P('P1 a missing or broken keys file, or an unknown label, resumes on the normal login and says so (no continue prompt)', (w) => {
     const broken = path.join(w.root, 'broken.json')
     fs.writeFileSync(broken, '{ "keys": [ { "label": "k4", ')

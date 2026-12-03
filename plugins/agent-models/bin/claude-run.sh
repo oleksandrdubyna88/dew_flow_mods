@@ -90,7 +90,7 @@ key_token() { # the token of label $1 in file $2 (empty when none); never printe
 if [ -n "$start_key" ]; then
   if [ "$(basename -- "${cmd[0]}")" = claude-as ]; then
     echo "claude-run: started as claude-as: --key is not used" >&2
-  elif ! [[ "$start_key" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+  elif ! [[ "$start_key" =~ ^[A-Za-z0-9][A-Za-z0-9._@+-]{0,63}$ ]]; then
     echo "claude-run: --key: '$start_key' is not a key label" >&2
     exit 2
   else
@@ -124,7 +124,7 @@ while :; do
   cwd=$(printf '%s' "$m" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')
   at=$(printf '%s' "$m" | sed -n 's/.*"at":\([0-9]*\).*/\1/p')
   turns=$(printf '%s' "$m" | sed -n 's/.*"turns":\([0-9]*\).*/\1/p')
-  want_login=$(printf '%s' "$m" | sed -n 's/.*"login":"\([A-Za-z0-9][A-Za-z0-9._-]*\)".*/\1/p')
+  want_login=$(printf '%s' "$m" | sed -n 's/.*"login":"\([A-Za-z0-9][A-Za-z0-9._@+-]*\)".*/\1/p')
   [ ${#want_login} -le 64 ] || want_login='' # as the mod's labels
   keys_file=$(printf '%s' "$m" | sed -n 's/.*"keysFile":"\([^"]*\)".*/\1/p')
   go_on=$(printf '%s' "$m" | grep -q '"goOn":true' && echo 1 || true)

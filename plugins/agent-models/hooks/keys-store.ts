@@ -30,8 +30,9 @@ const TEMP_MAX_MS = 10 * 60_000 // a temp file older than this is a crashed writ
 const CHECK_MS = 60_000 // the shared folder's usability is asked again after this
 const STORE = { session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/' } as const
 
-/** A label that may stand in a file name. */
-export const isFileLabel = (label: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(label)
+/** A key label that may stand in a file name and that both starters read (1.16.1: `@` and `+` too, so an email can be a label).
+ *  The same rule is written in bin/claude-run.sh and bin/claude-run.ps1. */
+export const isFileLabel = (label: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._@+-]{0,63}$/.test(label)
 
 export type Folder = { kind: 'shared' | 'personal'; dir: string; sharedReason?: string } // sharedReason: why the shared one is not used
 

@@ -143,7 +143,7 @@ function Can-Read([string]$file) {
   }
 }
 
-$labelRx = '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z' # as the mod's labels (1 to 64 characters)
+$labelRx = '^[A-Za-z0-9][A-Za-z0-9._@+-]{0,63}\z' # as the mod's labels (1 to 64 characters; 1.16.1: @ and + for an email)
 $loginKey = '' # the key this start is logged in with ('' : the normal login)
 $loginToken = ''
 $goOn = ''
