@@ -334,6 +334,7 @@ export const RELOGIN_ALL_FILE = 'relogin-all.json'
 const RELOGIN_ALL_STORE = 'keys/relogin-all'
 const GUARDED_STORE = 'keys/guarded/'
 export const RELOGIN_ALL_MS = 10 * 60_000 // a request is acted on this long at most
+const RELOGIN_REQUEST_MAX = 1024 // bytes: a real request is about 80; a larger file in a shared folder is never read
 export type ReloginRequest = { id: string; at: number; user: string }
 
 /** A request read strictly: exactly `id` (16 hex), `at` (epoch ms) and `user` (a name safe to show); nothing else becomes a path or a label. */
@@ -345,10 +346,16 @@ export const isReloginRequest = (x: unknown): x is ReloginRequest => {
 
 const reloginAllPath = (f: Folder): string => `${stateOf(f.dir)}/${RELOGIN_ALL_FILE}`
 
+/** The request file when it is small (any user of the shared folder can write it); a missing, large or unreadable one is none. */
+async function readRequestFile($: EngineInterface, path: string): Promise<unknown> {
+  const st = await $.fs.stat(path).catch(() => undefined)
+  return st === undefined || st.size > RELOGIN_REQUEST_MAX ? undefined : readJson($, path)
+}
+
 /** The request in the folder this OS user uses; undefined when there is none, or it is not a well-formed one. */
 export async function readReloginRequest($: EngineInterface): Promise<ReloginRequest | undefined> {
   const f = await folderOf($)
-  const v = f.kind === 'shared' ? await readJson($, reloginAllPath(f)) : await $.store.get(RELOGIN_ALL_STORE)
+  const v = f.kind === 'shared' ? await readRequestFile($, reloginAllPath(f)) : await $.store.get(RELOGIN_ALL_STORE)
   return isReloginRequest(v) ? v : undefined
 }
 

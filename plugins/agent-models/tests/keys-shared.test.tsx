@@ -5,7 +5,8 @@ import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import { capOf, chooseKey, tokenHash } from '../hooks/keys-rules'
-import { BAD_LABEL, folderText, isGuardedCall, keysFetch, keysTick, pickFull, refreshKeys, resetKeysProcess } from '../hooks/keys'
+import { BAD_LABEL, isGuardedCall, keysFetch, keysTick, pickFull, resetKeysProcess } from '../hooks/keys'
+import { folderText, refreshKeys } from '../hooks/keys-list'
 import { FOLDER_KEY, LEASE_MS, SHARED_DIR, SHARED_WRITE, STATE_DIR, folderOf, liveCounts, resetKeysStore, switchFolder, syncFolder } from '../hooks/keys-store'
 import { KEYS, MODEL_URL, engineRequest } from './keys-fixtures'
 

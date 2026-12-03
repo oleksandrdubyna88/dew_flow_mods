@@ -7,18 +7,18 @@ import type { EngineInterface } from 'claude-code'
 
 import type { KeyRowView, RestartRun } from '../types'
 import { claimRestartPath } from './auto-restart'
-import type { ReloginUi } from './keys'
 import { BAD_START_LABEL, setKeysNote } from './keys'
+import type { ReloginUi } from './keys-list'
+import { NORMAL_TARGET } from './keys-rules'
 import { isFileLabel, writeReloginRequest } from './keys-store'
 import { userOf } from './platform'
 import { reasonLine } from './prompts'
-import { NORMAL_TARGET, currentRestart, isRestartBusy, isRestartInteractive, reloginTo, say, setReloginConfirm, starterProblemText } from './restart'
+import { AFTER_TURN_RELOGIN, anotherRestart, currentRestart, isRestartBusy, isRestartInteractive, reloginTo, say, setReloginConfirm, starterProblemText } from './restart'
 
 const CONFIRM_MS = 10_000
 export const NO_STARTER_RELOGIN = 'relogin needs Claude started with claude-run (see the agent-models README)'
-export const AS_TOKEN = "this session's login is its own token (claude-as)"
-export const AFTER_TURN_RELOGIN = 'relogin: a turn runs — press again when it ends'
-export const ANOTHER_RESTART = 'relogin: another restart is running or waiting — press again in a moment'
+export const AS_TOKEN = "this session's login is its own token (claude-as, or CLAUDE_CODE_OAUTH_TOKEN set before Claude started)"
+export const ANOTHER_RESTART = anotherRestart('relogin')
 export const RELOGIN_ALL_SENT = 'relogin all: sent — idle sessions on the normal login move to keys within 10 minutes'
 export const alreadyOn = (label: string): string => `this session is already logged in with ${label}`
 export const agentsEnd = (n: number, what: string): string => `relogin ends ${n} running agent${n === 1 ? '' : 's'} — press relogin on ${what} again within 10 s`

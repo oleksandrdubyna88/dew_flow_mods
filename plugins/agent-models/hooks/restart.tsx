@@ -15,6 +15,7 @@ import { parentPid, processInfo } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { currentKeysFile, dropForeignEntry, holdLoginKey, takeLoginPlace } from './keys'
 import type { LoginPlace } from './keys'
+import { NORMAL_TARGET } from './keys-rules'
 
 const restartRun = atom({ plugin: 'agent-models', key: 'restartRun' } as const, null as RestartRun)
 const restartView = atom({ plugin: 'agent-models', key: 'restartView' } as const, {} as RestartView)
@@ -22,9 +23,10 @@ const restartView = atom({ plugin: 'agent-models', key: 'restartView' } as const
 export const RESTART_LABEL = 'restart'
 export const NO_STARTER = 'restart needs Claude started with claude-run (see the agent-models README)'
 export const AFTER_TURN = 'restart: a turn runs — press again when it ends'
+export const AFTER_TURN_RELOGIN = 'relogin: a turn runs — press again when it ends'
+export const anotherRestart = (who: string): string => `${who}: another restart is running or waiting — press again in a moment` // 1.16.0: the claim of the restart paths is taken
 export const RESTART_NOW_ROW = 'restart now' // 1.15.0: the first row of the restart ▾ list with the starter
 export const CONTINUE_TEXT = 'продолжай автономно' // 1.15.1, the owner: sent once after a restart on a key
-export const NORMAL_TARGET = '(normal login)' // 1.16.0: relogin's target for the normal login: never a key label (a label starts with a letter or digit)
 const WANT = 'relogin/want/' // 1.16.0: per session id, what the last relogin asked for (the new process compares it with the login it got)
 export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press restart now again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
@@ -115,14 +117,18 @@ export async function detectStarter($: EngineInterface): Promise<void> {
       const parent = info?.parent
       if (/^[0-9a-f]{8,64}$/.test(run) && parent !== undefined && parent === runPid) {
         const isLoginKey = loginKey !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(loginKey)
-        await update($, restartRun, () => ({ run, runPid, ...(prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { prev } : {}), ...(isLoginKey ? { loginKey } : {}), ...(hasOwnToken && !isLoginKey ? { asToken: true } : {}) })) // 1.13.3: the run it follows; 1.15.1: the key login; 1.16.0: the starter's pid, a token of its own
+        const runStart = /^\d+$/.test(runPid) ? (await processInfo($, runPid).catch(() => undefined))?.start : undefined // 1.16.0: the starter's start, read once: a place handed to it is its pid and this
+        await update($, restartRun, () => ({ run, runPid, ...(runStart === undefined ? {} : { runStart }), ...(prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { prev } : {}), ...(isLoginKey ? { loginKey } : {}), ...(hasOwnToken && !isLoginKey ? { asToken: true } : {}) })) // 1.13.3: the run it follows; 1.15.1: the key login; 1.16.0: the starter's pid, a token of its own
         await labelAuto($) // 1.13.3: the button's label from the start (never rejects)
         if (isLoginKey) void holdLoginKey($, loginKey) // 1.15.2: the session holds its login key's place
         if (resumed !== undefined && resumed !== '' && isInteractive) {
           if (isLoginKey) {
             note($, `${await restoredText($, resumed)} on key ${loginKey}`) // 1.15.1: a restart on a key
             if (goOnFlag === '1') void goOn($) // 1.15.2: after a limit move only, it goes on by itself, once
-          } else note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
+          } else {
+            note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
+            await dropForeignEntry($) // 1.16.0: a place handed to the starter belongs to no session on the normal login (a move that fell back)
+          }
           await noteReloginResult($, resumed, isLoginKey ? loginKey : undefined) // 1.16.0: did the relogin that asked for this restart get its login?
         }
       }
@@ -149,7 +155,6 @@ async function noteReloginResult($: EngineInterface, sid: string, loginKey: stri
     await $.store.delete(`${WANT}${sid}`)
     if (want === NORMAL_TARGET ? loginKey === undefined : loginKey === want) return
     note($, reloginFailedText(want, loginKey))
-    if (loginKey === undefined) await dropForeignEntry($) // the place handed to the starter is no session's now
   } catch {
     // nothing is told: the login the session got is the one it has
   }
@@ -232,6 +237,12 @@ export async function restartTick($: EngineInterface): Promise<RestartCheck | un
 export const isRestartInteractive = (): boolean => isInteractive
 export const starterProblemText = (): string | undefined => starterProblem
 
+/** 1.16.0: auto-restart.tsx owns the restart paths' busy flag and imports this file: it registers its claim here (the button takes it too). */
+let claimPath: (() => (() => void) | undefined) | undefined
+export function setRestartClaim(claim: () => (() => void) | undefined): void {
+  claimPath = claim
+}
+
 export function say($: EngineInterface, text: string): void {
   try {
     $.ui.toast(text)
@@ -268,7 +279,13 @@ export async function pressRestart($: EngineInterface): Promise<void> {
       say($, agentsRunning(agents))
       return
     }
-    await restartNow($, run.run, now, 'restart: the session ends when it is idle, then starts again')
+    const release = claimPath === undefined ? () => undefined : claimPath() // 1.16.0: no other restart path runs beside this one
+    if (release === undefined) return say($, anotherRestart('restart'))
+    try {
+      await restartNow($, run.run, now, 'restart: the session ends when it is idle, then starts again')
+    } finally {
+      release()
+    }
   } catch (error) {
     say($, `restart: ${reasonLine(error)}`)
   }
@@ -280,25 +297,31 @@ export async function pressRestart($: EngineInterface): Promise<void> {
  */
 export async function restartNow($: EngineInterface, run: string, now: number, text: string): Promise<boolean> {
   const loginKey = (await currentRestart($)).run?.loginKey // 1.15.2: a key login stays one (no continue prompt)
-  return commitRestart($, await prepareRestart($, run, now, loginKey === undefined ? undefined : { label: loginKey, keysFile: await currentKeysFile($) }), text)
+  const prepared = await prepareRestart($, run, now, loginKey === undefined ? undefined : { label: loginKey, keysFile: await currentKeysFile($) })
+  if (isBusy) {
+    say($, AFTER_TURN) // 1.16.0: a turn started since the press checked
+    return false
+  }
+  return commitRestart($, prepared, text)
 }
 
 /** 1.13.3: a marker ready to write: its path and text. */
-export type PreparedRestart = { path: string; text: string }
+export type PreparedRestart = { path: string; text: string; turns: number } // `turns`: the marker's (0: the starter starts a new session, not a resume)
 
 /** The marker's path and text, read before the last checks (so the gap from them to the exit is one write). Rejects on a read that fails. */
 export async function prepareRestart($: EngineInterface, run: string, now: number, login?: { label: string; keysFile: string; goOn?: boolean }): Promise<PreparedRestart> {
   const path = `${await runtimeDir($)}/restart/${run}.json` // 1.15.0: %LOCALAPPDATA%\agent-models on Windows, as the PowerShell starter
+  const turns = await $.session.turns()
   const marker = {
     sessionId: await $.session.id(),
     cwd: await $.session.root(), // the project root: a shell `cd` does not move it, and the transcript is found from it
     pid: Number((await $.process.hookEnv()).CLAUDE_PID ?? 0),
     at: now,
-    turns: await $.session.turns(),
+    turns,
     ...(login === undefined ? {} : { login: login.label, keysFile: login.keysFile }), // 1.15.1: the starter logs in with that key (never a token here)
     ...(login?.goOn === true ? { goOn: true } : {}), // 1.15.2: only a limit move sends the continue prompt
   }
-  return { path, text: JSON.stringify(marker) }
+  return { path, text: JSON.stringify(marker), turns }
 }
 
 /**
@@ -350,9 +373,13 @@ export async function reloginTo($: EngineInterface, run: NonNullable<RestartRun>
       place = taken
       prepared = await prepareRestart($, run.run, now, { label: target, keysFile: await currentKeysFile($) })
     }
-    await $.store.set(`${WANT}${sid}`, target)
+    if (prepared.turns > 0) await $.store.set(`${WANT}${sid}`, target) // a session with no turn comes back as a new one: nothing would read it
     await $.fs.write(prepared.path, prepared.text) // written before the exit: the gap to it is the hand-over
-    if (place !== undefined && (await $.session.turns()) > 0) await place.handOver(run.runPid) // a session with no turn starts as a new one: its place is the new process's
+    if (place !== undefined) await place.handOver(run, prepared.turns) // before the last look at the turn
+    if (isBusy) {
+      say($, AFTER_TURN_RELOGIN) // a turn started since the press checked: nothing ends, the finally gives everything back
+      return false
+    }
     isEnded = await commitRestart($, prepared, text, true)
     return isEnded
   } catch (error) {

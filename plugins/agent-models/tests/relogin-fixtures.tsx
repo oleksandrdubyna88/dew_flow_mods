@@ -37,6 +37,7 @@ export type World = {
   limitsFetches: number
   limitsLeft: { fiveHour: number; week: number }
   turns: number
+  onPrompt?: () => void // called at each read of the prompt box (the last check of a restart path)
 }
 
 const KEYS = [{ label: 'k1', account: 'a@x', token: 'tok-one' }, { label: 'k4', account: 'b@x', token: 'tok-four' }]
@@ -114,7 +115,13 @@ export const modOf = (w: World): EngineInterface => {
     clock: { now: async () => w.now, sleep: async () => undefined, after: () => ({ cancel: () => undefined }) },
     ui: { toast: (text: string) => void w.toasts.push(text) },
     agent: { list: async () => w.agents },
-    prompt: { read: async () => ({ text: w.promptTexts.shift() ?? '', cursor: 0 }), submit: async () => undefined },
+    prompt: {
+      read: async () => {
+        w.onPrompt?.()
+        return { text: w.promptTexts.shift() ?? '', cursor: 0 }
+      },
+      submit: async () => undefined,
+    },
     command: {
       run: async ({ command }: { command: string }) => {
         if (w.refuseExit) throw new Error('the exit was refused')
@@ -130,7 +137,7 @@ export const modOf = (w: World): EngineInterface => {
         if (w.failWrite(p)) throw new Error('the write was refused')
         w.files.set(p, text)
       },
-      stat: async (p: string) => (w.files.has(p) ? { kind: 'file', size: 1, mtimeMs: 1, isLink: false } : Promise.reject(new Error('ENOENT'))),
+      stat: async (p: string) => (w.files.has(p) ? { kind: 'file', size: (w.files.get(p) as string).length, mtimeMs: 1, isLink: false } : Promise.reject(new Error('ENOENT'))),
       exists: async (p: string) => w.files.has(p),
       list: async (dir: string) => listing(dir),
     },

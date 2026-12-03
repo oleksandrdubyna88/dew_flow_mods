@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 652 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 674 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -122,6 +122,16 @@ list's own draws go through the real band.
   later within the 10 minutes; one that turns busy between the marker and the exit does not exit and gives the place back; an old, future,
   older-than-the-process, malformed or oversized request, a key login, an unguarded login, `claude-as`, a `-p` run or no starter do
   nothing; no key with room is told once.
+- The code reviews of 1.16.0, RV1-RV12 (`tests/relogin-review.test.tsx`) and RL3d: the normal row's `relogin` button pressed through the real
+  list in a key-login session writes a marker with no `login` and ends the session (RL3d); a session with no answered turn hands no place
+  over in relogin all, the 5% move, the limit move and a relogin by hand (and a relogin by hand writes no request for the new session), RV1-RV1c; a limit
+  move whose starter fell back to the normal login: the new process drops the handed-over entry with no request, RV2; a turn that starts
+  after the take stops a relogin by hand, relogin all and a limit move, the place is handed over before the last look at the prompt
+  box, and a waiting limit move is tried again, RV3-RV3c; relogin all and the notice fill a key to 3, never the 6 of a full house, RV4-RV4b;
+  a refused exit writes the earlier entry back with a fresh lease, RV5; a key login's moved entry is removed before its own key is taken
+  again, RV6; the restart button and the version restart take the same claim as the other restart paths, RV7-RV7b; the notice needs the
+  starter, RV8; a key login never sets or clears the account's guarded mark, RV9-RV9b; an error of relogin all is told once for its
+  request, RV10; a request file over 1 KiB is skipped, RV11; the message of a login by its own token, RV12.
 - S5 (`tools/claude-run.test.mjs`, a fake `claude`): a relogin marker restarts the child on that key's token with
   `AGENT_MODELS_LOGIN_KEY` and no continue prompt, a second one moves it to another key, the marker without `login` brings the
   normal login back; the token is never printed or an argument.

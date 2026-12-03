@@ -14,20 +14,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, HttpInit } from 'claude-code'
 
-import type { KeyReadingView, KeyRowView, KeysView, KeysFolderView } from '../types'
+import type { KeyReadingView, KeysView, RestartRun } from '../types'
 import {
   ageText, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
   OUT_FALLBACK_MS, parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
 import { clearGuarded, clearProbing, deleteSession, folderOf, getProbing, getReading, getSession, isFileLabel, isGuardMarked, liveCounts as countLive, markGuarded, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
 import { isWindows } from './platform'
-import { processInfo } from './procs'
 import type { Folder } from './keys-store'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
-import { BUTTON_COLOR, CLOSE_COLOR, currentAccount, LOGIN_COLOR, reasonLine } from './prompts'
+import { currentAccount, reasonLine } from './prompts'
 import { note } from './notes'
-import { emailOf, windowParts } from './limits'
-import type { Part } from './limits'
+import { emailOf } from './limits'
 
 export const NO_KEYS: KeysView = { isOpen: false, rows: [], mode: NORMAL }
 const keysView = atom({ plugin: 'agent-models', key: 'keys' } as const, NO_KEYS)
@@ -51,7 +49,7 @@ export const movedText = (from: string, until: number | undefined, to: string): 
 export const NO_KEY_LEFT = `no key left: every key is out or has ${MAX_PER_KEY} sessions`
 export const NORMAL_FALLBACK = 'normal login (no key has room)'
 
-const KEY_STORE = { mode: 'keys/mode/' } as const // 1.14.0: the sessions, readings and probe marks live in keys-store.ts (by folder)
+export const KEY_STORE = { mode: 'keys/mode/' } as const // 1.14.0: the sessions, readings and probe marks live in keys-store.ts (by folder)
 const PROBE_MODEL = 'claude-haiku-4-5'
 const TOOLS_GUARDED = new Set(['Read', 'Grep', 'Glob', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash', 'LS', 'PowerShell']) // 1.15.0: the PowerShell tool like Bash
 
@@ -61,7 +59,7 @@ let fileCache: { path: string; mtimeMs: number; result: { keys: Key[] } | { erro
 
 /** 1.14.0: the folder in use now (the shared one by default when it can be used), asked again at most every 2 s. */
 let folderCache: { at: number; folder: Folder } | undefined
-async function folderNow($: EngineInterface): Promise<Folder> {
+export async function folderNow($: EngineInterface): Promise<Folder> {
   const now = await $.clock.now()
   if (folderCache !== undefined && now - folderCache.at < 2000 && now >= folderCache.at) return folderCache.folder
   const folder = await folderOf($) // HOME from the env: the hook environment carries no HOME
@@ -90,7 +88,7 @@ export async function loadKeys($: EngineInterface): Promise<{ keys: Key[] } | { 
 
 // --- the shared store ---
 
-async function readingOf($: EngineInterface, label: string): Promise<Reading | undefined> {
+export async function readingOf($: EngineInterface, label: string): Promise<Reading | undefined> {
   return getReading($, await folderNow($), label)
 }
 
@@ -98,7 +96,7 @@ async function readingOf($: EngineInterface, label: string): Promise<Reading | u
  * This session's mode: the one the person chose, or (1.12.0, the owner) `auto: on` by default when the keys file holds more than one
  * key; with one key or none, the normal login. A choice the person made (normal login, a key, auto off) always wins.
  */
-async function modeFor($: EngineInterface, sid: string): Promise<KeyMode> {
+export async function modeFor($: EngineInterface, sid: string): Promise<KeyMode> {
   const stored = await $.store.get(KEY_STORE.mode + sid)
   if (stored !== undefined) return modeOf(stored)
   if (!isKeysInteractive) return NORMAL // a `-p` run keeps the normal login unless a choice was saved
@@ -114,12 +112,12 @@ export function setKeysInteractive(value: boolean): void {
 }
 
 /** The live sessions per key in the folder in use, without `sid`; dead entries are removed on the way. */
-async function liveCounts($: EngineInterface, sid: string): Promise<Record<string, number>> {
+export async function liveCounts($: EngineInterface, sid: string): Promise<Record<string, number>> {
   return countLive($, await folderNow($), sid)
 }
 
 /** 1.14.0: the keys a cap is computed over: all but the ones this folder cannot use (a label unfit for a file name in the shared one). */
-const baseExclude = (f: Folder, keys: readonly Key[]): ReadonlySet<string> => new Set(f.kind === 'shared' ? keys.filter(k => !isFileLabel(k.label)).map(k => k.label) : [])
+export const baseExclude = (f: Folder, keys: readonly Key[]): ReadonlySet<string> => new Set(f.kind === 'shared' ? keys.filter(k => !isFileLabel(k.label)).map(k => k.label) : [])
 
 async function readingsOf($: EngineInterface, keys: readonly Key[]): Promise<Record<string, Reading | undefined>> {
   const readings: Record<string, Reading | undefined> = {}
@@ -136,9 +134,9 @@ async function capFor($: EngineInterface, sid: string, keys: readonly Key[], cou
 /**
  * Takes `label` for this session: the entry is written first, then the others are counted again and the cap is computed from that
  * count (a key that got room meanwhile brings it back to 3); over it, the session gives the key back. Returns the cap it was held to
- * when refused, true when taken.
+ * when refused, true when taken. `maxCap`: a voluntary move never goes past it (relogin all: 3, never the 6 of a full house).
  */
-async function takeKey($: EngineInterface, sid: string, label: string, keys: readonly Key[]): Promise<true | { cap: number }> {
+export async function takeKey($: EngineInterface, sid: string, label: string, keys: readonly Key[], maxCap = MAX_PER_KEY): Promise<true | { cap: number }> {
   const f = await folderNow($)
   if (f.kind === 'shared' && !isFileLabel(label)) return { cap: 0 }
   const me = await selfOf($)
@@ -146,7 +144,7 @@ async function takeKey($: EngineInterface, sid: string, label: string, keys: rea
   const mine = { pid: me.pid, pidStart: me.pidStart, key: label, at: await $.clock.now(), ...(f.kind === 'shared' ? { user: me.user, ...(me.host === undefined ? {} : { host: me.host }) } : {}) }
   await putSession($, f, sid, mine)
   const counts = await liveCounts($, sid)
-  const cap = await capFor($, sid, keys, counts)
+  const cap = Math.min(await capFor($, sid, keys, counts), maxCap)
   if (countOf(counts, label) < cap) return true
   // the 4th: the session keeps what it had (its old key stays counted), or no entry; only while the entry is still the one
   // written here (another request of this session may have taken a key meanwhile)
@@ -178,7 +176,7 @@ async function writeReading($: EngineInterface, label: string, change: (prev: Re
 }
 
 /** One request of the key alone (1 output token) for its headers. The status; a 200 or 429 writes the reading. Never logs the token. */
-async function probe($: EngineInterface, key: Key): Promise<number | undefined> {
+export async function probe($: EngineInterface, key: Key): Promise<number | undefined> {
   const now = await $.clock.now()
   const f = await folderNow($)
   const mark = await getProbing($, f, key.label)
@@ -247,7 +245,7 @@ async function probeStale($: EngineInterface, keys: readonly Key[], exclude: Rea
   }
 }
 
-async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>): Promise<Key | undefined> {
+async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>, maxCap = MAX_PER_KEY): Promise<Key | undefined> {
   await probeStale($, keys, exclude)
   const f = await folderNow($)
   const base = baseExclude(f, keys)
@@ -257,10 +255,10 @@ async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], ex
     for (const k of keys) readings[k.label] = await readingOf($, k.label)
     const counts = await liveCounts($, sid)
     const now = await $.clock.now()
-    const cap = capOf({ keys, readings, counts, now, exclude: base }) // never from `tried`: a lost race must not raise the cap to 6
+    const cap = Math.min(capOf({ keys, readings, counts, now, exclude: base }), maxCap) // never from `tried`: a lost race must not raise the cap to 6
     const label = chooseKey({ keys, readings, counts, now, exclude: tried }, cap)
     if (label === undefined) return undefined
-    if ((await takeKey($, sid, label, keys)) === true) return keys.find(k => k.label === label)
+    if ((await takeKey($, sid, label, keys, maxCap)) === true) return keys.find(k => k.label === label)
     tried.add(label) // a race for the last place: try the next one
   }
 }
@@ -274,7 +272,7 @@ export async function endKeysSession($: EngineInterface, sid: string, reason: st
   clearedTold = reason === 'clear' ? toldKey.get(sid) : undefined
   toldKey = new Map([...toldKey].filter(([k]) => k !== sid))
   try {
-    const folder = usedFolder.get(sid) ?? (await folderNow($))
+    const folder = await usedFolderFor($, sid)
     if (!(await isHandedOver($, folder, sid))) await deleteSession($, folder, sid) // 1.16.0: a place handed to the starter outlives the exit
     usedFolder = new Map([...usedFolder].filter(([k]) => k !== sid))
     const stored = await $.store.get(KEY_STORE.mode + sid)
@@ -296,6 +294,10 @@ async function carryClear($: EngineInterface, sid: string): Promise<void> {
 
 let isFileToldOf = false // the toast of a broken keys file, once until the file is good again
 let usedFolder: ReadonlyMap<string, Folder> = new Map() // 1.14.0: per session id, the folder its key was taken in
+/** The folder this session's key was taken in, else the one in use now. */
+export async function usedFolderFor($: EngineInterface, sid: string): Promise<Folder> {
+  return usedFolder.get(sid) ?? (await folderNow($))
+}
 const LEASE_RENEW_MS = 2 * 60_000 // a session whose own entry is older than this (a paused process) takes its key again
 const LEASE_TICKS = 30 // the 2 s tick: the lease is written every minute, counted without asking the clock
 let leaseTicks = LEASE_TICKS - 1
@@ -324,26 +326,15 @@ export const noKeyLeft = (soonest: number | undefined): string =>
   soonest === undefined ? NO_KEY_LEFT : `${NO_KEY_LEFT}; the soonest reset is ${new Date(soonest).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`
 export const BAD_LABEL = 'label not usable in a file name'
 
-/** 1.14.0: the folder row's text: the folder in use, and why the shared one is not used. */
-export const folderText = (f: KeysFolderView): string =>
-  f.kind === 'shared' ? `keys: shared ${f.dir}` : `keys: personal ~/${f.dir.split('/').slice(-2).join('/')}${f.sharedReason === undefined ? '' : ` (shared: ${f.sharedReason})`}`
-
-const folderView = (f: Folder): KeysFolderView => ({ kind: f.kind, dir: f.dir, ...(f.sharedReason === undefined ? {} : { sharedReason: f.sharedReason }) })
-
-/** The press on the folder row: the other folder for this OS user; this session's key in the old folder is given back. Never rejects. */
-async function pressFolder($: EngineInterface): Promise<void> {
-  try {
-    const sid = await $.session.id()
-    const old = await folderNow($)
-    const now = await switchFolder($)
-    folderCache = undefined
-    if (now.kind !== old.kind) await deleteSession($, old, sid).catch(() => undefined)
-    if (!usedFolder.has(sid)) usedFolder = new Map([...usedFolder, [sid, old]]) // the next request sees the switch (a missing pick goes to auto)
-    await update($, keysView, v => ({ ...v, current: undefined, note: undefined }))
-    await refreshKeys($)
-  } catch (error) {
-    await update($, keysView, v => ({ ...v, note: `shared folder: ${reasonLine(error)}` })).catch(() => undefined)
-  }
+/** The press on the folder row, before the list redraws: the other folder for this OS user; this session's key in the old folder is given back. Rejects when the switch fails. */
+export async function switchKeysFolder($: EngineInterface): Promise<void> {
+  const sid = await $.session.id()
+  const old = await folderNow($)
+  const now = await switchFolder($)
+  folderCache = undefined
+  if (now.kind !== old.kind) await deleteSession($, old, sid).catch(() => undefined)
+  if (!usedFolder.has(sid)) usedFolder = new Map([...usedFolder, [sid, old]]) // the next request sees the switch (a missing pick goes to auto)
+  await update($, keysView, v => ({ ...v, current: undefined, note: undefined }))
 }
 
 /**
@@ -551,26 +542,30 @@ async function isHandedOver($: EngineInterface, folder: Folder, sid: string): Pr
   return isSessionEntry(entry) && entry.key === handed.key && entry.pid === handed.pid
 }
 
-/** A place on a key taken for a restart: `handOver` gives the entry to the starter (it lives across the exit), `restore` gives the place back. */
+/**
+ * A place on a key taken for a restart: `handOver` gives the entry to the starter (it lives across the exit), `restore` gives the place
+ * back. `handOver(run, turns)`: only when the marker resumes the session (`turns` over 0); a marker with none starts a new session, and
+ * a place handed over then would stay counted under the old id for as long as the starter lives.
+ */
 export type LoginPlace = {
-  handOver: (starterPid: string | undefined) => Promise<void>
+  handOver: (run: NonNullable<RestartRun>, turns: number) => Promise<void>
   restore: () => Promise<void>
 }
 
 /**
- * The entry on `label` written by this process becomes the starter's (its pid and start): a live process across the restart (Windows: the
- * lease). Best effort: with no starter pid or no start time the entry stays this process's own (the session end then removes it).
+ * The entry on `label` written by this process becomes the starter's (its pid and start, read once when the starter was found): a live
+ * process across the restart (Windows: the lease). Best effort: with no start of the starter known the entry stays this process's own
+ * (the session end then removes it), as before 1.16.0.
  */
-async function handOverTo($: EngineInterface, label: string, starterPid: string | undefined): Promise<SessionEntry | undefined> {
-  if (starterPid === undefined || !/^\d+$/.test(starterPid)) return undefined
-  const start = (await processInfo($, starterPid).catch(() => undefined))?.start
-  if (start === undefined) return undefined
+async function handOverTo($: EngineInterface, label: string, run: NonNullable<RestartRun>, turns: number): Promise<SessionEntry | undefined> {
+  const { runPid, runStart } = run
+  if (turns <= 0 || runPid === undefined || !/^\d+$/.test(runPid) || runStart === undefined) return undefined
   const f = await folderNow($)
   const sid = await $.session.id()
   const me = await selfOf($)
   const cur = await getSession($, f, sid)
   if (!isSessionEntry(cur) || cur.key !== label || cur.pid !== me.pid) return undefined // another request moved the key meanwhile
-  const next: SessionEntry = { ...cur, pid: Number(starterPid), pidStart: start, at: await $.clock.now() }
+  const next: SessionEntry = { ...cur, pid: Number(runPid), pidStart: runStart, at: await $.clock.now() }
   await putSession($, f, sid, next)
   handed = { key: label, pid: next.pid }
   return next
@@ -580,8 +575,8 @@ function loginPlace($: EngineInterface, label: string, wrote: SessionEntry | und
   armedLogin = true
   let current = wrote
   return {
-    handOver: async starterPid => {
-      current = (await handOverTo($, label, starterPid)) ?? current
+    handOver: async (run, turns) => {
+      current = (await handOverTo($, label, run, turns)) ?? current
     },
     restore: async () => {
       try {
@@ -623,17 +618,17 @@ export async function takeLoginPlace($: EngineInterface, label: string): Promise
   const wrote = await getSession($, f, sid)
   return loginPlace($, label, isSessionEntry(wrote) ? wrote : undefined, async isOurs => {
     if (!isOurs) return
-    if (isSessionEntry(before)) await putSession($, f, sid, before)
+    if (isSessionEntry(before)) await putSession($, f, sid, { ...before, at: await $.clock.now() }) // a fresh lease: the old time may be one the count takes for lapsed
     else await deleteSession($, f, sid)
   })
 }
 
-/** A place already taken (a move's `nextKey`): the same hand-over; `restore` removes it, or holds the login key again. */
+/** A place already taken (a move's `nextKey`): the same hand-over; `restore` removes it, then holds the login key again (a key login). */
 export function heldPlace($: EngineInterface, label: string): LoginPlace {
   return loginPlace($, label, undefined, async isOurs => {
+    if (isOurs) await deleteSession($, await folderNow($), await $.session.id()) // first: a refused take of the login key must not give this one back as the entry
     armedLogin = false
     if (loginHeld !== undefined) await keepLoginKey($)
-    else if (isOurs) await deleteSession($, await folderNow($), await $.session.id())
   })
 }
 
@@ -674,11 +669,13 @@ async function accountOf($: EngineInterface): Promise<string | undefined> {
 }
 
 async function markGuardedAccount($: EngineInterface): Promise<void> {
+  if (loginHeld !== undefined) return // a key login: the requests that were hidden are the key's, not the account's normal login's
   const account = await accountOf($)
   if (account !== undefined) await markGuarded($, account, await $.clock.now())
 }
 
 async function clearGuardedAccount($: EngineInterface): Promise<void> {
+  if (loginHeld !== undefined) return // as above: a key login's requests say nothing about the normal login
   const account = await accountOf($)
   if (account !== undefined) await clearGuarded($, account)
 }
@@ -707,7 +704,7 @@ export async function hasKeyWithRoom($: EngineInterface, except?: string): Promi
     if (except !== undefined) skip.add(except)
     for (const k of file.keys) if (!isFileLabel(k.label) || !(await isConfirmedHigh($, k.label))) skip.add(k.label)
     const counts = await liveCounts($, await $.session.id())
-    const cap = capOf({ keys: file.keys, readings, counts, now, exclude: base })
+    const cap = Math.min(capOf({ keys: file.keys, readings, counts, now, exclude: base }), ROOM_PER_KEY) // the notice and relogin all fill a key to 3, never the 6 of a full house
     return chooseKey({ keys: file.keys, readings, counts, now, exclude: skip }, cap) !== undefined
   } catch {
     return false
@@ -738,9 +735,10 @@ export async function markKeyOut($: EngineInterface, label: string, until?: numb
 
 /**
  * The key a key login moves to: never `from`; chosen and taken by the usual rules (stale candidates probed first). `onlyHigh` (the
- * 5% move): only a key whose reading shows 5% or more. `none`: why no key can be used.
+ * 5% move): only a key whose reading shows 5% or more. `maxCap`: the most sessions it fills a key to (relogin all: 3). `none`: why no
+ * key can be used.
  */
-export async function moveTarget($: EngineInterface, from: string, onlyHigh = false): Promise<{ label: string; keysFile: string } | { none: string }> {
+export async function moveTarget($: EngineInterface, from: string, onlyHigh = false, maxCap = MAX_PER_KEY): Promise<{ label: string; keysFile: string } | { none: string }> {
   const sid = await $.session.id()
   const file = await loadKeys($)
   if ('error' in file) return { none: file.error }
@@ -751,7 +749,7 @@ export async function moveTarget($: EngineInterface, from: string, onlyHigh = fa
     if (r?.out !== undefined) kept.push(k.label) // an out (also a passed one) with no fresh answer after it: a 200 clears it
     else if (onlyHigh && !(await isConfirmedHigh($, k.label))) kept.push(k.label)
   }
-  const next = await nextKey($, sid, file.keys, new Set([from, ...kept]))
+  const next = await nextKey($, sid, file.keys, new Set([from, ...kept]), maxCap)
   if (next === undefined || !isFileLabel(next.label)) return { none: noKeyLeft(await soonestReset($, file.keys)) }
   return { label: next.label, keysFile: await keysPath($) }
 }
@@ -802,12 +800,12 @@ export const readingView = (r: Reading | undefined, now: number, hash: string): 
   return { ...(fiveHour === undefined ? {} : { fiveHour }), ...(week === undefined ? {} : { week }), ...(others.length === 0 ? {} : { others }) }
 }
 
-async function isInUse($: EngineInterface, sid: string, label: string): Promise<boolean> {
+export async function isInUse($: EngineInterface, sid: string, label: string): Promise<boolean> {
   const entry = await getSession($, await folderNow($), sid)
   return isSessionEntry(entry) && entry.key === label
 }
 
-async function showCurrent($: EngineInterface, key: Key, reading: Reading | undefined): Promise<void> {
+export async function showCurrent($: EngineInterface, key: Key, reading: Reading | undefined): Promise<void> {
   const now = await $.clock.now()
   const hash = tokenHash(key.token)
   await update($, keysView, v => ({ ...v, current: { label: key.label, account: key.account, text: readingText(reading, now, hash), age: ageText(reading, now), reading: readingView(reading, now, hash) } }))
@@ -878,7 +876,7 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
     isGuardClearedOnce = false
     await markGuardedAccount($).catch(() => undefined) // 1.16.0: a fresh process of this account knows the guard hides its requests
     const sid = await $.session.id()
-    if (loginHeld === undefined) await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid) // 1.15.2: a key login keeps its key's place
+    if (loginHeld === undefined) await deleteSession($, await usedFolderFor($, sid), sid) // 1.15.2: a key login keeps its key's place
   } catch {
     // the state or the store refused: the next turn decides again
   }
@@ -999,295 +997,4 @@ export const isGuardedCall = (tool: string, input: unknown): boolean => {
   const path = field('path')?.replace(/\\/g, '/').replace(/\/\.\//g, '/').replace(/\/+$/, '')
   // a folder that holds a keys folder: Linux roots and homes; 1.15.0 Windows: a drive root, C:\Users, a user's home, ProgramData
   return path !== undefined && (/^(~|\/|\/home(\/[^/]+)?|~\/\.config|\/home\/[^/]+\/\.config|\/root(\/\.config)?)?$/.test(path) || /^[a-z]:(\/|\/users(\/[^/]+(\/\.config)?)?|\/programdata)?$/i.test(path))
-}
-
-// --- the list ---
-
-/** Reads the store into the list's state: the rows, this session's mode and key. Starts probes of stale keys when `isOpening`. */
-export async function refreshKeys($: EngineInterface, isOpening = false): Promise<void> {
-  try {
-    const sid = await $.session.id()
-    const mode = await modeFor($, sid)
-    const file = await loadKeys($)
-    if ('error' in file) {
-      const folder = folderView(await folderNow($))
-      await update($, keysView, v => ({ ...v, mode, rows: [], fileNote: file.error, folder }))
-      return
-    }
-    const now = await $.clock.now()
-    const f = await folderNow($)
-    const counts = await liveCounts($, sid)
-    const entry = await getSession($, f, sid)
-    const inUse = isSessionEntry(entry) ? entry.key : undefined
-    const readingsNow: Record<string, Reading | undefined> = {}
-    for (const k of file.keys) readingsNow[k.label] = await readingOf($, k.label)
-    const cap = capOf({ keys: file.keys, readings: readingsNow, counts, now, exclude: baseExclude(f, file.keys) })
-    const stale: Key[] = []
-    const rows: KeyRowView[] = []
-    for (const k of file.keys) {
-      const r = readingsNow[k.label]
-      const hash = tokenHash(k.token)
-      const out = isOut(r, now, hash)
-      const isBadLabel = f.kind === 'shared' && !isFileLabel(k.label)
-      if (isOpening && !out && !isBadLabel && (r === undefined || now - r.at > STALE_MS)) stale.push(k)
-      const count = countOf(counts, k.label)
-      const isFull = count >= cap && inUse !== k.label
-      rows.push({
-        label: k.label,
-        account: k.account,
-        text: readingText(r, now, hash),
-        reading: readingView(r, now, hash),
-        count: count + (inUse === k.label ? 1 : 0),
-        isDim: out || isFull || isBadLabel,
-        ...(isBadLabel ? { reason: BAD_LABEL } : isFull ? { reason: fullText(cap) } : out ? { reason: readingText(r, now, hash) } : {}),
-        cap,
-        isCurrent: mode.pick === k.label || (mode.auto && inUse === k.label),
-        isProbing: stale.includes(k),
-      })
-    }
-    await update($, keysView, v => ({ ...v, mode, rows, fileNote: undefined, folder: folderView(f) }))
-    if (stale.length > 0) {
-      for (const k of stale) await probe($, k)
-      await refreshKeys($)
-    }
-  } catch (error) {
-    await update($, keysView, v => ({ ...v, note: reasonLine(error) })).catch(() => undefined)
-  }
-}
-
-export async function toggleKeysList($: EngineInterface, closeOthers: () => Promise<unknown>): Promise<void> {
-  try {
-    const isOpen = (await read($, keysView)).isOpen
-    if (!isOpen) await closeOthers().catch(() => undefined)
-    await update($, keysView, v => ({ ...v, isOpen: !isOpen, note: undefined }))
-    if (!isOpen) await refreshKeys($, true)
-  } catch {
-    // a refused read or write: the list stays as it was
-  }
-}
-
-export async function closeKeysList($: EngineInterface): Promise<void> {
-  await update($, keysView, v => (v.isOpen ? { ...v, isOpen: false } : v)).catch(() => undefined)
-}
-
-async function setMode($: EngineInterface, change: (m: KeyMode) => KeyMode): Promise<void> {
-  try {
-    const sid = await $.session.id()
-    const mode = change(await modeFor($, sid))
-    await $.store.set(KEY_STORE.mode + sid, mode)
-    if (isNormal(mode)) {
-      await deleteSession($, usedFolder.get(sid) ?? (await folderNow($)), sid).catch(() => undefined)
-      await update($, keysView, v => ({ ...v, current: undefined }))
-    }
-    await refreshKeys($)
-  } catch (error) {
-    await update($, keysView, v => ({ ...v, note: reasonLine(error) })).catch(() => undefined)
-  }
-}
-
-/** `auto` on or off. Off keeps the key in use now as the pick (not an older pick that may be out, and not the normal login). */
-async function toggleAuto($: EngineInterface, guardText: string): Promise<void> {
-  if (await isHiddenNow($, guardText)) return
-  let inUse: string | undefined
-  try {
-    const entry = await getSession($, await folderNow($), await $.session.id())
-    inUse = isSessionEntry(entry) ? entry.key : undefined
-  } catch {
-    inUse = undefined
-  }
-  await setMode($, m => (m.auto ? { pick: inUse ?? m.pick, auto: false } : { ...m, auto: true }))
-}
-
-/** A key row: this session uses that key from its next request (a full key is refused under the count, not only dimmed). */
-/** Whether the key line or the key list is shown, so the 2 s tick writes the minute their reset times count down by. Never rejects. */
-export async function isKeyClockShown($: EngineInterface): Promise<boolean> {
-  const v = await read($, keysView).catch(() => undefined)
-  return v !== undefined && (v.isOpen || keyAccountText(v) !== undefined)
-}
-
-/** Whether the guard hides the requests (the state, never a module variable); a press then only says why. */
-async function isHiddenNow($: EngineInterface, guardText: string): Promise<boolean> {
-  const hidden = (await read($, keysView).catch(() => undefined))?.hidden === true
-  if (hidden) await update($, keysView, v => ({ ...v, note: guardText })).catch(() => undefined)
-  return hidden
-}
-
-async function pickKey($: EngineInterface, label: string, guardText: string): Promise<void> {
-  if (await isHiddenNow($, guardText)) return
-  try {
-    const sid = await $.session.id()
-    const file = await loadKeys($)
-    const keys = 'keys' in file ? file.keys : []
-    const taken = await takeKey($, sid, label, keys)
-    if (taken !== true) {
-      await update($, keysView, v => ({ ...v, note: `${label}: ${taken.cap === 0 ? BAD_LABEL : fullText(taken.cap)}` }))
-      await refreshKeys($)
-      return
-    }
-  } catch (error) {
-    await update($, keysView, v => ({ ...v, note: reasonLine(error) })).catch(() => undefined)
-    return
-  }
-  await setMode($, m => ({ ...m, pick: label }))
-  // 1.11.2: the account row shows the picked key at once, with its last reading, not one answer later
-  try {
-    const file = await loadKeys($)
-    const key = 'keys' in file ? file.keys.find(k => k.label === label) : undefined
-    if (key !== undefined && (await isInUse($, await $.session.id(), label))) await showCurrent($, key, await readingOf($, label))
-  } catch {
-    // the row shows it after the next answer
-  }
-}
-
-async function pressNormal($: EngineInterface, isNormalNow: boolean, startLogin: () => Promise<unknown>): Promise<void> {
-  if (isNormalNow) {
-    await startLogin().catch(() => undefined) // already on the normal login: the press logs in again, as the login button did
-    return
-  }
-  await setMode($, () => NORMAL)
-}
-
-// --- drawing ---
-
-type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
-
-export function keysButton($: EngineInterface, e: RenderEvent, isPending: boolean, closeOthers: () => Promise<unknown>) {
-  const { Button, Text } = $.ui.resolve(e)
-  return (
-    <Button key="login" label={LIST_LABEL} dimColor={isPending} onPress={() => void toggleKeysList($, closeOthers)}>
-      <Text color={LOGIN_COLOR}>{LIST_LABEL}</Text>
-    </Button>
-  )
-}
-
-/** The account line of a session on a key: `<label> · <account>` and its reading, in place of the email. */
-export function keyAccountText(v: KeysView): string | undefined {
-  if (v.hidden === true && v.login !== undefined) return `key login · ${v.login.label}${v.login.account === '' ? '' : ` · ${v.login.account}`}` // 1.16.0: the starter's key login, while the guard hides the requests
-  return v.current === undefined || isNormal(v.mode) || v.hidden === true ? undefined : `${v.current.label}${v.current.account === '' ? '' : ` · ${v.current.account}`}`
-}
-
-/** 1.16.0: the reading the account row draws: the key login's while the guard hides the requests, else the key in use's. */
-export const shownReading = (v: KeysView): KeyReadingView | undefined => (v.hidden === true && v.login !== undefined ? v.login.reading : v.current?.reading)
-
-/** The parts of a reading in the limits line's colors: the windows, an out in red, or a dim `no reading`. */
-export const readingParts = (r: KeyReadingView | undefined, now: number | null): Part[] => {
-  if (r?.out !== undefined) {
-    const until = r.out.until === undefined ? undefined : new Date(r.out.until).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-    return [{ text: r.out.reason === 'auth' ? 'out: the key was refused' : `out until ${until ?? '—'}`, isValue: true, color: CLOSE_COLOR }]
-  }
-  if (r?.fiveHour === undefined && r?.week === undefined && (r?.others ?? []).length === 0) return [{ text: 'no reading' }]
-  return windowParts(r?.fiveHour, r?.week, now, r?.others)
-}
-
-export function keyReadingLine(v: KeysView): string | undefined {
-  return v.current === undefined || isNormal(v.mode) || v.hidden === true ? undefined : `${v.current.text}${v.current.age === '' ? '' : ` (${v.current.age})`}`
-}
-
-/** A reading drawn as one Text with its values colored, as the limits line draws them (`now`: the draw's clock, null if refused). */
-export function coloredReading($: EngineInterface, e: RenderEvent, r: KeyReadingView | undefined, now: number | null, isDim = false) {
-  const { Text } = $.ui.resolve(e)
-  const parts = readingParts(r, now)
-  return <Text dimColor={isDim || (r?.fiveHour === undefined && r?.week === undefined && r?.out === undefined && (r?.others ?? []).length === 0)}>{parts.map(p => (p.isValue === undefined ? p.text : <Text color={isDim ? undefined : p.color}>{p.text}</Text>))}</Text>
-}
-
-function folderRow($: EngineInterface, e: RenderEvent, f: KeysFolderView) {
-  const { Button, Text } = $.ui.resolve(e)
-  const text = folderText(f)
-  return (
-    <Button key="keys-folder" label={text} onPress={() => void pressFolder($)}>
-      <Text color={BUTTON_COLOR}>{text}</Text>
-    </Button>
-  )
-}
-
-export const RELOGIN_LABEL = 'relogin'
-export const RELOGIN_ALL_LABEL = 'relogin all idle sessions onto keys'
-
-/** 1.16.0: what the list needs of the restart side (keys.tsx cannot import restart.tsx): the starter, the login, and the presses. */
-export type ReloginUi = {
-  hasStarter: boolean
-  isKeyLogin: boolean // this session's login is a key: the normal login row gets its relogin
-  reasonOf: (target: string, row?: KeyRowView) => string | undefined // why relogin on `target` is dim (undefined: it can be pressed)
-  press: (target: string) => Promise<void>
-  pressAll: () => Promise<void>
-}
-
-/** One `relogin` button (before a row's text): dim with a reason, a press then says the reason; else it relogs in. */
-function reloginButton($: EngineInterface, e: RenderEvent, relogin: ReloginUi, target: string, row?: KeyRowView) {
-  const { Button, Text } = $.ui.resolve(e)
-  const reason = relogin.reasonOf(target, row)
-  return (
-    <Button key={`relogin-${row === undefined ? 'normal' : `key-${target}`}`} label={RELOGIN_LABEL} dimColor={reason !== undefined} onPress={() => void (reason === undefined ? relogin.press(target) : setKeysNote($, `relogin: ${reason}`))}>
-      <Text color={reason === undefined ? BUTTON_COLOR : undefined} dimColor={reason !== undefined}>{RELOGIN_LABEL}</Text>
-    </Button>
-  )
-}
-
-export function keysList($: EngineInterface, e: RenderEvent, v: KeysView, startLogin: () => Promise<unknown>, now: number | null, relogin?: ReloginUi) {
-  const { Box, Button, Text } = $.ui.resolve(e)
-  const isNormalNow = isNormal(v.mode)
-  const isHidden = v.hidden === true
-  const guardText = guardNote(relogin?.hasStarter === true)
-  const mark = (on: boolean) => (on ? '● ' : '  ')
-  const normalButton = (
-    <Button key="keys-normal" label={`${mark(isNormalNow)}${NORMAL_ROW}`} onPress={() => void pressNormal($, isNormalNow, startLogin)}>
-      <Text color={LOGIN_COLOR}>{`${mark(isNormalNow)}${NORMAL_ROW}`}</Text>
-    </Button>
-  )
-  return (
-    <Box flexDirection="column">
-      {isHidden && <Text dimColor>{guardText}</Text>}
-      {v.folder !== undefined && folderRow($, e, v.folder)}
-      {relogin?.isKeyLogin === true ? (
-        <Box key="keys-normal-row">
-          {reloginButton($, e, relogin, 'normal')}
-          <Text>{' '}</Text>
-          {normalButton}
-        </Box>
-      ) : normalButton}
-      <Text key="keys-sep-1" dimColor>{KEYS_SEPARATOR}</Text>
-      {v.fileNote !== undefined && <Text dimColor>{v.fileNote}</Text>}
-      {v.rows.map(r => {
-        const isDim = r.isDim || isHidden
-        const isOutRow = r.reading?.out !== undefined && !isHidden // an out row is dim to press, its `out until …` stays red
-        const reason = isHidden ? undefined : r.isDim && !isOutRow ? r.reason : undefined
-        const readingLine = r.isProbing ? 'reading…' : readingParts(r.reading, now).map(p => p.text).join('')
-        const head = `${mark(r.isCurrent && !isHidden)}${r.label}${r.account === '' ? '' : ` · ${r.account}`} · `
-        const tail = ` · ${r.count}/${r.cap ?? ROOM_PER_KEY}${reason === undefined ? '' : ` (${reason})`}`
-        const rowButton = (
-          <Button
-            key={`keys-${r.label}`}
-            label={`${head}${readingLine}${tail}`}
-            dimColor={isDim}
-            onPress={() => void (isDim ? (isHidden ? isHiddenNow($, guardText) : undefined) : pickKey($, r.label, guardText))}
-          >
-            <Text dimColor={isDim}>
-              {head}
-              {r.isProbing ? <Text dimColor>reading…</Text> : coloredReading($, e, r.reading, now, isDim && !isOutRow)}
-              {tail}
-            </Text>
-          </Button>
-        )
-        return relogin === undefined ? rowButton : (
-          <Box key={`keys-row-${r.label}`}>
-            {reloginButton($, e, relogin, r.label, r)}
-            <Text>{' '}</Text>
-            {rowButton}
-          </Box>
-        )
-      })}
-      {v.fileNote === undefined && <Text key="keys-sep-2" dimColor>{KEYS_SEPARATOR}</Text>}
-      {v.fileNote === undefined && (
-        <Button key="keys-auto" label={`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`} dimColor={isHidden} onPress={() => void toggleAuto($, guardText)}>
-          <Text color={isHidden ? undefined : BUTTON_COLOR} dimColor={isHidden}>{`${mark(v.mode.auto)}${autoLabel(v.mode.auto)}`}</Text>
-        </Button>
-      )}
-      {v.fileNote === undefined && relogin !== undefined && (
-        <Button key="relogin-all" label={RELOGIN_ALL_LABEL} onPress={() => void relogin.pressAll()}>
-          <Text color={BUTTON_COLOR}>{RELOGIN_ALL_LABEL}</Text>
-        </Button>
-      )}
-      {v.note !== undefined && <Text dimColor>{v.note}</Text>}
-    </Box>
-  )
 }

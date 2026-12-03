@@ -20,9 +20,8 @@ import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeButton, wakeLabel, wakeTick } from './wake'
 import { isModelRequest } from './keys-rules'
-import {
-  closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, shownReading, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
+import { currentKeys, endKeysSession, GUARD, isGuardedCall, keysFetch, noteKeysTurn, keysTick, sawEngineRequest, setKeysInteractive, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
+import { closeKeysList, coloredReading, isKeyClockShown, keyAccountText, keysButton, keysList, readingParts, refreshKeys, shownReading } from './keys-list'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
 const rows = atom({ plugin: 'agent-models', key: 'rows' } as const, [] as AgentRow[])

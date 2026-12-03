@@ -149,8 +149,8 @@ mod never sees it).
   exit is refused. A session with no answered turn yet starts as a new one.
 - **`relogin` before `normal login`** (only in a session whose login is a key): the session comes back on the normal login. `restart
   now` in a key-login session keeps the key, as before.
-- **Dim, with the reason in the note when pressed**: no starter, a session started as `claude-as <key>` (its own token stays the
-  login), a key that is out or has no room (3 sessions, then 6), the key this session is already logged in with, a label the starter
+- **Dim, with the reason in the note when pressed**: no starter, a session whose login is its own token (`claude-as <key>`, or
+  `CLAUDE_CODE_OAUTH_TOKEN` set before Claude started: that token stays the login), a key that is out or has no room (3 sessions, then 6), the key this session is already logged in with, a label the starter
   cannot read (letters, digits, `.`, `_`, `-` only; the in-place pick of that key still works).
 - If the starter fell back to the normal login (no token for the key in the file, or no `jq`), the new session says `relogin on <label>
   failed: the starter read no token for it (jq, the keys file) — on the normal login`.
@@ -159,11 +159,16 @@ mod never sees it).
   only this OS user's sessions do). A session acts on it within 10 minutes, once, when it is on the normal login behind the guard
   (the mod saw the guard hide its requests, or an earlier process of that account did), has the starter, is not a `-p` run and is
   quiet (no turn, no agent, no background command, no draft). It restarts on a key with 5% or more left by the usual rules, at
-  most 3 per key. A request older than 10 minutes, or written before the session started, does nothing. No key with room: it says so once.
+  most 3 per key (never the 6 of a full house). A request older than 10 minutes, or written before the session started, does nothing.
+  No key with room: it says so once. An error is told once for the request.
 - **A low-limit notice**: every 10 minutes, with another key at 5% or more, a key login under 5% left with `auto` off says `login
   <label> has under 5% left — press relogin on a key with room` (with `auto` on the 5% move already restarts it), and so does a
   normal login the guard hides, once its 5-hour or weekly window is under 5% (its limits are fetched when the last fetch is over 10
-  minutes old). Told once per login until it went back over 5%.
+  minutes old); only with the starter, since the notice points to a button that needs it, and only when a key has room (3). Told once
+  per login until it went back over 5%.
+- One restart runs at a time: the `restart` button, `relogin`, `relogin all`, the 5% move, a limit move and the automatic version
+  restart share one claim, and a press while another runs says so. A turn that starts after the key's place was taken stops the exit
+  and gives the place back.
 
 ### Long-lived keys (1.11.0)
 

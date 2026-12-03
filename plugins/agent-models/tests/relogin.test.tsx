@@ -4,11 +4,13 @@
 import { expect, test } from 'claude-code/testing'
 
 import { claimRestartPath } from '../hooks/auto-restart'
-import { GUARD_HIDDEN, GUARD_HIDDEN_STARTER, keepLoginKey, keyAccountText, keysTick, noteKeysTurn, sawEngineRequest, shownReading, startKeysTurn, takeLoginPlace, endKeysSession } from '../hooks/keys'
+import { GUARD_HIDDEN, GUARD_HIDDEN_STARTER, keepLoginKey, keysTick, noteKeysTurn, sawEngineRequest, startKeysTurn, takeLoginPlace, endKeysSession } from '../hooks/keys'
+import { keyAccountText, shownReading } from '../hooks/keys-list'
 import { tokenHash } from '../hooks/keys-rules'
 import { isFileLabel, liveCounts } from '../hooks/keys-store'
-import { AFTER_TURN_RELOGIN, ANOTHER_RESTART, AS_TOKEN, NO_STARTER_RELOGIN, agentsEnd, alreadyOn, pressRelogin, reloginReason } from '../hooks/relogin'
-import { NORMAL_TARGET, currentRestart, pressRestart, reloginFailedText, setRestartBusy, setRestartInteractive } from '../hooks/restart'
+import { NORMAL_TARGET } from '../hooks/keys-rules'
+import { ANOTHER_RESTART, AS_TOKEN, NO_STARTER_RELOGIN, agentsEnd, alreadyOn, pressRelogin, reloginReason } from '../hooks/relogin'
+import { AFTER_TURN_RELOGIN, currentRestart, pressRestart, reloginFailedText, setRestartBusy, setRestartInteractive } from '../hooks/restart'
 import type { KeyRowView } from '../types'
 import { keysWorld, spin } from './keys-fixtures'
 import { fresh, keyLoginWorld, markerOf, MARKER, SID, sessionEntry, STARTER_START, worldOf, reading } from './relogin-fixtures'
@@ -234,6 +236,40 @@ test('RL3c the normal login row shows relogin only in a session whose login is a
   expect((await ui.find({ type: 'Button', key: 'relogin-normal' }))?.props.dimColor).toBe(false)
   expect((await ui.find({ type: 'Button', key: 'relogin-key-k1' }))?.props.dimColor).toBe(true) // its own login key
   expect((await ui.find({ type: 'Button', key: 'relogin-key-k2' }))?.props.dimColor).toBe(false)
+  await ui.unmount()
+})
+
+test('RL3d the normal row\'s relogin button, pressed through the real list in a key-login session, writes a marker with no login and ends the session', async ($, on) => {
+  const w = keysWorld(on)
+  const written = new Map<string, string>()
+  const commands: string[] = []
+  on('fs.write', (_, e) => {
+    written.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('command.run', (_, e) => {
+    commands.push(e.command)
+    return { text: '' }
+  })
+  on('session.root', () => ({ value: '/work/repo' }))
+  on('session.turns', () => ({ value: 3 }))
+  on('state.get', RESTART_REF, async (_, e, next) => {
+    const answer = await next(e)
+    return { value: { value: { run: 'abcdef0123456789', runPid: '777', loginKey: 'k1' }, version: answer.value?.version ?? 0 } }
+  })
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'login' })
+  await spin()
+  await ui.redraw()
+  await ui.press({ key: 'relogin-normal' })
+  await spin()
+  expect(w.toasts).toEqual(['relogin: the session ends and comes back on the normal login']) // no refusal of a key named "normal"
+  expect(commands).toEqual(['exit'])
+  const markers = [...written.entries()].filter(([p]) => p.endsWith('/restart/abcdef0123456789.json'))
+  expect(markers).toHaveLength(1)
+  const marker = JSON.parse(markers[0]?.[1] ?? '{}') as Record<string, unknown>
+  expect(marker).toMatchObject({ sessionId: 'sess-1', turns: 3 })
+  expect(marker.login).toBeUndefined() // never the label "normal": the starter would look for a key of that name
   await ui.unmount()
 })
 

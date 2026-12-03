@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { endKeysSession, keyAccountText, keysFetch, NORMAL_FALLBACK, readingParts, readingView, setKeysInteractive } from '../hooks/keys'
+import { endKeysSession, keysFetch, NORMAL_FALLBACK, readingView, setKeysInteractive } from '../hooks/keys'
+import { keyAccountText, readingParts } from '../hooks/keys-list'
 import { isWorthWriting, mergeOther, otherName, otherWindowsOf, parseKeys, tokenHash } from '../hooks/keys-rules'
 import { apiAnswer, engineRequest, entry, keysWorld, mode, MODEL_URL, modOf, reading, spin } from './keys-fixtures'
 
