@@ -13,7 +13,7 @@ import { ANOTHER_RESTART, AS_TOKEN, NO_STARTER_RELOGIN, agentsEnd, alreadyOn, pr
 import { AFTER_TURN_RELOGIN, currentRestart, pressRestart, reloginFailedText, setRestartBusy, setRestartInteractive } from '../hooks/restart'
 import type { KeyRowView } from '../types'
 import { keysWorld, spin } from './keys-fixtures'
-import { fresh, keyLoginWorld, markerOf, MARKER, SID, sessionEntry, STARTER_START, worldOf, reading } from './relogin-fixtures'
+import { fresh, keyLoginWorld, markerOf, MARKER, OLD_RUN, RUN, SID, sessionEntry, STARTER_START, worldOf, reading } from './relogin-fixtures'
 
 const row = (label: string, extra: Partial<KeyRowView> = {}): KeyRowView => ({ label, account: '', text: '', count: 0, isDim: false, isCurrent: false, isProbing: false, ...extra })
 const entryOf = (pid: number, key: string, pidStart: string) => ({ pid, pidStart, key, at: 10_000_000 })
@@ -28,7 +28,7 @@ test('RL1 a relogin on a key: the marker names the key with no goOn; before the 
   expect(markerOf(w).goOn).toBeUndefined()
   expect(JSON.stringify(markerOf(w))).not.toContain('tok-')
   expect(w.atExit[0]).toMatchObject({ key: 'k1', pid: 777, pidStart: STARTER_START }) // the starter lives across the restart: /proc keeps the place
-  expect(w.store.get(`relogin/want/${SID}`)).toBe('k1')
+  expect(w.store.get(`relogin/want/${RUN}`)).toBe('k1')
   await endKeysSession($, SID, 'other') // the session end after the exit
   expect(sessionEntry(w)).toMatchObject({ key: 'k1', pid: 777 })
   expect(await liveCounts($, personal, 'another-session')).toEqual({ k1: 1 }) // still counted for the others
@@ -42,7 +42,7 @@ test('RL1b a refused exit, or a throw after the take, empties the marker, gives 
   expect(refused.commands).toEqual([])
   expect(markerOf(refused)).toEqual({}) // the starter takes an emptied marker for none
   expect(sessionEntry(refused)).toEqual(entryOf(4242, 'k4', '4242s'))
-  expect(refused.store.has(`relogin/want/${SID}`)).toBe(false)
+  expect(refused.store.has(`relogin/want/${RUN}`)).toBe(false)
   expect(refused.toasts.some(t => t.startsWith('restart: the exit was refused'))).toBe(true)
 
   const thrown = worldOf({ failWrite: p => p === MARKER })
@@ -50,7 +50,7 @@ test('RL1b a refused exit, or a throw after the take, empties the marker, gives 
   await pressRelogin($t, 'k1')
   expect(thrown.commands).toEqual([])
   expect(sessionEntry(thrown)).toBeUndefined() // the session had none: the take is removed
-  expect(thrown.store.has(`relogin/want/${SID}`)).toBe(false)
+  expect(thrown.store.has(`relogin/want/${RUN}`)).toBe(false)
   expect(thrown.toasts.some(t => t.startsWith('relogin: '))).toBe(true)
 })
 
@@ -184,7 +184,7 @@ test('RL3 in a key-login session the normal login relogin writes a marker with n
   expect(marker.login).toBeUndefined()
   expect(marker.keysFile).toBeUndefined()
   expect(marker.goOn).toBeUndefined()
-  expect(w.store.get(`relogin/want/${SID}`)).toBe(NORMAL_TARGET)
+  expect(w.store.get(`relogin/want/${RUN}`)).toBe(NORMAL_TARGET)
   await endKeysSession($, SID, 'other')
   expect(sessionEntry(w)).toBeUndefined() // nothing was handed over: the place on k4 goes with the session
 })
@@ -322,26 +322,29 @@ test('RL4 the guard note points to relogin: with the starter "press relogin on a
 test('RL5 a starter that fell back to the normal login: the new process says the relogin failed and drops the handed-over entry; a login that matches says nothing', async () => {
   const fell = worldOf()
   fell.env.set('AGENT_MODELS_RESUMED', SID)
-  fell.store.set(`relogin/want/${SID}`, 'k4')
+  fell.env.set('AGENT_MODELS_PREV_RUN', OLD_RUN)
+  fell.store.set(`relogin/want/${OLD_RUN}`, 'k4')
   fell.store.set(`keys/session/${SID}`, entryOf(777, 'k4', STARTER_START)) // the place handed to the starter
   await fresh(fell)
   expect(fell.toasts).toContain(reloginFailedText('k4', undefined))
   expect(reloginFailedText('k4', undefined)).toBe('relogin on k4 failed: the starter read no token for it (jq, the keys file) — on the normal login')
-  expect(fell.store.has(`relogin/want/${SID}`)).toBe(false) // removed either way
+  expect(fell.store.has(`relogin/want/${OLD_RUN}`)).toBe(false) // removed either way
   expect(sessionEntry(fell)).toBeUndefined()
 
   const ok = keyLoginWorld()
-  ok.store.set(`relogin/want/${SID}`, 'k4')
+  ok.env.set('AGENT_MODELS_PREV_RUN', OLD_RUN)
+  ok.store.set(`relogin/want/${OLD_RUN}`, 'k4')
   await fresh(ok)
   expect(ok.toasts.some(t => t.includes('failed'))).toBe(false)
-  expect(ok.store.has(`relogin/want/${SID}`)).toBe(false)
+  expect(ok.store.has(`relogin/want/${OLD_RUN}`)).toBe(false)
 
   const back = worldOf()
   back.env.set('AGENT_MODELS_RESUMED', SID)
-  back.store.set(`relogin/want/${SID}`, NORMAL_TARGET)
+  back.env.set('AGENT_MODELS_PREV_RUN', OLD_RUN)
+  back.store.set(`relogin/want/${OLD_RUN}`, NORMAL_TARGET)
   await fresh(back)
   expect(back.toasts.some(t => t.includes('failed'))).toBe(false) // back on the normal login, as asked
-  expect(back.store.has(`relogin/want/${SID}`)).toBe(false)
+  expect(back.store.has(`relogin/want/${OLD_RUN}`)).toBe(false)
 })
 
 test('AR1 the account row of a hidden key login says "key login · <label> · <account>" and draws that key\'s reading', async () => {

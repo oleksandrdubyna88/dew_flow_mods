@@ -27,7 +27,7 @@ export const AFTER_TURN_RELOGIN = 'relogin: a turn runs — press again when it 
 export const anotherRestart = (who: string): string => `${who}: another restart is running or waiting — press again in a moment` // 1.16.0: the claim of the restart paths is taken
 export const RESTART_NOW_ROW = 'restart now' // 1.15.0: the first row of the restart ▾ list with the starter
 export const CONTINUE_TEXT = 'продолжай автономно' // 1.15.1, the owner: sent once after a restart on a key
-const WANT = 'relogin/want/' // 1.16.0: per session id, what the last relogin asked for (the new process compares it with the login it got)
+const WANT = 'relogin/want/' // 1.16.0: per run id, what the relogin of that run asked for (the next process, whose previous run it is, compares it with the login it got)
 export const agentsRunning = (n: number): string => `restart ends ${n} running agent${n === 1 ? '' : 's'} — press restart now again within 10 s`
 const CHECK_TICKS = 30 // the 2 s tick: a check every minute, counted without asking the clock
 const CONFIRM_MS = 10_000
@@ -129,8 +129,8 @@ export async function detectStarter($: EngineInterface): Promise<void> {
             note($, await restoredText($, resumed)) // the parent check proves the starter: its id is trusted
             await dropForeignEntry($) // 1.16.0: a place handed to the starter belongs to no session on the normal login (a move that fell back)
           }
-          await noteReloginResult($, resumed, isLoginKey ? loginKey : undefined) // 1.16.0: did the relogin that asked for this restart get its login?
         }
+        if (prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) && isInteractive) await noteReloginResult($, prev, isLoginKey ? loginKey : undefined) // 1.16.0: did the relogin of the run before get its login? (also a new session: a restart with no turn)
       }
     } catch (error) {
       starterProblem = `restart: the starter could not be checked (${reasonLine(error)})` // a starter is there: say why it is not used
@@ -148,11 +148,11 @@ export const reloginFailedText = (want: string, got: string | undefined): string
     : `relogin ${want === NORMAL_TARGET ? 'to the normal login' : `on ${want}`} failed: the session came back on key ${got}`
 
 /** 1.16.0: the new process after a relogin: the entry of its request is removed; a login other than the asked one is told (a starter that fell back). Never rejects. */
-async function noteReloginResult($: EngineInterface, sid: string, loginKey: string | undefined): Promise<void> {
+async function noteReloginResult($: EngineInterface, prev: string, loginKey: string | undefined): Promise<void> {
   try {
-    const want = await $.store.get(`${WANT}${sid}`)
+    const want = await $.store.get(`${WANT}${prev}`)
     if (typeof want !== 'string') return
-    await $.store.delete(`${WANT}${sid}`)
+    await $.store.delete(`${WANT}${prev}`)
     if (want === NORMAL_TARGET ? loginKey === undefined : loginKey === want) return
     note($, reloginFailedText(want, loginKey))
   } catch {
@@ -352,16 +352,14 @@ export async function setReloginConfirm($: EngineInterface, confirm: { until: nu
 
 /**
  * 1.16.0: restart this session with `target` as its login: a key label, or `normal`. The marker (never `goOn`), the `relogin/want`
- * entry, and the exit. A key's place is taken first and handed to the starter, so it counts across the exit. On any throw or a
+ * entry (by this run's id: the next process finds it by its previous run), and the exit. A key's place is taken first and handed to the starter, so it counts across the exit. On any throw or a
  * refused exit the marker is emptied, the place is given back and the entry removed. False when nothing ended (the reason is told).
  */
 export async function reloginTo($: EngineInterface, run: NonNullable<RestartRun>, target: string, text: string): Promise<boolean> {
   let place: LoginPlace | undefined
   let prepared: PreparedRestart | undefined
   let isEnded = false
-  let sid: string | undefined
   try {
-    sid = await $.session.id()
     const now = await $.clock.now()
     if (target === NORMAL_TARGET) prepared = await prepareRestart($, run.run, now)
     else {
@@ -373,7 +371,7 @@ export async function reloginTo($: EngineInterface, run: NonNullable<RestartRun>
       place = taken
       prepared = await prepareRestart($, run.run, now, { label: target, keysFile: await currentKeysFile($) })
     }
-    if (prepared.turns > 0) await $.store.set(`${WANT}${sid}`, target) // a session with no turn comes back as a new one: nothing would read it
+    await $.store.set(`${WANT}${run.run}`, target) // by the run: a session with no turn comes back as a new one, the next process still finds it by its previous run
     await $.fs.write(prepared.path, prepared.text) // written before the exit: the gap to it is the hand-over
     if (place !== undefined) await place.handOver(run, prepared.turns) // before the last look at the turn
     if (isBusy) {
@@ -388,7 +386,7 @@ export async function reloginTo($: EngineInterface, run: NonNullable<RestartRun>
   } finally {
     if (!isEnded) {
       if (prepared !== undefined) await $.fs.write(prepared.path, '{}').catch(() => undefined) // the starter takes an emptied marker for none
-      if (sid !== undefined) await $.store.delete(`${WANT}${sid}`).catch(() => undefined)
+      await $.store.delete(`${WANT}${run.run}`).catch(() => undefined)
       await place?.restore()
     }
   }

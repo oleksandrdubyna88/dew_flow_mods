@@ -748,9 +748,10 @@ export async function moveTarget($: EngineInterface, from: string, onlyHigh = fa
     const r = await readingOf($, k.label).catch(() => undefined)
     if (r?.out !== undefined) kept.push(k.label) // an out (also a passed one) with no fresh answer after it: a 200 clears it
     else if (onlyHigh && !(await isConfirmedHigh($, k.label))) kept.push(k.label)
+    if (!isFileLabel(k.label)) kept.push(k.label) // a label the starter cannot read: never taken (its place would stay with nobody)
   }
   const next = await nextKey($, sid, file.keys, new Set([from, ...kept]), maxCap)
-  if (next === undefined || !isFileLabel(next.label)) return { none: noKeyLeft(await soonestReset($, file.keys)) }
+  if (next === undefined) return { none: noKeyLeft(await soonestReset($, file.keys)) }
   return { label: next.label, keysFile: await keysPath($) }
 }
 

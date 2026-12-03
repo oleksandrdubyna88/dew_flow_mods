@@ -6,8 +6,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import { RELOGIN_ALL_NO_ROOM, autoSoonText, autoTick, claimRestartPath, limitStop, noteStop, noteTurnEnd, reloginAllFailedText } from '../hooks/auto-restart'
-import { endKeysSession, noteKeysTurn, sawEngineRequest, startKeysTurn } from '../hooks/keys'
-import { AFTER_TURN_RELOGIN, AUTO_KEY, anotherRestart, pressRestart, setRestartBusy } from '../hooks/restart'
+import { endKeysSession, moveTarget, noteKeysTurn, sawEngineRequest, startKeysTurn } from '../hooks/keys'
+import { AFTER_TURN_RELOGIN, AUTO_KEY, anotherRestart, pressRestart, reloginFailedText, setRestartBusy } from '../hooks/restart'
 import { AS_TOKEN, pressRelogin } from '../hooks/relogin'
 import { ACCOUNT, KEYS_FILE, MARKER, RUN, SHARED_DIR, SID, fresh, keyLoginWorld, markerOf, reading, sessionEntry, statOf, useShared, worldOf } from './relogin-fixtures'
 import type { World } from './relogin-fixtures'
@@ -15,7 +15,7 @@ import type { World } from './relogin-fixtures'
 type Mod = Awaited<ReturnType<typeof fresh>>
 const ID = '0123456789abcdef'
 const GUARDED = `keys/guarded/${ACCOUNT}`
-const WANT = `relogin/want/${SID}`
+const WANT = `relogin/want/${RUN}`
 const TICKS = 5 // relogin all: a look every 10 s (2 s ticks)
 const LOW_TICKS = 300 // the 5% move and the notice: a look every 10 minutes
 const FOUR = [{ label: 'k1', account: 'a@x', token: 'tok-one' }, { label: 'k2', account: 'c@x', token: 'tok-two' }, { label: 'k3', account: 'd@x', token: 'tok-three' }, { label: 'k4', account: 'b@x', token: 'tok-four' }]
@@ -116,13 +116,12 @@ test('RV1c the limit move of a session with no turn yet hands nothing over', asy
   expect(sessionEntry(w)).toBeUndefined()
 })
 
-test('RV1b a relogin by hand of a session with no turn: no relogin request is left for the new session, and the session end removes the entry', async () => {
+test('RV1b a relogin by hand of a session with no turn hands nothing over: the session end removes the entry', async () => {
   const w = worldOf({ turns: 0 })
   const $ = await fresh(w)
   await pressRelogin($, 'k1')
   expect(w.commands).toEqual(['exit'])
   expect(markerOf(w)).toMatchObject({ login: 'k1', turns: 0 })
-  expect(w.store.has(WANT)).toBe(false) // the new session has another id: nothing would ever read the request
   await endKeysSession($, SID, 'other')
   expect(sessionEntry(w)).toBeUndefined()
 })
@@ -334,4 +333,41 @@ test('RV11 a request file over 1 KiB is skipped; the same request in a small fil
 
 test('RV12 the message of a login by its own token says how it got the token', () => {
   expect(AS_TOKEN).toBe("this session's login is its own token (claude-as, or CLAUDE_CODE_OAUTH_TOKEN set before Claude started)")
+})
+
+test('RV13 a label the starter cannot read is never taken by a move: the usable key with less left is chosen and no entry stays on the other', async () => {
+  const w = worldOf()
+  w.files.set(KEYS_FILE, JSON.stringify([{ label: 'my key', account: 'a@x', token: 'tok-a' }, { label: 'k2', account: 'b@x', token: 'tok-b' }]))
+  reading(w, 'my key', 1) // the most left
+  reading(w, 'k2', 50)
+  const $ = await fresh(w)
+  const moved = await moveTarget($, '')
+  expect(moved).toMatchObject({ label: 'k2' })
+  expect(sessionEntry(w)).toMatchObject({ key: 'k2' })
+  expect([...w.store.values()].some(v => (v as { key?: string } | undefined)?.key === 'my key')).toBe(false)
+})
+
+test('RV14 a relogin of a session with no turn that the starter turned into the normal login: the next process (a new session) tells the failure, and the request is removed', async () => {
+  const w = worldOf({ turns: 0 })
+  const $ = await fresh(w)
+  await pressRelogin($, 'k1')
+  expect(w.commands).toEqual(['exit'])
+  expect(w.store.get(WANT)).toBe('k1') // keyed by this run: the new session has another id
+  w.env.set('AGENT_MODELS_RUN', 'fedcba9876543210') // the next launch: a new run, the old one as its previous, no resumed session, no login key
+  w.env.set('AGENT_MODELS_RUN_PID', '777')
+  w.env.set('AGENT_MODELS_PREV_RUN', RUN)
+  await fresh(w)
+  expect(w.toasts).toContain(reloginFailedText('k1', undefined))
+  expect(w.store.has(WANT)).toBe(false)
+})
+
+test('RV15 a request file is read with a bound: 2 KiB is ignored although stat says it is small', async () => {
+  const path = `${SHARED_DIR}/state/relogin-all.json`
+  const w = guarded()
+  useShared(w)
+  const $ = await start(w)
+  w.files.set(path, `${JSON.stringify({ id: ID, at: w.now - 5_000, user: 'ann' })}${' '.repeat(2000)}`)
+  w.statSizes = { [path]: 80 } // a group member swapped the file after the stat
+  await looks($)
+  expect(w.commands).toEqual([])
 })

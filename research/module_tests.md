@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 674 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 677 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -131,7 +131,8 @@ list's own draws go through the real band.
   a refused exit writes the earlier entry back with a fresh lease, RV5; a key login's moved entry is removed before its own key is taken
   again, RV6; the restart button and the version restart take the same claim as the other restart paths, RV7-RV7b; the notice needs the
   starter, RV8; a key login never sets or clears the account's guarded mark, RV9-RV9b; an error of relogin all is told once for its
-  request, RV10; a request file over 1 KiB is skipped, RV11; the message of a login by its own token, RV12.
+  request, RV10; a request file over 1 KiB is skipped, RV11; the message of a login by its own token, RV12. The second code round: a move never takes a label the starter cannot read, so a usable key is chosen and no
+  entry is left on the other (RV13); the relogin's request is kept by the run id, so the next process of a session with no turn (a new session) tells a starter's fallback (RV14); the request file is read with a bound of 1 KiB, so a file swapped in after the stat is ignored (RV15).
 - S5 (`tools/claude-run.test.mjs`, a fake `claude`): a relogin marker restarts the child on that key's token with
   `AGENT_MODELS_LOGIN_KEY` and no continue prompt, a second one moves it to another key, the marker without `login` brings the
   normal login back; the token is never printed or an argument.

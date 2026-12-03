@@ -12,6 +12,7 @@ import { detectStarter, setRestartBusy, setRestartInteractive } from '../hooks/r
 export const HOME = '/home/u'
 export const RUN = '0123456789abcdef'
 export const SID = 'sess-l'
+export const OLD_RUN = '1111111111111111' // the run id of the launch before (AGENT_MODELS_PREV_RUN of a restart)
 export const KEYS_FILE = `${HOME}/.config/claude-tokens/keys.json`
 export const SHARED_DIR = '/home/claude-keys'
 export const MARKER = `/run/user/1000/agent-models/restart/${RUN}.json`
@@ -37,6 +38,7 @@ export type World = {
   limitsFetches: number
   limitsLeft: { fiveHour: number; week: number }
   turns: number
+  statSizes?: Record<string, number> // a size `fs.stat` reports for a path, whatever its text
   onPrompt?: () => void // called at each read of the prompt box (the last check of a restart path)
 }
 
@@ -132,12 +134,16 @@ export const modOf = (w: World): EngineInterface => {
     store: { get: async (k: string) => w.store.get(k), set: async (k: string, v: unknown) => void w.store.set(k, JSON.parse(JSON.stringify(v)) as unknown), delete: async (k: string) => void w.store.delete(k), keys: async () => [...w.store.keys()] },
     http: { fetch: async (url: string) => answerOf(url, w) },
     fs: {
-      read: async (p: string) => (w.files.has(p) ? (w.files.get(p) as string) : Promise.reject(new Error('ENOENT: no such file'))),
+      read: async (p: string, o?: { offset?: number; length?: number }) => {
+        if (!w.files.has(p)) return Promise.reject(new Error('ENOENT: no such file'))
+        const text = w.files.get(p) as string
+        return o?.length === undefined ? text : text.slice(o.offset ?? 0, (o.offset ?? 0) + o.length)
+      },
       write: async (p: string, text: string) => {
         if (w.failWrite(p)) throw new Error('the write was refused')
         w.files.set(p, text)
       },
-      stat: async (p: string) => (w.files.has(p) ? { kind: 'file', size: (w.files.get(p) as string).length, mtimeMs: 1, isLink: false } : Promise.reject(new Error('ENOENT'))),
+      stat: async (p: string) => (w.files.has(p) ? { kind: 'file', size: w.statSizes?.[p] ?? (w.files.get(p) as string).length, mtimeMs: 1, isLink: false } : Promise.reject(new Error('ENOENT'))),
       exists: async (p: string) => w.files.has(p),
       list: async (dir: string) => listing(dir),
     },

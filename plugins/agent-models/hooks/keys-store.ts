@@ -349,7 +349,13 @@ const reloginAllPath = (f: Folder): string => `${stateOf(f.dir)}/${RELOGIN_ALL_F
 /** The request file when it is small (any user of the shared folder can write it); a missing, large or unreadable one is none. */
 async function readRequestFile($: EngineInterface, path: string): Promise<unknown> {
   const st = await $.fs.stat(path).catch(() => undefined)
-  return st === undefined || st.size > RELOGIN_REQUEST_MAX ? undefined : readJson($, path)
+  if (st === undefined || st.size > RELOGIN_REQUEST_MAX) return undefined // the cheap first look
+  try {
+    const text = String(await $.fs.read(path, { offset: 0, length: RELOGIN_REQUEST_MAX + 1 })) // the bound that holds: a file swapped in after the stat is cut here
+    return text.length > RELOGIN_REQUEST_MAX ? undefined : (JSON.parse(text) as unknown)
+  } catch {
+    return undefined // missing, unreadable or broken: none
+  }
 }
 
 /** The request in the folder this OS user uses; undefined when there is none, or it is not a well-formed one. */
