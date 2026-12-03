@@ -1,7 +1,6 @@
 # PLAN — agent-models mod 1.16.1: relogin works on keys named by an email
 
-> Status: **implemented on branch fix/agent-models-1-16-1-email-labels, in review (PR #39), 2026-12-03.** The EL tests are in a
-> new `tests/email-labels.test.tsx`. Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`,
+> Status: **plan only, 2026-12-03** (the code is in review on PR #39; the EL tests are in a new `tests/email-labels.test.tsx`). Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`,
 > `bin/claude-run.sh`, `bin/claude-run.ps1`, `hooks/notes.ts`, version 1.16.1, tests), `tools/claude-run.test.mjs`,
 > `tools/claude-run-ps1.test.mjs`, `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `a11debe` (1.16.0).
 
