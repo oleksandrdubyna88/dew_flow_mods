@@ -96,7 +96,7 @@ the toast of the engine's rejection, and the target of a row is tested on `quest
 R4 (`tests/account-retry.test.tsx`, "a timer a draw started was refused…") was a flake: a period moved on before the timer asked
 for it fired nothing. Since 1.11.2 the test waits for the timer (`untilPeriod`) before each period; ten runs in a row were green.
 
-1.16.0 (relogin; plan `research/PLAN_agent_models_1_16_0.md`, from `todo/` once done) adds these flows. Their world is `tests/relogin-fixtures.tsx`
+1.16.0 (relogin; plan `research/PLAN_agent_models_1_16_0.md`) adds these flows. Their world is `tests/relogin-fixtures.tsx`
 (a fake `$` over a small file system and store, the starter as this Claude's parent, two keys, the usage and model endpoints); the
 list's own draws go through the real band.
 - A relogin on a key, RL1-RL1d (`tests/relogin.test.tsx`): the marker names the key with no `goOn`; the entry is on that key with
