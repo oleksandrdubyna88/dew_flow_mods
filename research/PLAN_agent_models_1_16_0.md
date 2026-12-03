@@ -1,13 +1,19 @@
 # PLAN — agent-models mod 1.16.0: relogin on a key by hand, one press for all idle sessions, a low-limit notice
 
-> Status: **plan only, nothing implemented yet, 2026-12-03.** Scope: `plugins/agent-models/` (`hooks/keys.tsx`, `hooks/keys-store.ts`,
+> Status: **IMPLEMENTED, 2026-12-03.** Released as 1.16.0 on 2026-12-03 (PR #36, `b951173`; the conventions pin #37; tag
+> `agent-models--v1.16.0` = `a11debe`). Installed on 2026-12-03 on AI1 and AI2 (root, dev2, dev3), WSL and Windows. Deviations: the
+> key list drawing moved from `hooks/keys.tsx` to a new `hooks/keys-list.tsx` (no behaviour change, keys.tsx was over the size
+> limit) and the presses live in a new `hooks/relogin.tsx`; `bin/` unchanged, as planned; the release needed the pin bump #37 (the
+> pin check went red on main after #36). CI: the starter test S1 failed once on the PR (run 47124913590, attempt 1) and passed on
+> the re-run; the cause is a test bug, not this change (`todo/README.md`, follow-ups). The load flake L5 (`account.test.tsx`, a
+> 10 s budget) failed in some full local runs under load and passes alone. Owner checks 1-3: open. Scope: `plugins/agent-models/` (`hooks/keys.tsx`, `hooks/keys-store.ts`,
 > `hooks/restart.tsx`, `hooks/auto-restart.tsx`, `hooks/register.tsx`, `hooks/limits.tsx`, `hooks/notes.ts`, `types/index.d.ts`,
 > version 1.16.0, the mod's tests), `README.md`, `research/module_tests.md`, `tools/claude-run.test.mjs`, `todo/README.md`. Parent:
 > the mod at `22274ee` (1.15.6).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-03 · by owner · state: open
+> Epoch 1 · approved 2026-12-03 · by owner · state: closed
 
   (The owner asked for the relogin button and, after the consultants' ideas, chose all three extras: the low-limit notice, the
   login source in the account row, and "relogin all idle sessions", spread over keys, for all 3 OS users (2026-12-03).)
