@@ -108,7 +108,7 @@ test('B1 started by the starter: the run id is kept, both variables leave; a pre
   const w = worldOf()
   const $ = modOf(w)
   await detectStarter($)
-  expect((await currentRestart($)).run).toEqual({ run: RUN })
+  expect((await currentRestart($)).run).toEqual({ run: RUN, runPid: '777' })
   expect(w.env.has('AGENT_MODELS_RUN')).toBe(false)
   expect(w.env.has('AGENT_MODELS_RUN_PID')).toBe(false)
   await pressRestart($)
@@ -258,7 +258,7 @@ test('P4 on Claude Code 2.1.334, which refuses the mod\'s $.fs read of its own /
   } as unknown as EngineInterface
   await detectStarter($)
   expect(cats).toEqual([['cat', '/proc/4242/stat']])
-  expect((await currentRestart($)).run).toEqual({ run: RUN })
+  expect((await currentRestart($)).run).toEqual({ run: RUN, runPid: '777' })
   await pressRestart($)
   expect(w.toasts.join('\n')).not.toContain('the starter could not be checked')
   expect(w.writes.at(-1)?.path.endsWith(`/agent-models/restart/${RUN}.json`)).toBe(true) // the folder is the module's cached runtime dir

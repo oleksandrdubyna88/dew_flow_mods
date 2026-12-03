@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 622 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 652 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -95,6 +95,38 @@ the toast of the engine's rejection, and the target of a row is tested on `quest
 
 R4 (`tests/account-retry.test.tsx`, "a timer a draw started was refused…") was a flake: a period moved on before the timer asked
 for it fired nothing. Since 1.11.2 the test waits for the timer (`untilPeriod`) before each period; ten runs in a row were green.
+
+1.16.0 (relogin; plan `research/PLAN_agent_models_1_16_0.md`, from `todo/` once done) adds these flows. Their world is `tests/relogin-fixtures.tsx`
+(a fake `$` over a small file system and store, the starter as this Claude's parent, two keys, the usage and model endpoints); the
+list's own draws go through the real band.
+- A relogin on a key, RL1-RL1d (`tests/relogin.test.tsx`): the marker names the key with no `goOn`; the entry is on that key with
+  the starter's pid and start before the exit and still counted for other sessions after the session end; a refused exit or a throw
+  after the take empties the marker, puts the earlier entry back and removes the request; `keepLoginKey` does not run while a
+  relogin is armed, and `restore` leaves an entry it did not write; an out key and a full key give their reason and write nothing.
+- The checks, RL2-RL2d: no starter, a `-p` run, a running turn, running agents (the same key again within 10 s ends them, another
+  key asks again, a lapsed confirmation asks again), another restart path busy, `claude-as` (a key login's own token is no
+  `claude-as`), the dim reasons (out, full, the current login key by the login and not by `isCurrent`, a label the starter cannot
+  read: only relogin is dim, the in-place pick still works), and `restart now` in a key-login session keeps the key.
+- Back to the normal login, RL3-RL3c: a marker with no `login`, the entry removed at the session end, a refused exit keeps it; the
+  button is shown only in a key-login session; every key row has one, dim without the starter with the reason in the note.
+- The guard note, RL4: both texts, and relogin is not dim while the guard hides the requests. A starter that fell back, RL5: the
+  new process says the relogin failed and drops the handed-over entry; a login that matches, or the normal login as asked, says nothing.
+- The account row of a hidden key login, AR1: `key login · <label> · <account>` and that key's reading; not hidden: no change.
+- The low-limit notice, LN1-LN1e (`tests/relogin-notice.test.tsx`): a key login under 5% with `auto` off and another key high tells
+  once and again only after it went back over 5%; `auto` on moves and tells nothing; no high key, or requests not hidden: nothing;
+  a hidden normal login fetches its limits when stale (and not again within 10 minutes) and a window under 5% tells; not hidden, no
+  key with room, or `claude-as`: no fetch and no notice.
+- Relogin all, RA1-RA1g (`tests/relogin-all.test.tsx`): a press writes the request (the personal store key, the shared file; one
+  each); a fresh quiet process of a guarded login (the account's mark, no turn yet) restarts on a key with room once, with the key's
+  place handed to the starter, and a request written by the press of the shared folder is acted on end to end; a busy session moves
+  later within the 10 minutes; one that turns busy between the marker and the exit does not exit and gives the place back; an old, future,
+  older-than-the-process, malformed or oversized request, a key login, an unguarded login, `claude-as`, a `-p` run or no starter do
+  nothing; no key with room is told once.
+- S5 (`tools/claude-run.test.mjs`, a fake `claude`): a relogin marker restarts the child on that key's token with
+  `AGENT_MODELS_LOGIN_KEY` and no continue prompt, a second one moves it to another key, the marker without `login` brings the
+  normal login back; the token is never printed or an argument.
+Not covered: that the real engine ends the session and the real starter takes the place over (the owner checks 1-3 of the plan); the
+limits fetch against the real endpoint; Windows (the PowerShell starter reads the same marker field as in 1.15.3).
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

@@ -169,14 +169,16 @@ export type KeysView = {
   note?: string
   /** 1.14.0: the folder row; absent before the first read. */
   folder?: KeysFolderView
+  /** 1.16.0: a session logged in with a key (by the starter): its key, account and reading, for the account row while the guard hides the requests. */
+  login?: { label: string; account: string; reading?: KeyReadingView }
 }
 
 /** 1.13.0: this Claude was started by the `claude-run` starter (its run id); null: not, or not known. 1.13.3: `prev` the run id of
  * the launch it follows (a restart), kept here so a hot reload keeps it. */
-export type RestartRun = { run: string; prev?: string; loginKey?: string } | null // 1.15.1: loginKey the key this process is logged in with (a limit restart)
+export type RestartRun = { run: string; prev?: string; loginKey?: string; runPid?: string; asToken?: boolean } | null // 1.15.1: loginKey the key this process is logged in with (a limit restart); 1.16.0: runPid the starter's pid (a place on a key outlives the exit by it), asToken a login by a token of its own (claude-as)
 
 /** 1.13.0: `needs` the button's label when a newer Claude or mod is installed; `confirmUntil` a second press within it ends running agents; 1.13.1: `isOpen` the set-up list (no starter). */
-export type RestartView = { needs?: string; confirmUntil?: number; isOpen?: boolean; auto?: boolean; autoFailed?: boolean } // 1.13.3: `auto` the auto button as last read from the store; `autoFailed` an exit refused in this process (no more automatic tries)
+export type RestartView = { needs?: string; confirmUntil?: number; reloginConfirm?: { until: number; target: string }; isOpen?: boolean; auto?: boolean; autoFailed?: boolean } // 1.13.3: `auto` the auto button as last read from the store; `autoFailed` an exit refused in this process (no more automatic tries)
 
 /**
  * 1.13.3: the engine's last list of background work (`classic.Stop`): its counts and time; `stopAt` the last Stop, `turnAt` the

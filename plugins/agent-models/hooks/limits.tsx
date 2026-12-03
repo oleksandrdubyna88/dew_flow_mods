@@ -215,6 +215,30 @@ export async function fetchLimits($: EngineInterface, email: string): Promise<vo
   }
 }
 
+/**
+ * 1.16.0: the signed-in account's limits for the low-limit notice, with the line left as it is (closed): fetched again when the last
+ * fetch is `maxAgeMs` or more old (a failed one counts as a fetch: asked again after that time). Never rejects; undefined: not known.
+ */
+export async function limitsForNotice($: EngineInterface, maxAgeMs: number): Promise<Limits | undefined> {
+  try {
+    const email = emailOf(await currentAccount($))
+    if (email === undefined) return undefined
+    const now = await nowOrZero($)
+    let view = await read($, limits)
+    if (view.email !== email) {
+      await update($, limits, v => (v.email === email ? v : { isOpen: false, email, isFailed: false })) // the old account's numbers are never kept
+      view = await read($, limits)
+    }
+    if (view.fetchedAt === undefined || now - view.fetchedAt >= maxAgeMs) {
+      await fetchLimits($, email)
+      view = await read($, limits)
+    }
+    return view.email === email ? view.value : undefined
+  } catch {
+    return undefined
+  }
+}
+
 // Whether an open of the line for `email` needs a fetch: not within a minute of the last one's end (failure included), and
 // either stale or holding neither a value nor a failure (a reload dropped a fetch mid-flight).
 const needsFetch = (view: LimitsView, now: number, email: string): boolean => {

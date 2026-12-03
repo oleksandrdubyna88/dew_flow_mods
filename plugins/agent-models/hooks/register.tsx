@@ -13,7 +13,8 @@ import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswer
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
-import { autoRow, autoTick, clearLimitStop, isLimitStopSignal, limitStop, noteToolUse, scanLimit, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { autoRow, autoTick, clearLimitStop, isLimitStopSignal, limitStop, markProcessStart, noteToolUse, scanLimit, isWatchedTool, noteStop, noteToolCall, noteTurnEnd, noteTurnStart, setAutoInteractive } from './auto-restart'
+import { reloginUi } from './relogin'
 import { forgetSharedCheck, syncFolder } from './keys-store'
 import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
@@ -21,7 +22,7 @@ import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteracti
 import { isModelRequest } from './keys-rules'
 import {
   closeKeysList, currentKeys, endKeysSession, GUARD, isGuardedCall, keyAccountText, keysButton, keysFetch, keysList, noteKeysTurn,
-  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
+  coloredReading, isKeyClockShown, keysTick, readingParts, refreshKeys, sawEngineRequest, setKeysInteractive, shownReading, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)
 const rows = atom({ plugin: 'agent-models', key: 'rows' } as const, [] as AgentRow[])
@@ -264,7 +265,7 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const keyText = keyAccountText(page.keys)
   const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view, page.restart.run) }) // 1.15.0: auto is a row of the restart ▾ list
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
-  const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(page.keys.current?.reading, page.keysNow).map(p => p.text).join('')
+  const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(shownReading(page.keys), page.keysNow).map(p => p.text).join('')
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
   const used = agentCount + fixed + textRows(prompt, props.bodyColumns)
   const more = used > props.maxRows ? ' (scroll for more)' : ''
@@ -308,11 +309,11 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
         <Text>{'  '}</Text>
         {restartButton($, e, page.restart.run, page.restart.view, () => closeForRestart($))}
       </Box>
-      {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, page.keys.current?.reading, page.keysNow)}
+      {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, shownReading(page.keys), page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
-      {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($), page.keysNow) : null}
+      {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($), page.keysNow, reloginUi($, page.restart.run)) : null}
       {page.restart.view.isOpen === true && !page.view.isOpen ? restartList($, e, page.restartRc, page.restart.run, page.restart.run === null ? null : autoRow($, e, page.restart.view.auto)) : null}
     </Box>
   )
@@ -349,6 +350,7 @@ export const register: Register = on => {
     setKeysInteractive(e.isInteractive) // nor gets the default auto
     setRestartInteractive(e.isInteractive) // 1.13.0: nor a restart button that acts
     setAutoInteractive(e.isInteractive) // 1.13.3: nor an automatic restart
+    void $.clock.now().then(markProcessStart, () => undefined) // 1.16.0: a relogin-all request older than this process is never acted on
     void detectStarter($) // 1.13.0: started by claude-run? (the variables leave this process either way)
     void tellUpdate($, e.isInteractive) // 1.13.2: a new version is told once
     const result = await next(e)
