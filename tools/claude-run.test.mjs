@@ -201,6 +201,22 @@ test('S4 1.15.2: goOn in the marker passes AGENT_MODELS_GO_ON=1 to that start on
   assert.match(b.stderr, /no token for key 'k9'/)
 })
 
+test('S6 1.16.1: a key named by an email: a relogin marker restarts the child on it; --key starts on it', () => {
+  const w = world()
+  const keysFile = path.join(w.root, 'keys.json')
+  fs.writeFileSync(keysFile, JSON.stringify([{ label: 'one.two@example.com', token: 'sk-secret-mail' }, { label: 'x+y@z.com', token: 'sk-secret-plus' }]))
+  const r = w.run([], [`${marker(w, { login: 'one.two@example.com', keysFile })} 0`, '- 0'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['|', 'one.two@example.com|sk-secret-mail'])
+  assert.match(r.stderr, /restarting on key one\.two@example\.com/)
+  fs.mkdirSync(path.join(w.root, '.config', 'claude-tokens'), { recursive: true })
+  fs.copyFileSync(keysFile, path.join(w.root, '.config', 'claude-tokens', 'keys.json'))
+  fs.rmSync(path.join(w.root, 'logins'))
+  const k = w.run(['--key', 'x+y@z.com'], ['- 0'])
+  assert.equal(k.status, 0, k.stderr)
+  assert.deepEqual(fs.readFileSync(path.join(w.root, 'logins'), 'utf8').trim().split('\n'), ['x+y@z.com|sk-secret-plus'])
+})
+
 test('S5 1.16.0: a relogin marker (login and keys file, no goOn) restarts the child on that key; a second relogin moves it to another key; the marker without login brings the normal login back; no continue prompt in any of them', () => {
   const w = world()
   const keysFile = path.join(w.root, 'keys.json')

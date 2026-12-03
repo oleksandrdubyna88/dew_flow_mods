@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 export const NOTE_MS = 15_000
 /** This mod's version, equal to plugin.json (tools/mod-version.test.mjs holds them equal): read with no file read at the start. */
-export const MOD_VERSION = '1.16.0'
+export const MOD_VERSION = '1.16.1'
 const SEEN_KEY = 'notes/seenVersion'
 const MAX_LINES = 4
 
@@ -34,6 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
+  ['1.16.1', 'keys: relogin works on keys named by an email (@ and + in a label)'],
   ['1.16.0', 'keys: relogin — restart this session on a key (or back on the normal login); relogin all idle sessions; a low-limit notice'],
   ['1.15.6', 'keys and restart work on Claude Code 2.1.334'],
   ['1.15.5', 'messages: a slash command with text is shown whole'],

@@ -151,7 +151,7 @@ mod never sees it).
   now` in a key-login session keeps the key, as before.
 - **Dim, with the reason in the note when pressed**: no starter, a session whose login is its own token (`claude-as <key>`, or
   `CLAUDE_CODE_OAUTH_TOKEN` set before Claude started: that token stays the login), a key that is out or has no room (3 sessions, then 6), the key this session is already logged in with, a label the starter
-  cannot read (letters, digits, `.`, `_`, `-` only; the in-place pick of that key still works).
+  cannot read (up to 64 letters, digits, `.`, `_`, `-`, `@`, `+`, the first a letter or digit, so an email works; the in-place pick of that key still works).
 - If the starter fell back to the normal login (no token for the key in the file, or no `jq`), the new session says `relogin on <label>
   failed: the starter read no token for it (jq, the keys file) — on the normal login`.
 - **`relogin all idle sessions onto keys`** (under `auto`): one press asks every session of the keys group to restart on a key. The

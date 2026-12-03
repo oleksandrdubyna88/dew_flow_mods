@@ -596,7 +596,7 @@ function loginPlace($: EngineInterface, label: string, wrote: SessionEntry | und
   }
 }
 
-export const BAD_START_LABEL = 'the starter cannot read this label (letters, digits, . _ - only)'
+export const BAD_START_LABEL = 'the starter cannot read this label (letters, digits, . _ - @ + only)'
 
 /**
  * The place on `label` for a relogin: the key is read again (out, no room or a label the starter cannot read: the reason), its place

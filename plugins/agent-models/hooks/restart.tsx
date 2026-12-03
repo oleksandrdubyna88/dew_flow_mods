@@ -16,6 +16,7 @@ import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { currentKeysFile, dropForeignEntry, holdLoginKey, takeLoginPlace } from './keys'
 import type { LoginPlace } from './keys'
 import { NORMAL_TARGET } from './keys-rules'
+import { isFileLabel } from './keys-store'
 
 const restartRun = atom({ plugin: 'agent-models', key: 'restartRun' } as const, null as RestartRun)
 const restartView = atom({ plugin: 'agent-models', key: 'restartView' } as const, {} as RestartView)
@@ -116,7 +117,7 @@ export async function detectStarter($: EngineInterface): Promise<void> {
       if (pid !== undefined && info === undefined) throw new Error(`this Claude (pid ${pid}) is not visible`) // it runs: its facts must be there
       const parent = info?.parent
       if (/^[0-9a-f]{8,64}$/.test(run) && parent !== undefined && parent === runPid) {
-        const isLoginKey = loginKey !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(loginKey)
+        const isLoginKey = loginKey !== undefined && isFileLabel(loginKey)
         const runStart = /^\d+$/.test(runPid) ? (await processInfo($, runPid).catch(() => undefined))?.start : undefined // 1.16.0: the starter's start, read once: a place handed to it is its pid and this
         await update($, restartRun, () => ({ run, runPid, ...(runStart === undefined ? {} : { runStart }), ...(prev !== undefined && /^[0-9a-f]{8,64}$/.test(prev) ? { prev } : {}), ...(isLoginKey ? { loginKey } : {}), ...(hasOwnToken && !isLoginKey ? { asToken: true } : {}) })) // 1.13.3: the run it follows; 1.15.1: the key login; 1.16.0: the starter's pid, a token of its own
         await labelAuto($) // 1.13.3: the button's label from the start (never rejects)

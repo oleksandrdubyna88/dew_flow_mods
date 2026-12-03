@@ -139,6 +139,14 @@ list's own draws go through the real band.
 Not covered: that the real engine ends the session and the real starter takes the place over (the owner checks 1-3 of the plan); the
 limits fetch against the real endpoint; Windows (the PowerShell starter reads the same marker field as in 1.15.3).
 
+1.16.1 (keys named by an email; plan `todo/PLAN_agent_models_1_16_1.md`): one label rule, letters, digits and `. _ - @ +`, in the
+mod (`isFileLabel`, also for the starter's key login in `hooks/restart.tsx`) and in both starters. EL1-EL3
+(`tests/email-labels.test.tsx`): the rule takes an email and still refuses a space, `/`, `\`, a quote, a line break, a leading `-`,
+`.` or `@`, an empty or 65-character name; a relogin on an email-named key writes the marker with that `login`; the starter's key
+login named by an email is taken. S6 (`tools/claude-run.test.mjs`): a marker with an email `login` restarts the child on that key, and
+`--key` with an email starts on it. P3 (`tools/claude-run-ps1.test.mjs`, Windows CI): the PowerShell starter restarts on email-named
+keys.
+
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned
 2.1.330 and can only shrink.
