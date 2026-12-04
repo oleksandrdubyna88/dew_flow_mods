@@ -26,7 +26,7 @@ test('KR1 a key login whose requests are seen draws the key login and its readin
   expect(view.hidden).not.toBe(true)
   expect(keyAccountText(view)).toBe('key login · k4 · b@x')
   expect(shownReading(view)).toEqual({ fiveHour: { left: 60 } })
-  const inPlace: KeysView = { ...view, mode: { pick: null, auto: true }, current: { label: 'k1', account: 'a@x', reading: { fiveHour: { left: 90 } } } }
+  const inPlace: KeysView = { ...view, mode: { pick: null, auto: true }, current: { label: 'k1', account: 'a@x', text: '', age: '', reading: { fiveHour: { left: 90 } } } }
   expect(keyAccountText(inPlace)).toBe('k1 · a@x')
   expect(shownReading(inPlace)).toEqual({ fiveHour: { left: 90 } })
 })
