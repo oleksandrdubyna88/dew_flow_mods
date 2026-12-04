@@ -144,7 +144,8 @@ mod never sees it).
 
 - **`relogin`** before each key row of the `login ▾` list: the session ends when it is idle and comes back (the same session, resumed)
   on that key as its login, saying `restored on key …`. The account row then reads `key login · <label> · <account>` with that
-  key's reading. A turn that runs makes the press say so (press again when it ends); running agents need a second press of the same
+  key's reading (1.16.2: also when the mod sees the requests; a key's token cannot read the usage endpoint, and each answer updates
+  that reading), unless a key from the list is in use in place. A turn that runs makes the press say so (press again when it ends); running agents need a second press of the same
   key within 10 s. The key's place counts the moment the session leaves (the starter holds it across the exit), and goes back if the
   exit is refused. A session with no answered turn yet starts as a new one.
 - **`relogin` before `normal login`** (only in a session whose login is a key): the session comes back on the normal login. `restart
