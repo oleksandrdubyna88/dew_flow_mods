@@ -1,4 +1,4 @@
-// KR1-KR2 (1.16.2, todo/PLAN_agent_models_1_16_2.md): the account row of a key login when the mod sees the requests. A key's
+// KR1-KR2 (1.16.2, research/PLAN_agent_models_1_16_2.md): the account row of a key login when the mod sees the requests. A key's
 // token cannot read the usage endpoint (403), so the row draws the key login and that key's reading, never `limits unavailable`.
 import { expect, test } from 'claude-code/testing'
 

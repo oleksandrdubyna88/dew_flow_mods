@@ -1,11 +1,14 @@
 # PLAN — agent-models mod 1.16.2: the account row of a key login never says `limits unavailable`
 
-> Status: **plan only, 2026-12-03.** Scope: `plugins/agent-models/` (`hooks/keys-list.tsx`, `hooks/keys.tsx`, `hooks/notes.ts`,
+> Status: **IMPLEMENTED, 2026-12-04.** Released as 1.16.2 on 2026-12-04 (PR #40, `06df16b`; tag `agent-models--v1.16.2`). Installed
+> on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-04. Deviations: a test type fix in KR1 (CI's type baseline). The
+> Opus code review found no bug; its notes are answered on PR #40. Owner check (2026-12-04): the account row reads
+> `key login · <label>` with that key's limits ("теперь работает"). Scope: `plugins/agent-models/` (`hooks/keys-list.tsx`, `hooks/keys.tsx`, `hooks/notes.ts`,
 > version 1.16.2, tests), `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `d60edc1` (1.16.1).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-03 · by owner · state: open
+> Epoch 1 · approved 2026-12-03 · by owner · state: closed
 
   (The owner, 2026-12-03, in a session that 1.16.1's relogin restarted on a key: the account row says `limits unavailable`.)
 

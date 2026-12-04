@@ -139,7 +139,7 @@ list's own draws go through the real band.
 Not covered: that the real engine ends the session and the real starter takes the place over (the owner checks 1-3 of the plan); the
 limits fetch against the real endpoint; Windows (the PowerShell starter reads the same marker field as in 1.15.3).
 
-1.16.1 (keys named by an email; plan `todo/PLAN_agent_models_1_16_1.md`): one label rule, letters, digits and `. _ - @ +`, in the
+1.16.1 (keys named by an email; plan `research/PLAN_agent_models_1_16_1.md`): one label rule, letters, digits and `. _ - @ +`, in the
 mod (`isFileLabel`, also for the starter's key login in `hooks/restart.tsx`) and in both starters. EL1-EL3
 (`tests/email-labels.test.tsx`): the rule takes an email and still refuses a space, `/`, `\`, a quote, a line break, a leading `-`,
 `.` or `@`, an empty or 65-character name; a relogin on an email-named key writes the marker with that `login`; the starter's key
@@ -147,7 +147,7 @@ login named by an email is taken. S6 (`tools/claude-run.test.mjs`): a marker wit
 `--key` with an email starts on it. P3 (`tools/claude-run-ps1.test.mjs`, Windows CI): the PowerShell starter restarts on email-named
 keys.
 
-1.16.2 (the account row of a key login; plan `todo/PLAN_agent_models_1_16_2.md`): KR1-KR2 (`tests/key-login-row.test.tsx`): a key login
+1.16.2 (the account row of a key login; plan `research/PLAN_agent_models_1_16_2.md`): KR1-KR2 (`tests/key-login-row.test.tsx`): a key login
 whose requests are seen draws `key login · <label> · <account>` and that key's reading (a key in use in place draws that key); a model
 request of a key login in the normal mode records the answer as the login key's reading, and the answer is returned unchanged. Not
 covered: the real usage endpoint's 403 to a key's token (measured 2026-11-30, `research/claude_long_tokens.md`).
