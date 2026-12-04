@@ -30,5 +30,7 @@ What this repository is and how it works, once it exists as built. The design re
 | [PLAN_agent_models_1_15_6.md](PLAN_agent_models_1_15_6.md) | IMPLEMENTED 2026-12-02: agent-models mod 1.15.6: the key switch and the restart check work again on Claude Code 2.1.334 (its own `/proc/<pid>/stat` read through `cat` after an UNHELD refusal) |
 | [PLAN_agent_models_1_15_5.md](PLAN_agent_models_1_15_5.md) | IMPLEMENTED 2026-12-01: agent-models mod 1.15.5: a slash command with text is shown in the `messages` list, whole and with its line breaks |
 | [PLAN_agent_models_1_16_0.md](PLAN_agent_models_1_16_0.md) | IMPLEMENTED 2026-12-03: agent-models mod 1.16.0: relogin on a key by hand (and back to the normal login), relogin all idle sessions onto keys, a low-limit notice, the login source in the account row |
+| [PLAN_agent_models_1_16_1.md](PLAN_agent_models_1_16_1.md) | IMPLEMENTED 2026-12-03: agent-models mod 1.16.1: relogin works on keys named by an email (`@` and `+` in the one label rule of the mod and both starters) |
+| [PLAN_agent_models_1_16_2.md](PLAN_agent_models_1_16_2.md) | IMPLEMENTED 2026-12-04: agent-models mod 1.16.2: the account row of a key login shows the key and its reading, never `limits unavailable` |
 
 Open work is in [todo](../todo/README.md).

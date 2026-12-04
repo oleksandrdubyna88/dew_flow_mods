@@ -1,12 +1,15 @@
 # PLAN — agent-models mod 1.16.1: relogin works on keys named by an email
 
-> Status: **plan only, 2026-12-03** (the code is in review on PR #39; the EL tests are in a new `tests/email-labels.test.tsx`). Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`,
+> Status: **IMPLEMENTED, 2026-12-03.** Released as 1.16.1 on 2026-12-03 (PR #39, `d60edc1`; tag `agent-models--v1.16.1`). Installed
+> on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-03. Deviations: the EL tests are in a new
+> `tests/email-labels.test.tsx`; the Opus review's case-only label pair on Windows became a follow-up (`todo/README.md`). Owner
+> check (2026-12-04): a session restarted by relogin on an email-named key (`…@fasttask.net`) runs on it. Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/keys.tsx`, `hooks/restart.tsx`,
 > `bin/claude-run.sh`, `bin/claude-run.ps1`, `hooks/notes.ts`, version 1.16.1, tests), `tools/claude-run.test.mjs`,
 > `tools/claude-run-ps1.test.mjs`, `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `a11debe` (1.16.0).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-03 · by owner · state: open
+> Epoch 1 · approved 2026-12-03 · by owner · state: closed
 
   (The owner, 2026-12-03, after 1.16.0 was installed: every `relogin` on a key named by an email says "the starter cannot read this
   label (letters, digits, . _ - only)"; "it must take the matching key and relogin with it".)

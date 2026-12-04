@@ -1,4 +1,4 @@
-// EL1-EL3 (1.16.1, todo/PLAN_agent_models_1_16_1.md): a key named by an email can be a relogin target, the starter's key login with
+// EL1-EL3 (1.16.1, research/PLAN_agent_models_1_16_1.md): a key named by an email can be a relogin target, the starter's key login with
 // that name is taken, and the one label rule still keeps names that cannot stand in a file name out.
 import { expect, test } from 'claude-code/testing'
 
