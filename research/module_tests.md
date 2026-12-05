@@ -9,7 +9,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
 At this writing: 183 tools tests (234 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 3, claude-run 15, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 693 mod cases in 41 test files. The commands print the current numbers; do not trust this line over them.
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 700 mod cases in 41 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 693 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 700 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -161,7 +161,12 @@ room flagged, the request takes an unflagged key (tier 6); MO6: `moveTarget` (li
 a flagged key; MO6b: with the only free key flagged, `keyLoginTarget` and the limit retry find no target and take nothing, and the cap
 tier is 6 over the unflagged keys; MO7: the relogin button and the in-place press still take a flagged key; MO8: an out row is grey, a
 full row uses `FULL_COLOR` (grey-blue), an ok row neither, and a `manual only` button stands on each row. MO2, MO3's refusals and MO7 pass
-on 1.16.2 as well (they guard what must not change). Not covered: the look of the colours in a real terminal (the owner checks).
+on 1.16.2 as well (they guard what must not change). The review fixes add MO9-MO9d (a forced relogin's place is adopted by the new
+process: the personal store, the lease path with the tick renewing it for 5 minutes, a request in auto, and a key login with no entry),
+MO10 (a flag read that fails keeps the key out; a missing flag is not a flag), MO11 (reacquiring the current key counts the cap over the
+automatic keys), MO12 (the limit retry never follows a parallel request onto a flagged key) and MS1-MS3 (`tools/manual-only-scan.test.mjs`:
+`chooseKey` and `nextKey` are called only from the allowed functions, `nextKey` and `hasKeyWithRoom` call the filter, and the scan finds a
+planted call). Not covered: the look of the colours in a real terminal (the owner checks).
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

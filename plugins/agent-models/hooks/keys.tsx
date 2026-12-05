@@ -20,7 +20,7 @@ import {
   ageText, autoKeys, chooseKey, isModelRequest, mergeOther, otherName, otherWindowsOf, usedNow, isNormal, isOut, isReading, isSessionEntry, isWorthWriting, isLow, KEYS_FILE, LOW_LEFT, leftOf, limitOf, MAX_PER_KEY, ROOM_PER_KEY, capOf, countOf, modeOf, NORMAL,
   OUT_FALLBACK_MS, parseKeys, PROBING_MS, procStart, readingText, STALE_MS, tokenHash, windowsOf, withKey,
 } from './keys-rules'
-import { clearGuarded, clearProbing, deleteSession, folderOf, getManual, getProbing, getReading, getSession, isFileLabel, isGuardMarked, liveCounts as countLive, markGuarded, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
+import { clearGuarded, clearProbing, deleteSession, folderOf, getManual, getProbing, getReading, getSession, isFileLabel, isLiveEntry, isGuardMarked, liveCounts as countLive, markGuarded, putReading, putSession, selfOf, setProbing, switchFolder } from './keys-store'
 import { isWindows } from './platform'
 import type { Folder } from './keys-store'
 import type { Key, KeyMode, Reading, SessionEntry } from './keys-rules'
@@ -128,13 +128,14 @@ async function readingsOf($: EngineInterface, keys: readonly Key[]): Promise<Rec
 
 /**
  * 1.17.0: the keys an automatic choice (a request in auto, the limit retry, a move, the notice) may take: all but the ones flagged `manual only`.
- * Never the hand: the relogin button, the in-place press and `--key` take any key. A flag that cannot be read leaves its key in (a request never fails on it).
+ * Never the hand: the relogin button, the in-place press and `--key` take any key. A flag that cannot be read (a real error; a missing flag is
+ * "not flagged") leaves its key out: the owner's rule is that the mod never switches to it by itself, so an unknown flag is a flagged one.
+ * `nextKey` and `hasKeyWithRoom` call this themselves: the one road in (tools/manual-only-scan.test.mjs holds it).
  */
 async function autoKeysOf($: EngineInterface, keys: readonly Key[]): Promise<Key[]> {
   const f = await folderNow($)
-  const manual = new Set<string>()
-  for (const k of keys) if (await getManual($, f, k.label).catch(() => false)) manual.add(k.label)
-  return autoKeys(keys, manual)
+  const flags = await Promise.all(keys.map(async k => ((await getManual($, f, k.label).catch(() => true)) ? k.label : undefined)))
+  return autoKeys(keys, new Set(flags.filter((x): x is string => x !== undefined)))
 }
 
 /** The cap a take of `label` is held to now (3, or 6 while no usable key has room), from the live counts without this session. */
@@ -148,15 +149,18 @@ async function capFor($: EngineInterface, sid: string, keys: readonly Key[], cou
  * count (a key that got room meanwhile brings it back to 3); over it, the session gives the key back. Returns the cap it was held to
  * when refused, true when taken. `maxCap`: a voluntary move never goes past it (relogin all: 3, never the 6 of a full house).
  * `force` (1.17.0, the relogin button): the entry stays whatever the count is (the owner: relogin must work with every place taken).
+ * A live entry of this session already on `label` (the starter's, after a relogin) is adopted the same way: rewritten with this
+ * process's pid and a fresh `at`, no cap check, since it is counted already and refusing it would lose the place a forced relogin took.
  */
 export async function takeKey($: EngineInterface, sid: string, label: string, keys: readonly Key[], maxCap = MAX_PER_KEY, force = false): Promise<true | { cap: number }> {
   const f = await folderNow($)
   if (f.kind === 'shared' && !isFileLabel(label)) return { cap: 0 }
   const me = await selfOf($)
   const before = await getSession($, f, sid)
+  const isOwn = isSessionEntry(before) && before.key === label && !(before.pid === me.pid && before.pidStart === me.pidStart) && (await isLiveEntry($, f, before)) // a live place of another process (the starter's): counted already; this process's own lapsed one, or a dead one, takes the cap again
   const mine = { pid: me.pid, pidStart: me.pidStart, key: label, at: await $.clock.now(), ...(f.kind === 'shared' ? { user: me.user, ...(me.host === undefined ? {} : { host: me.host }) } : {}) }
   await putSession($, f, sid, mine)
-  if (force) return true
+  if (force || isOwn) return true
   const counts = await liveCounts($, sid)
   const cap = Math.min(await capFor($, sid, keys, counts), maxCap)
   if (countOf(counts, label) < cap) return true
@@ -259,7 +263,8 @@ async function probeStale($: EngineInterface, keys: readonly Key[], exclude: Rea
   }
 }
 
-async function nextKey($: EngineInterface, sid: string, keys: readonly Key[], exclude: ReadonlySet<string>, maxCap = MAX_PER_KEY): Promise<Key | undefined> {
+async function nextKey($: EngineInterface, sid: string, all: readonly Key[], exclude: ReadonlySet<string>, maxCap = MAX_PER_KEY): Promise<Key | undefined> {
+  const keys = await autoKeysOf($, all) // 1.17.0: the one road in for `manual only`: a caller cannot bypass it
   await probeStale($, keys, exclude)
   const f = await folderNow($)
   const base = baseExclude(f, keys)
@@ -442,7 +447,7 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
     // only keys whose reading shows 5% or more (a low key or one with no reading is never taken and given back)
     const notConfirmed: string[] = []
     for (const k of auto) if (!(await isConfirmedHigh($, k.label))) notConfirmed.push(k.label)
-    const higher = await nextKey($, sid, auto, new Set([current.label, ...notConfirmed, ...unusable]))
+    const higher = await nextKey($, sid, keys, new Set([current.label, ...notConfirmed, ...unusable]))
     if (higher !== undefined && (await isConfirmedHigh($, higher.label))) {
       await update($, keysView, v => ({ ...v, note: lowText(current.label, currentReading, now, higher.label) })).catch(() => undefined)
       return higher
@@ -451,9 +456,10 @@ async function keyForRequest($: EngineInterface, sid: string, chosenMode: KeyMod
     if (higher !== undefined) await takeKey($, sid, current.label, keys)
   }
   if (current !== undefined && !isOut(currentReading, now, tokenHash(current.token))) {
-    if ((isLeased && (await isMine($, entry, current.label))) || (await takeKey($, sid, current.label, keys)) === true) return current
+    if (isLeased && (await isMine($, entry, current.label))) return current
+    if ((await takeKey($, sid, current.label, await autoKeysOf($, keys))) === true) return current // the cap tier is counted over the automatic keys; the current one may be flagged
   }
-  const next = await nextKey($, sid, await autoKeysOf($, keys), new Set([...(current === undefined ? [] : [current.label]), ...unusable]))
+  const next = await nextKey($, sid, keys, new Set([...(current === undefined ? [] : [current.label]), ...unusable]))
   return next ?? { deny: `agent-models: ${noKeyLeft(await soonestReset($, keys))}` }
 }
 
@@ -540,7 +546,7 @@ export async function keepLoginKey($: EngineInterface): Promise<void> {
     if (await isMine($, await getSession($, f, sid), loginHeld)) return
     const file = await loadKeys($)
     if ('error' in file) return
-    await takeKey($, sid, loginHeld, file.keys) // over the cap: the session still runs on it; tried again each minute
+    await takeKey($, sid, loginHeld, file.keys, MAX_PER_KEY, true) // 1.17.0: the session runs on it whatever the count (a forced relogin with no turn has no entry to adopt): its place is counted
   } catch {
     // the next minute tries again
   }
@@ -774,16 +780,15 @@ export async function moveTarget($: EngineInterface, from: string, onlyHigh = fa
   const sid = await $.session.id()
   const file = await loadKeys($)
   if ('error' in file) return { none: file.error }
-  const keys = await autoKeysOf($, file.keys) // 1.17.0: a `manual only` key is never a target of a move
-  await probeStale($, keys, new Set([from]))
+  await probeStale($, file.keys, new Set([from]))
   const kept: string[] = []
-  for (const k of keys) {
+  for (const k of file.keys) {
     const r = await readingOf($, k.label).catch(() => undefined)
     if (r?.out !== undefined) kept.push(k.label) // an out (also a passed one) with no fresh answer after it: a 200 clears it
     else if (onlyHigh && !(await isConfirmedHigh($, k.label))) kept.push(k.label)
     if (!isFileLabel(k.label)) kept.push(k.label) // a label the starter cannot read: never taken (its place would stay with nobody)
   }
-  const next = await nextKey($, sid, keys, new Set([from, ...kept]), maxCap)
+  const next = await nextKey($, sid, file.keys, new Set([from, ...kept]), maxCap) // nextKey leaves out the `manual only` keys
   if (next === undefined) return { none: noKeyLeft(await soonestReset($, file.keys)) }
   return { label: next.label, keysFile: await keysPath($) }
 }
@@ -985,10 +990,10 @@ export async function keysFetch($: EngineInterface, e: { url: string; init?: Htt
       }
       const entry = await getSession($, await folderNow($), sid)
       const now = await $.clock.now()
-      const moved = isSessionEntry(entry) && entry.key !== sent.label ? file.keys.find(k => k.label === entry.key) : undefined
+      const moved = isSessionEntry(entry) && entry.key !== sent.label ? (await autoKeysOf($, file.keys)).find(k => k.label === entry.key) : undefined // never onto a `manual only` key
       const nextUp = moved !== undefined && !tried.has(moved.label) && !isOut(await readingOf($, moved.label), now, tokenHash(moved.token))
         ? moved // a parallel request of this session already switched: follow it, choose nothing
-        : await nextKey($, sid, await autoKeysOf($, file.keys), tried)
+        : await nextKey($, sid, file.keys, tried)
       if (nextUp === undefined) {
         const line = noKeyLeft(await soonestReset($, file.keys).catch(() => undefined))
         $.ui.toast(`agent-models: ${line}`) // 4 s: once per limited request

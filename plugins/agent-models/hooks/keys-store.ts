@@ -209,11 +209,18 @@ export async function clearProbing($: EngineInterface, f: Folder, label: string)
   await removeShared($, probingPath(f, label)).catch(() => undefined)
 }
 
-/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. */
+/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. Rejects on a read error (a missing file is `false`). */
 export async function getManual($: EngineInterface, f: Folder, label: string): Promise<boolean> {
   if (f.kind === 'personal') return (await $.store.get(STORE.manual + label)) === true
   if (!isFileLabel(label)) return false
-  const v = await readJson($, labelPath(f, 'manual', label))
+  let text: string
+  try {
+    text = String(await $.fs.read(labelPath(f, 'manual', label)))
+  } catch (error) {
+    if (/ENOENT|No such file|not find/i.test(String(error))) return false // no file: not flagged
+    throw error // a real read error is not "not flagged": the caller decides (the automatic choice treats it as flagged)
+  }
+  const v = JSON.parse(text) as unknown // a broken file throws too (a write is atomic, so a broken one is a real fault)
   return typeof v === 'object' && v !== null && (v as { manual?: unknown }).manual === true
 }
 
@@ -320,6 +327,12 @@ async function liveness($: EngineInterface, f: Folder, s: Seen, me: Self, now: n
     }
   }
   return now - e.at < LEASE_MS ? 'live' : 'dead' // another user's or host's: its own lease; removed only when it lapsed long ago
+}
+
+/** 1.17.0: whether a session entry is a live place now (its process lives, or its lease is fresh): the one a relogin handed to the starter is, a dead process's is not. */
+export async function isLiveEntry($: EngineInterface, f: Folder, entry: SessionEntry): Promise<boolean> {
+  const now = await $.clock.now()
+  return (await liveness($, f, { id: '', entry, mtimeMs: now, remove: async () => undefined }, await selfOf($), now)) === 'live'
 }
 
 /** The live sessions per key, without `mine` (this session's id); dead entries are removed on the way. */

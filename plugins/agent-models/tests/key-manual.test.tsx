@@ -3,17 +3,17 @@
 // and keys-fixtures (three keys, the http.fetch hook, the band the list is drawn in).
 import { expect, test } from 'claude-code/testing'
 
-import { hasKeyWithRoom, keyLoginTarget, keysFetch, moveTarget, takeKey } from '../hooks/keys'
+import { hasKeyWithRoom, keyLoginTarget, keysFetch, keysTick, moveTarget, takeKey } from '../hooks/keys'
 import { refreshKeys, toggleManual } from '../hooks/keys-list'
 import { autoKeys, capOf, MAX_PER_KEY, ROOM_PER_KEY, tokenHash } from '../hooks/keys-rules'
-import { liveCounts } from '../hooks/keys-store'
+import { folderOf, getManual, LEASE_MS, liveCounts } from '../hooks/keys-store'
 import { FULL_COLOR } from '../hooks/prompts'
 import { pressRelogin, reloginReason } from '../hooks/relogin'
 import { currentRestart } from '../hooks/restart'
 import type { KeyRowView } from '../types'
 import { apiAnswer, engineRequest, entry, keysWorld, KEYS, LIMIT, mode, MODEL_URL, modOf as fakeOf, spin } from './keys-fixtures'
 import type { KeysWorld } from './keys-fixtures'
-import { fresh, markerOf, reading, SHARED_DIR, SID, sessionEntry, useShared, worldOf } from './relogin-fixtures'
+import { fresh, KEYS_FILE, markerOf, reading, RUN, SHARED_DIR, SID, sessionEntry, STARTER_START, useShared, worldOf } from './relogin-fixtures'
 import type { World } from './relogin-fixtures'
 
 const KEYS_REF = { plugin: 'agent-models', key: 'keys' } as const
@@ -28,9 +28,9 @@ const BAND = {
 type Mod = Awaited<ReturnType<typeof fresh>>
 const rowsOf = async ($: Mod): Promise<KeyRowView[]> => ((await $.state.get(KEYS_REF)) as { value?: { rows?: KeyRowView[] } }).value?.rows ?? []
 /** Three other live sessions on `label` (their pids are alive in the relogin world). */
-const fill = (w: World, label: string, n = 3): void => {
+const fill = (w: World, label: string, n = 3, base = 900): void => {
   for (let i = 1; i <= n; i += 1) {
-    const pid = 900 + i
+    const pid = base + i
     w.files.set(`/proc/${pid}/stat`, `${pid} (x) S 1 ${'1 '.repeat(17)}s${i} 1 1`)
     w.store.set(`keys/session/other-${label}-${i}`, { pid, pidStart: `s${i}`, key: label, at: w.now })
   }
@@ -244,4 +244,135 @@ test('MO8 row colours: an out row is grey, a full row uses FULL_COLOR, an ok row
   await spin()
   expect(w.store.get('keys/manual/k3')).toBe(true)
   await ui.unmount()
+})
+
+// --- review fixes (the plan's change line of 2026-12-05) ---
+
+const personal = { kind: 'personal', dir: '/home/u/.config/claude-tokens' } as const
+const spinMany = async (): Promise<void> => {
+  for (let i = 0; i < 600; i += 1) await Promise.resolve()
+}
+const KEYS_THREE = [...KEYS_TWO, { label: 'k5', account: 'c@x', token: 'tok-five' }]
+const asLogin = (w: World): void => {
+  w.env.set('AGENT_MODELS_RUN', RUN) // the first process took (and removed) the starter's variables
+  w.env.set('AGENT_MODELS_RUN_PID', '777')
+  w.env.set('AGENT_MODELS_RESUMED', SID)
+  w.env.set('AGENT_MODELS_LOGIN_KEY', 'k1')
+  w.env.set('CLAUDE_CODE_OAUTH_TOKEN', 'x')
+}
+
+test('MO9 a forced place survives the restart: the new process adopts the entry (its pid), the count stays 4 and the session does not move', async () => {
+  const w = worldOf()
+  fill(w, 'k1')
+  reading(w, 'k4', 10)
+  const $old = await fresh(w)
+  await pressRelogin($old, 'k1')
+  expect(sessionEntry(w)).toMatchObject({ key: 'k1', pid: 777 }) // handed to the starter
+  asLogin(w)
+  const $ = await fresh(w) // the new process, logged in with k1
+  await spinMany()
+  expect(sessionEntry(w)).toMatchObject({ key: 'k1', pid: 4242 })
+  expect(await liveCounts($, personal, 'another')).toEqual({ k1: 4 })
+})
+
+test('MO9b on the lease path the adopted entry is renewed by the tick: after 5 minutes the count is still 4', async () => {
+  const w = worldOf()
+  w.env.set('USER', 'ann')
+  useShared(w)
+  const renew = () => [1, 2, 3].forEach(i => w.files.set(`${SHARED_DIR}/state/session.bob.s${i}.json`, JSON.stringify({ pid: 5000 + i, pidStart: 'x', key: 'k1', at: w.now, user: 'bob', host: 'h2' })))
+  renew()
+  reading(w, 'k4', 10)
+  const $old = await fresh(w)
+  await pressRelogin($old, 'k1')
+  asLogin(w)
+  const $ = await fresh(w)
+  await spinMany()
+  const mine = () => JSON.parse(w.files.get(`${SHARED_DIR}/state/session.ann.${SID}.json`) ?? '{}') as { pid?: number; key?: string; at?: number }
+  expect(mine()).toMatchObject({ key: 'k1', pid: 4242 })
+  for (let minute = 0; minute < 5; minute += 1) {
+    w.now += 60_000
+    renew() // the others renew theirs
+    for (let t = 0; t < 30; t += 1) await keysTick($)
+  }
+  expect(w.now - (mine().at ?? 0)).toBeLessThan(LEASE_MS)
+  expect(await liveCounts($, await folderOf($), 'another')).toEqual({ k1: 4 })
+})
+
+test('MO9c a request in auto keeps the adopted key over the cap instead of moving to another key', async () => {
+  const w = worldOf()
+  fill(w, 'k1')
+  reading(w, 'k1', 10)
+  reading(w, 'k4', 10)
+  w.store.set(`keys/session/${SID}`, { pid: 777, pidStart: STARTER_START, key: 'k1', at: w.now }) // the starter's entry after a relogin
+  w.store.set(`keys/mode/${SID}`, { pick: null, auto: true })
+  const $ = await fresh(w)
+  const r = (await keysFetch($, { url: MODEL_URL, init: engineRequest }, async () => ({ value: { status: 200, headers: {} } }))) as { deny?: string }
+  expect(r.deny).toBeUndefined()
+  expect(sessionEntry(w)).toMatchObject({ key: 'k1', pid: 4242 })
+})
+
+test('MO10 a flag that cannot be read keeps its key out of the automatic choice (fail closed); a missing flag is not flagged', async ($, on) => {
+  const w = (world = keysWorld(on, { failGet: k => (k === 'keys/manual/k3' ? 'EIO: i/o error' : undefined) }))
+  fresh3(w)
+  for (const [i, k] of ['k1', 'k1', 'k1', 'k2', 'k2', 'k2'].entries()) entry(w, `o${i}`, k, 300 + i)
+  mode(w, null, true)
+  const r = await send($)
+  expect(r.deny).toBeUndefined()
+  expect(tokens(w)).toHaveLength(1)
+  expect(tokens(w)[0]).not.toBe('tok-three') // k3 is the emptiest, but its flag could not be read
+
+  const s = worldOf()
+  useShared(s)
+  const $s = await fresh(s)
+  const shared = await folderOf($s)
+  expect(await getManual($s, shared, 'k1')).toBe(false) // no file: not flagged
+  const read = $s.fs.read.bind($s.fs) as (path: string) => Promise<string>
+  ;($s.fs as { read: unknown }).read = async (path: string) => (path.includes('manual.k1') ? Promise.reject(new Error('EIO: i/o error')) : read(path))
+  await expect(getManual($s, shared, 'k1')).rejects.toThrow(/EIO/) // an error is not "not flagged"
+})
+
+test('MO11 reacquiring the current key in auto counts the cap over the automatic keys: an empty flagged key keeps the tier at 6', async () => {
+  const w = worldOf()
+  w.files.set(KEYS_FILE, JSON.stringify(KEYS_THREE))
+  for (const k of ['k1', 'k4', 'k5']) reading(w, k, 10)
+  fill(w, 'k1', 3, 900)
+  fill(w, 'k4', 6, 920) // every automatic key is full: the tier is 6
+  flag(w, 'k5') // empty, but never taken automatically
+  w.store.set(`keys/mode/${SID}`, { pick: 'k1', auto: true }) // this session holds no entry yet
+  const $ = await fresh(w)
+  const r = (await keysFetch($, { url: MODEL_URL, init: engineRequest }, async () => ({ value: { status: 200, headers: {} } }))) as { deny?: string }
+  expect(r.deny).toBeUndefined()
+  expect(sessionEntry(w)).toMatchObject({ key: 'k1' }) // kept: 3 < 6
+})
+
+test('MO12 the limit retry does not follow a parallel request onto a flagged key', async () => {
+  const w = worldOf()
+  w.files.set(KEYS_FILE, JSON.stringify(KEYS_THREE))
+  for (const k of ['k1', 'k4', 'k5']) reading(w, k, 10)
+  flag(w, 'k5')
+  w.store.set(`keys/mode/${SID}`, { pick: null, auto: true })
+  w.store.set(`keys/session/${SID}`, { pid: 4242, pidStart: '4242s', key: 'k1', at: w.now })
+  const $ = await fresh(w)
+  const sent: string[] = []
+  const r = (await keysFetch($, { url: MODEL_URL, init: engineRequest }, async x => {
+    sent.push(String((x as { init?: { headers?: Record<string, string> } }).init?.headers?.authorization ?? '').replace('Bearer ', ''))
+    if (sent.length === 1) {
+      w.store.set(`keys/session/${SID}`, { pid: 4242, pidStart: '4242s', key: 'k5', at: w.now }) // a parallel request moved the session onto the flagged key
+      return { value: { status: 429, headers: LIMIT } }
+    }
+    return { value: { status: 200, headers: {} } }
+  })) as { value?: { status: number } }
+  expect(r.value?.status).toBe(200)
+  expect(sent).toEqual(['tok-one', 'tok-four']) // never tok-five
+})
+
+test('MO9d a key login that has no entry to adopt (a relogin from a session with no turn: a new session id) is counted over the cap too', async () => {
+  const w = worldOf()
+  fill(w, 'k1')
+  reading(w, 'k4', 10)
+  asLogin(w)
+  const $ = await fresh(w)
+  await spinMany()
+  expect(sessionEntry(w)).toMatchObject({ key: 'k1', pid: 4242 })
+  expect(await liveCounts($, personal, 'another')).toEqual({ k1: 4 })
 })

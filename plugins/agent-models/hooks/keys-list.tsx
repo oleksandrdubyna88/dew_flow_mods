@@ -65,7 +65,7 @@ export async function refreshKeys($: EngineInterface, isOpening = false): Promis
         count: count + (inUse === k.label ? 1 : 0),
         isDim: state !== 'ok',
         state,
-        isManual: await getManual($, f, k.label).catch(() => false),
+        isManual: await getManual($, f, k.label).catch(() => true), // a flag that cannot be read keeps the key out of automatic choices: shown as on
         ...(state === 'bad' ? { reason: BAD_LABEL } : state === 'out' ? { reason: readingText(r, now, hash) } : state === 'full' ? { reason: fullText(cap) } : {}),
         cap,
         isCurrent: mode.pick === k.label || (mode.auto && inUse === k.label),
