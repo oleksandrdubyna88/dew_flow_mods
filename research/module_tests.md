@@ -8,8 +8,9 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Tools | `npm ci --ignore-scripts`, then `npm test` (`node --test "tools/*.test.mjs"`) | the repository's own tools in `tools/`, against real git repositories and files in a temp folder, removed in teardown | job `mods · tools` |
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
-At this writing: 183 tools tests (234 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 3, claude-run 15, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 702 mod cases in 41 test files. The commands print the current numbers; do not trust this line over them.
+At this writing: 191 tools tests (247 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, win-snippets 1, workflows 14;
+Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 745 mod cases in 45 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -144,7 +145,8 @@ mod (`isFileLabel`, also for the starter's key login in `hooks/restart.tsx`) and
 (`tests/email-labels.test.tsx`): the rule takes an email and still refuses a space, `/`, `\`, a quote, a line break, a leading `-`,
 `.` or `@`, an empty or 65-character name; a relogin on an email-named key writes the marker with that `login`; the starter's key
 login named by an email is taken. S6 (`tools/claude-run.test.mjs`): a marker with an email `login` restarts the child on that key, and
-`--key` with an email starts on it. P3 (`tools/claude-run-ps1.test.mjs`, Windows CI): the PowerShell starter restarts on email-named
+`--key` with an email starts on it. S1 with a folder name that contains `AT` (`tools/claude-run.test.mjs`): the fake `claude` writes the time
+where the marker says `@NOW@`, a text no path holds, so the marker's folder keeps its letters (CI run 47124913590 failed on `AT`). P3 (`tools/claude-run-ps1.test.mjs`, Windows CI): the PowerShell starter restarts on email-named
 keys.
 
 1.16.2 (the account row of a key login; plan `research/PLAN_agent_models_1_16_2.md`): KR1-KR2 (`tests/key-login-row.test.tsx`): a key login

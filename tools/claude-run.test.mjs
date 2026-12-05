@@ -12,9 +12,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SCRIPT = path.join(HERE, '..', 'plugins', 'agent-models', 'bin', 'claude-run.sh')
 
 // The fake claude: logs "<cwd>|<args joined by space>|<run pid ok>" per start; the plan file holds one line per start: a marker
-// JSON body to write (with AT replaced by now in ms), or "-" for none; then the exit code after a space.
-const world = () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-run-'))
+// JSON body to write (with @NOW@ replaced by now in ms), or "-" for none; then the exit code after a space.
+const world = (prefix = 'claude-run-') => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
   const bin = path.join(root, 'bin')
   const runtime = path.join(root, 'run')
   const work = path.join(root, 'work')
@@ -33,7 +33,7 @@ body=\${line% *}; code=\${line##* }
 if [ "$body" != "-" ]; then
   now=$(($(date +%s) * 1000))
   mkdir -p "${runtime}/agent-models/restart"
-  printf '%s' "\${body//AT/$now}" > "${runtime}/agent-models/restart/$AGENT_MODELS_RUN.json"
+  printf '%s' "\${body//@NOW@/$now}" > "${runtime}/agent-models/restart/$AGENT_MODELS_RUN.json"
 fi
 exit "$code"
 `
@@ -48,13 +48,22 @@ exit "$code"
   }
   return { root, work, run }
 }
-const marker = (w, extra = {}) => JSON.stringify({ sessionId: 'abc-123', cwd: w.work, pid: 1, at: 'AT', turns: 4, ...extra }).replace('"AT"', 'AT')
+const marker = (w, extra = {}) => JSON.stringify({ sessionId: 'abc-123', cwd: w.work, pid: 1, at: '@NOW@', turns: 4, ...extra }).replace('"@NOW@"', '@NOW@')
 
 test('S1 no marker: one start, the child\'s code', () => {
   const w = world()
   const r = w.run(['--model', 'opus', 'hello'], ['- 7'])
   assert.equal(r.status, 7)
   assert.deepEqual(r.log, [`${w.root}|--model opus hello|ok`])
+})
+
+// The fake puts the time where the marker says @NOW@; a folder name with AT in it (once the placeholder) must keep its letters (CI run 47124913590).
+test('S1 a folder name with AT in it: the marker still resumes in that folder', () => {
+  const w = world('claude-run-xATx-')
+  const r = w.run(['--model', 'opus'], [`${marker(w)} 0`, '- 0'])
+  assert.equal(r.status, 0)
+  assert.equal(r.log.length, 2, r.stderr)
+  assert.ok(r.log[1].startsWith(`${w.work}|`), r.log[1])
 })
 
 test('S1 a marker resumes the session in its folder with the allowed arguments; the prompt and -p/-c/-r are dropped', () => {
