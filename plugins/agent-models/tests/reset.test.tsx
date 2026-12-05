@@ -167,11 +167,10 @@ test('A8 a closed line writes no minute and neither its draw nor the tick asks t
 // agents 0 + fixed 2 + the account row 2 (62 cells in 46) + the limits line 3 rows (79 characters in 46 - 11 = 35) + the note (118 characters in 46: 3 rows) + `hello` 1 = 11;
 // a dash instead of the times (69 characters) is 2 rows, which would make 10
 // 1.13.1: `restart ▾` (no starter in tests) makes the account row 3 rows at 46 columns: one more
-// 1.19.0: `[ messages ▴ ]` takes the first cell (+16) and `last answer ▾` is gone (-19): 91 cells, the account row is 2 rows at 46 columns: one less,
-// so the prompt is two rows (`hello` and `world`) and the numbers stay what they were
+// 1.19.0: `[ messages ▴ ]` takes the first cell (+16) and `last answer ▾` is gone (-19); 1.18.0: `wake ▾` is 2 cells longer: 93 cells, still 3 rows at 46 columns
 for (const [maxRows, header] of [[12, 'Message 1 / 1'], [11, 'Message 1 / 1 (scroll for more)']] as const) {
   test(`A9 the viewer counts the longer limits line with the draw now: at ${maxRows} rows the header says "${header}"`, async ($, on) => {
-    on('session.messages', () => ({ value: [{ role: 'user', text: 'hello\nworld', toolUses: [] }] }))
+    on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
     await world($, on, answerWith(200, MEASURED))
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 46, maxRows }, surface: 'terminal' })
     await pressLimits(ui)

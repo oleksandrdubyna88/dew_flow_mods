@@ -4,6 +4,7 @@ import type { On, PromptSubmitResult, SessionMessage } from 'claude-code'
 import type { Wake } from '../types'
 import { WAKE_TEXT } from '../hooks/wake'
 import { gate, macrotask } from './asked-fixtures'
+import { openFromEnd, pressMessages } from './messages-fixtures'
 import { BAND, ok, ownClock, spin } from './limits-fixtures'
 import type { OwnClock } from './limits-fixtures'
 
@@ -178,11 +179,13 @@ export const dueNow = async (w: WakeWorld) => {
   await advance(w, H)
   await spin()
 }
-/** A session with no transcript file: the `last answer` list reads these engine rows (a wake line and a question). */
+/** A session with no transcript file: the last-answer list reads these engine rows (a wake line and a question). */
 export const asRows = (rows: { text: string; uuid: string }[]): SessionMessage[] => rows.map(r => ({ role: 'user', text: r.text, toolUses: [], uuid: r.uuid }))
 export const shownQuestions = async (ui: Ui): Promise<string[]> => {
-  await pressKey(ui, 'last-answer')
+  await openFromEnd(ui) // 1.19.0: the list opens from the messages menu
+  await spin()
+  await ui.redraw()
   const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => k.startsWith('answer-q-'))
-  await pressKey(ui, 'last-answer') // closed again
+  await pressMessages(ui) // closed again (`messages ▴`)
   return keys
 }
