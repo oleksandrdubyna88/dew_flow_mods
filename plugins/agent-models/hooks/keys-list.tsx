@@ -5,14 +5,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { KeyReadingView, KeyRowView, KeysFolderView, KeysView } from '../types'
+import type { KeyReadingView, KeyRowState, KeyRowView, KeysFolderView, KeysView } from '../types'
 import { capOf, countOf, isNormal, isOut, isSessionEntry, NORMAL, NORMAL_TARGET, readingText, ROOM_PER_KEY, STALE_MS, tokenHash } from './keys-rules'
 import type { Key, KeyMode, Reading } from './keys-rules'
-import { deleteSession, getSession, isFileLabel } from './keys-store'
+import { deleteSession, getManual, getSession, isFileLabel, setManual } from './keys-store'
 import type { Folder } from './keys-store'
 import { windowParts } from './limits'
 import type { Part } from './limits'
-import { BUTTON_COLOR, CLOSE_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
+import { BUTTON_COLOR, CLOSE_COLOR, FULL_COLOR, LOGIN_COLOR, reasonLine } from './prompts'
 import {
   autoLabel, BAD_LABEL, baseExclude, folderNow, fullText, guardNote, isInUse, KEY_STORE, KEYS_SEPARATOR, liveCounts, LIST_LABEL, loadKeys, modeFor,
   NO_KEYS, NORMAL_ROW, probe, readingOf, readingView, setKeysNote, showCurrent, switchKeysFolder, takeKey, usedFolderFor,
@@ -56,14 +56,17 @@ export async function refreshKeys($: EngineInterface, isOpening = false): Promis
       if (isOpening && !out && !isBadLabel && (r === undefined || now - r.at > STALE_MS)) stale.push(k)
       const count = countOf(counts, k.label)
       const isFull = count >= cap && inUse !== k.label
+      const state: KeyRowState = isBadLabel ? 'bad' : out ? 'out' : isFull ? 'full' : 'ok' // 1.17.0: out is grey, full grey-blue
       rows.push({
         label: k.label,
         account: k.account,
         text: readingText(r, now, hash),
         reading: readingView(r, now, hash),
         count: count + (inUse === k.label ? 1 : 0),
-        isDim: out || isFull || isBadLabel,
-        ...(isBadLabel ? { reason: BAD_LABEL } : isFull ? { reason: fullText(cap) } : out ? { reason: readingText(r, now, hash) } : {}),
+        isDim: state !== 'ok',
+        state,
+        isManual: await getManual($, f, k.label).catch(() => false),
+        ...(state === 'bad' ? { reason: BAD_LABEL } : state === 'out' ? { reason: readingText(r, now, hash) } : state === 'full' ? { reason: fullText(cap) } : {}),
         cap,
         isCurrent: mode.pick === k.label || (mode.auto && inUse === k.label),
         isProbing: stale.includes(k),
@@ -92,6 +95,18 @@ export async function toggleKeysList($: EngineInterface, closeOthers: () => Prom
 
 export async function closeKeysList($: EngineInterface): Promise<void> {
   await update($, keysView, v => (v.isOpen ? { ...v, isOpen: false } : v)).catch(() => undefined)
+}
+
+/** The press on a row's `manual only`: the flag on or off for this key (no automatic choice takes a flagged key), then the list is read again. Never rejects. */
+export async function toggleManual($: EngineInterface, label: string): Promise<void> {
+  try {
+    const f = await folderNow($)
+    if (f.kind === 'shared' && !isFileLabel(label)) return await setKeysNote($, `${label}: ${BAD_LABEL}`)
+    await setManual($, f, label, !(await getManual($, f, label)))
+    await refreshKeys($)
+  } catch (error) {
+    await setKeysNote($, `manual only: ${reasonLine(error)}`)
+  }
 }
 
 async function setMode($: EngineInterface, change: (m: KeyMode) => KeyMode): Promise<void> {
@@ -216,10 +231,11 @@ export function keyReadingLine(v: KeysView): string | undefined {
 }
 
 /** A reading drawn as one Text with its values colored, as the limits line draws them (`now`: the draw's clock, null if refused). */
-export function coloredReading($: EngineInterface, e: RenderEvent, r: KeyReadingView | undefined, now: number | null, isDim = false) {
+export function coloredReading($: EngineInterface, e: RenderEvent, r: KeyReadingView | undefined, now: number | null, isDim = false, tint?: string) {
   const { Text } = $.ui.resolve(e)
   const parts = readingParts(r, now)
-  return <Text dimColor={isDim || (r?.fiveHour === undefined && r?.week === undefined && r?.out === undefined && (r?.others ?? []).length === 0)}>{parts.map(p => (p.isValue === undefined ? p.text : <Text color={isDim ? undefined : p.color}>{p.text}</Text>))}</Text>
+  const isEmpty = r?.fiveHour === undefined && r?.week === undefined && r?.out === undefined && (r?.others ?? []).length === 0
+  return <Text dimColor={(isDim && tint === undefined) || isEmpty}>{parts.map(p => (p.isValue === undefined ? p.text : <Text color={tint ?? (isDim ? undefined : p.color)}>{p.text}</Text>))}</Text> // 1.17.0: `tint` paints every value (a full key's grey-blue)
 }
 
 /** The press on the folder row: the other folder, then the list is read again. Never rejects. */
@@ -290,11 +306,25 @@ function normalRow($: EngineInterface, e: RenderEvent, v: KeysView, startLogin: 
   )
 }
 
-/** One key's row: its account, reading and count (dim with its reason when out, full or unusable), and its `relogin` button before it. */
+export const MANUAL_LABEL = 'manual only'
+
+/** The `manual only` button on a key row's right: off dim, on coloured with a dot. */
+function manualButton($: EngineInterface, e: RenderEvent, r: KeyRowView) {
+  const { Button, Text } = $.ui.resolve(e)
+  const label = `${r.isManual === true ? '● ' : ''}${MANUAL_LABEL}`
+  return (
+    <Button key={`manual-${r.label}`} label={label} dimColor={r.isManual !== true} onPress={() => void toggleManual($, r.label)}>
+      <Text color={r.isManual === true ? BUTTON_COLOR : undefined} dimColor={r.isManual !== true}>{label}</Text>
+    </Button>
+  )
+}
+
+/** One key's row: its account, reading and count (grey with its reason when out or unusable, grey-blue when full), its `relogin` button before it and its `manual only` button after it. */
 function keyRow($: EngineInterface, e: RenderEvent, r: KeyRowView, ctx: ListCtx) {
   const { Box, Button, Text } = $.ui.resolve(e)
   const { isHidden, guardText, now, relogin } = ctx
   const isDim = r.isDim || isHidden
+  const isFullRow = r.state === 'full' && !isHidden // 1.17.0: grey-blue, not grey (a hidden row is grey as before)
   const isOutRow = r.reading?.out !== undefined && !isHidden // an out row is dim to press, its `out until …` stays red
   const reason = isHidden ? undefined : r.isDim && !isOutRow ? r.reason : undefined
   const readingLine = r.isProbing ? 'reading…' : readingParts(r.reading, now).map(p => p.text).join('')
@@ -307,18 +337,20 @@ function keyRow($: EngineInterface, e: RenderEvent, r: KeyRowView, ctx: ListCtx)
       dimColor={isDim}
       onPress={() => void (isDim ? (isHidden ? isHiddenNow($, guardText) : undefined) : pickKey($, r.label, guardText))}
     >
-      <Text dimColor={isDim}>
+      <Text dimColor={isDim && !isFullRow} color={isFullRow ? FULL_COLOR : undefined}>
         {head}
-        {r.isProbing ? <Text dimColor>reading…</Text> : coloredReading($, e, r.reading, now, isDim && !isOutRow)}
+        {r.isProbing ? <Text dimColor>reading…</Text> : coloredReading($, e, r.reading, now, isDim && !isOutRow, isFullRow ? FULL_COLOR : undefined)}
         {tail}
       </Text>
     </Button>
   )
-  return relogin === undefined ? rowButton : (
+  return (
     <Box key={`keys-row-${r.label}`}>
-      {reloginButton($, e, relogin, r.label, r)}
-      <Text>{' '}</Text>
+      {relogin !== undefined && reloginButton($, e, relogin, r.label, r)}
+      {relogin !== undefined && <Text>{' '}</Text>}
       {rowButton}
+      <Text>{' '}</Text>
+      {manualButton($, e, r)}
     </Box>
   )
 }
