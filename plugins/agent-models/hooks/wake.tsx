@@ -13,7 +13,8 @@ import { limitsClock, MINUTE_MS, minutesLeft, resetText } from './limits'
 import { LOGIN_COLOR, reasonLine } from './prompts'
 import { submitRefusal } from './tasks'
 import { note } from './notes'
-import { dropWakeInFlight, forgetSentTexts, joinedText, markWakeInFlight, readPrompts, settleWakeSent } from './wake-prompts'
+import { readWakeText } from './wake-global'
+import { dropWakeInFlight, forgetSentTexts, markWakeInFlight, settleWakeSent } from './wake-prompts'
 
 export const WAKE_MS = 60 * MINUTE_MS // 1.12.0: every hour, counted from the last activity
 export const WAKE_LOST_MS = 2 * WAKE_MS // a wake prompt that has not settled after two intervals counts as lost (the person may have removed it from the queue)
@@ -170,7 +171,7 @@ async function armByDefault($: EngineInterface): Promise<void> {
 
 // What a wake of this session sends now (the joined active prompts; undefined: every prompt is paused). Rejects when the list cannot be read.
 async function sendingText($: EngineInterface): Promise<string | undefined> {
-  return joinedText(await readPrompts($, await $.session.id()), WAKE_TEXT)
+  return readWakeText($, await $.session.id(), WAKE_TEXT)
 }
 
 /** A prompt of the person or a finished main-loop turn: an armed wake counts its hour from now. Never rejects. */
@@ -215,7 +216,7 @@ function send($: EngineInterface, now: number, sid: string, gen: number): void {
     let text: string | undefined
     let isAccepted = false
     try {
-      text = joinedText(await readPrompts($, sid), WAKE_TEXT) // 1.18.0: every active prompt, ONE message; read from the store at the send
+      text = await readWakeText($, sid, WAKE_TEXT) // 1.18.0: every active prompt, ONE message; read from the store at the send (1.20.0: and the global ones)
       if (text === undefined) return // every prompt is paused: a wake sends nothing (the list says so)
       // the read took time: a wake of an ended session, or one turned off meanwhile, sends nothing (the session id captured at the claim)
       if ((await $.session.id()) !== sid || (await read($, wake)) === null || gen !== activityGen) {
