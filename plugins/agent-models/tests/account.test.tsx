@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { CommandRunResult, On, ProcessRunResult } from 'claude-code'
+import { openFromStart } from './messages-fixtures'
 
 import {
   accountFromFailure,
@@ -496,7 +497,7 @@ test('L10 the account row stays while the messages viewer is open', async ($, on
   await start($)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.redraw()
     expect(await text(ui, /^Message 1 \/ 1/)).toBeDefined() // the viewer is open
     expect((await text(ui, 'dev@example.com'))?.props.color).toBe('#f97316')
@@ -759,13 +760,13 @@ test('V1 the viewer counts its fixed rows as drawn: content that exactly fills m
   // drawn: account row 1 + header 1 + buttons 1 + the note (118 characters, 2 rows at 80 columns) + the prompt 1 = 6
   const at = (maxRows: number) => ({ ...BAND, props: { ...BAND.props, maxRows }, surface: 'terminal' as const })
   const fits = await $.ui.mount(at(7)) // 1.13.0: the restart button wraps the account row to 2 rows at 80 columns
-  await fits.press({ key: 'my-messages' })
+  await openFromStart(fits)
   await fits.redraw()
   expect(await text(fits, /^Message 1 \/ 1$/)).toBeDefined()
   await fits.press({ key: 'close' })
   await fits.unmount()
   const over = await $.ui.mount(at(6)) // one row short: the band scrolls, so the header says so
-  await over.press({ key: 'my-messages' })
+  await openFromStart(over)
   await over.redraw()
   expect(await text(over, 'Message 1 / 1 (scroll for more)')).toBeDefined()
   await over.press({ key: 'close' })

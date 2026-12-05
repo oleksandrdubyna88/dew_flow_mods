@@ -273,10 +273,13 @@ export const tickOnce = async (w: World): Promise<void> => {
 // --- the list ---
 
 export const band = async ($: Engine): Promise<Ui> => bandOf($)
-/** The band with the `last answer` list opened by the button. */
+/** The band with the last-answer list opened by `messages ▾`, `from the end`. */
 export const opened = async ($: Engine): Promise<Ui> => {
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isCollapsed: false }, surface: 'terminal', viewport: { columns: 80, rows: 24, isFullscreen: true } })
-  await ui.press({ key: 'last-answer' })
+  await ui.press({ key: 'my-messages' }) // 1.19.0: the list opens from the messages menu, `from the end`
+  await settle()
+  await ui.redraw()
+  await ui.press({ key: 'messages-from-end' })
   await settle()
   await ui.redraw()
   return ui

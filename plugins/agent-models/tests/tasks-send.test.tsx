@@ -5,6 +5,7 @@ import type { On, ProcessRunResult } from 'claude-code'
 import { ACCOUNT_COLOR } from '../hooks/prompts'
 import { NOTE_EMPTY, SENDING } from '../hooks/tasks'
 import { add, addField, kept } from './tasks-fixtures'
+import { openFromStart } from './messages-fixtures'
 
 // Apply and To prompt: what they send, what they remove, what they say. The list itself is tests/tasks.test.tsx.
 
@@ -223,7 +224,7 @@ for (const surface of SURFACES) {
     on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
     const ui = await opened($, surface)
     expect(await addField(ui)).toBeDefined()
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect(await addField(ui)).toBeUndefined()
     expect(await text(ui, 'Tasks (0)')).toBeUndefined()
     expect(await text(ui, 'Message 1 / 1')).toBeDefined()

@@ -8,6 +8,7 @@ import {
   TASK_LIMIT, tasksHeader, tasksLabel,
 } from '../hooks/tasks'
 import { add, addField, draw, type, kept } from './tasks-fixtures'
+import { openFromStart } from './messages-fixtures'
 
 const BAND = {
   plugin: 'agent-models',
