@@ -1,44 +1,24 @@
 import { expect, test } from 'claude-code/testing'
-import type { Mounted } from 'claude-code/testing'
-
-import { ALL_PAUSED_NOTE, WAKE_PROMPT_CHARS, WAKE_PROMPT_LIMIT } from '../hooks/wake-prompts'
-import { advance, H, labelOf, lastWake, mountBand, spin, TEXT, wakeWorld } from './wake-fixtures'
-import type { WakeWorld } from './wake-fixtures'
+import { OFF_MARK } from '../hooks/wake'
+import { ALL_PAUSED_NOTE, promptsKey, sentKey, WAKE_PROMPT_CHARS, WAKE_PROMPT_LIMIT } from '../hooks/wake-prompts'
+import { advance, dueNow, H, hasButton, hasText, labelOf, lastWake, mountBand, openList, addPrompt, pressKey, spin, TEXT, wakeWorld } from './wake-fixtures'
+import type { Ui, WakeWorld } from './wake-fixtures'
 
 // 1.18.0 (research/PLAN_agent_models_1_18_0.md, WP1-WP8, WP7b, WP7c): `wake ▾` opens a per-session list of the wake prompts: the fixed
 // default (it can only be paused) and the person's own prompts (add, edit, up, down, delete, pause/play); a wake sends every active prompt,
 // joined with a blank line, in ONE submit. The on/off toggle of the button's old press is the list's first row.
 
-type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
-const LIST_KEY = 'wake/prompts/sess-w'
-const OFF_KEY = 'wake/off/sess-w'
-const SENT_KEY = 'wake/sent/sess-w'
+const LIST_KEY = promptsKey('sess-w') // the keys are made by the production functions, never guessed
+const OFF_KEY = `${OFF_MARK}sess-w`
+const SENT_KEY = sentKey('sess-w')
 type Stored = { items: { id: number; text: string; isPaused: boolean }[]; nextId: number; isDefaultPaused: boolean }
 const item = (id: number, text: string, isPaused = false) => ({ id, text, isPaused })
 
-const press = async (ui: Ui, key: string) => {
-  await ui.press({ key })
-  await spin()
-  await ui.redraw()
-}
-const open = (ui: Ui) => press(ui, 'wake')
-const addField = async (ui: Ui) => (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('wake-add'))
-const add = async (ui: Ui, text: string) => {
-  const field = await addField(ui)
-  await ui.input({ key: field?.key ?? 'wake-add', text })
-  await spin()
-  await ui.redraw()
-}
+const press = pressKey
+const open = openList
+const add = addPrompt
 const stored = (w: WakeWorld): Stored | undefined => w.store.get(LIST_KEY) as Stored | undefined
 const texts = (w: WakeWorld): string[] => stored(w)?.items.map(x => x.text) ?? []
-const hasButton = async (ui: Ui, key: string): Promise<boolean> => (await ui.find({ type: 'Button', key })) !== undefined
-const hasText = async (ui: Ui, text: string | RegExp): Promise<boolean> => (await ui.find({ type: 'Text', text })) !== undefined
-/** The wake due: the armed wake's hour of quiet passes. */
-const dueNow = async (w: WakeWorld) => {
-  await advance(w, 2_000) // armed by default
-  await advance(w, H)
-  await spin()
-}
 
 test('WP1 the button press opens the list (label ▴) and does not touch the wake; the `wake: on` row turns it off and writes the off mark', async ($, on) => {
   const w = await wakeWorld($, on, { isDefaultOn: true })
@@ -72,7 +52,9 @@ test('WP2 the list shows the default prompt (pause only, no edit, move or delete
   await open(ui)
   expect(await hasText(ui, `default · ${TEXT}`)).toBe(true)
   expect((await ui.find({ type: 'Button', key: 'wake-pause-default' }))?.props.label).toBe('⏸')
-  for (const key of ['wake-edit-default', 'wake-up-default', 'wake-down-default', 'wake-delete-default']) expect(await hasButton(ui, key)).toBe(false)
+  const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key ?? '')
+  expect(keys.filter(k => /^wake-(edit|up|down|delete)-/.test(k)), 'no user prompt: no row has these buttons, so the default row has none').toEqual([])
+  expect(keys.filter(k => k.startsWith('wake-pause-')), 'the default row can be paused').toEqual(['wake-pause-default'])
   await dueNow(w)
   expect(w.sent.map(s => s.text)).toEqual([TEXT])
   await ui.unmount()

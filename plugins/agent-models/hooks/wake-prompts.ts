@@ -22,19 +22,27 @@ export const NO_PROMPTS: StoredWakePrompts = { items: [], nextId: 1, isDefaultPa
 export const promptsKey = (sessionId: string): string => `${LIST_PREFIX}${sessionId}`
 export const sentKey = (sessionId: string): string => `${SENT_PREFIX}${sessionId}`
 
+const isPositive = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 1
+
 const isPrompt = (x: unknown): x is WakePrompt => {
   if (typeof x !== 'object' || x === null) return false
   const { id, text, isPaused } = x as { id?: unknown; text?: unknown; isPaused?: unknown }
   return Number.isSafeInteger(id) && typeof text === 'string' && typeof isPaused === 'boolean'
 }
 
-/** A stored value as the list. A missing or broken value is the default (the default prompt active, no prompts of the person). `nextId` is never below a stored id + 1. */
+/**
+ * A stored value as the list, validated at the boundary: a missing or broken value is the default (the default prompt active, no prompts of
+ * the person), and so is a list that breaks any rule of the list, as a whole: an empty or too long text, more than the limit of prompts, a
+ * repeated id, an id or a `nextId` that is not a positive safe integer. `nextId` is never below a stored id + 1.
+ */
 export const promptsOf = (value: unknown): StoredWakePrompts => {
   if (typeof value !== 'object' || value === null) return NO_PROMPTS
   const { items, nextId, isDefaultPaused } = value as { items?: unknown; nextId?: unknown; isDefaultPaused?: unknown }
-  if (!Array.isArray(items) || !Number.isSafeInteger(nextId) || typeof isDefaultPaused !== 'boolean' || !items.every(isPrompt)) return NO_PROMPTS
+  if (!Array.isArray(items) || typeof isDefaultPaused !== 'boolean' || items.length > WAKE_PROMPT_LIMIT || !items.every(isPrompt)) return NO_PROMPTS
+  if (!isPositive(nextId) || new Set(items.map(x => x.id)).size !== items.length) return NO_PROMPTS
+  if (!items.every(x => isPositive(x.id) && x.text.trim() !== '' && x.text.length <= WAKE_PROMPT_CHARS)) return NO_PROMPTS
   const kept = items.map(x => ({ id: x.id, text: x.text, isPaused: x.isPaused }))
-  return { items: kept, nextId: Math.max(nextId as number, 1, ...kept.map(x => x.id + 1)), isDefaultPaused }
+  return { items: kept, nextId: Math.max(nextId, ...kept.map(x => x.id + 1)), isDefaultPaused }
 }
 
 /** Why a prompt may not be stored (the first match wins); the text is stored AS TYPED, never trimmed. */
@@ -71,6 +79,7 @@ export async function readPrompts($: EngineInterface, sessionId: string): Promis
 // --- the texts a wake sent ---
 
 let sent: { sid: string; texts: string[] } | undefined // in memory for the questions' filter (which is synchronous); the store holds the last SENT_KEEP
+const inFlight: string[] = [] // the texts of wakes submitted and not yet settled: their transcript line may be there before the store knows them
 
 const textsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string').slice(-SENT_KEEP) : [])
 const normal = (text: string): string => text.replace(/\r\n/g, '\n').trim()
@@ -88,15 +97,33 @@ export async function loadSentTexts($: EngineInterface): Promise<void> {
   }
 }
 
-/** A wake is about to send `text`: kept in memory and in the store (the last five), before the prompt is submitted. Never rejects. */
-export async function noteSentText($: EngineInterface, sid: string, text: string): Promise<void> {
+/** A wake is about to submit `text`: its line may reach the transcript before the engine answers, so the question list knows it from now on (memory only). */
+export function markWakeInFlight(text: string): void {
+  inFlight.push(text)
+}
+
+/**
+ * The submit of `text` settled: the marker goes. Only an ACCEPTED wake is kept (in memory first, then in the store, the last five); a
+ * refused one leaves no trace. A store that cannot be read or written never loses the text from memory. Never rejects.
+ */
+export async function settleWakeSent($: EngineInterface, sid: string, text: string, isAccepted: boolean): Promise<void> {
+  const at = inFlight.indexOf(text)
+  if (at !== -1) inFlight.splice(at, 1)
+  if (!isAccepted) return
+  let before: string[] = sent?.sid === sid ? sent.texts : []
+  if (sent?.sid !== sid) {
+    try {
+      before = textsOf(await bounded($, $.store.get(sentKey(sid)), 'the store'))
+    } catch {
+      before = [] // an unreadable store: this text is still kept
+    }
+  }
+  const texts = [...before.filter(x => x !== text), text].slice(-SENT_KEEP)
+  sent = { sid, texts } // BEFORE the write: a refused or late write does not lose it
   try {
-    const before = sent?.sid === sid ? sent.texts : textsOf(await bounded($, $.store.get(sentKey(sid)), 'the store'))
-    const texts = [...before.filter(x => x !== text), text].slice(-SENT_KEEP)
-    sent = { sid, texts }
     await bounded($, $.store.set(sentKey(sid), texts), 'the store')
   } catch {
-    // a refused store: the memory still knows it for this process
+    // the memory still knows it for this process
   }
 }
 
@@ -105,8 +132,8 @@ export function forgetSentTexts(): void {
   sent = undefined
 }
 
-/** Whether a prompt row of the transcript (clean text) is the whole text a wake sent. */
+/** Whether a prompt row of the transcript (clean text) is the whole text a wake sent, or is sending. */
 export const isSentWakeText = (clean: string): boolean => {
   const text = normal(clean)
-  return text !== '' && sent !== undefined && sent.texts.some(x => normal(x) === text)
+  return text !== '' && (inFlight.some(x => normal(x) === text) || (sent?.texts.some(x => normal(x) === text) ?? false))
 }

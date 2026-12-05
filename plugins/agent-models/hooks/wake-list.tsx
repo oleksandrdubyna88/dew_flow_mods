@@ -34,9 +34,23 @@ let epoch = 0 // bumped by a session end: a load that began before it writes not
 let loading: Promise<string | undefined> | undefined // the one load in flight
 let queue: Promise<unknown> = Promise.resolve() // every change of the prompts, one after another
 
+const HOLD_MS = 60_000 // a write that did not answer holds the queue this long at most
+const noop = (): void => undefined
+
+// Every change goes through this queue. A job can `holdWrite` a store write that did not answer in time: the queue then waits until that write
+// has settled (or HOLD_MS passed), so a write the store takes late cannot land after a newer change and undo it. (Jobs run one at a time.)
+let held: Promise<unknown> = Promise.resolve()
+function holdWrite($: EngineInterface, write: Promise<unknown>): void {
+  const never = (): Promise<never> => new Promise<never>(() => undefined)
+  held = Promise.race([write.then(noop, noop), $.clock.sleep(HOLD_MS).then(noop, never)])
+}
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
   const run = queue.then(job, job)
-  queue = run.catch(() => undefined)
+  queue = run.then(noop, noop).then(() => {
+    const wait = held
+    held = Promise.resolve()
+    return wait
+  })
   return run
 }
 
@@ -93,7 +107,13 @@ async function changePrompts($: EngineInterface, key: string, change: (s: Stored
         await update($, wakeList, t => (t.key === key ? { ...t, note: outcome.note, ...outcome.view } : t))
         return false
       }
-      await bounded($, $.store.set(key, outcome.next), 'the store')
+      const write = $.store.set(key, outcome.next)
+      try {
+        await bounded($, write, 'the store')
+      } catch (error) {
+        holdWrite($, write) // the write may still land: the next change waits for it
+        throw error
+      }
       isSaved = true
       await update($, wakeList, t => (t.key === key ? { ...t, items: outcome.next.items, nextId: outcome.next.nextId, isDefaultPaused: outcome.next.isDefaultPaused, note: undefined, ...outcome.view } : t))
       return true
@@ -111,6 +131,7 @@ export async function clearWakeList($: EngineInterface): Promise<void> {
   loading = undefined
   isDrawLoadTried = false
   typed = undefined
+  typedEdit = undefined
   await update($, wakeList, () => NO_WAKE_LIST).catch(() => undefined)
 }
 
@@ -139,6 +160,11 @@ let closes = 0 // Close presses that kept a draft: an add clears the draft only 
 function keepTyped(text: string): void {
   typed = text
 }
+// The same for the edit field: the text typed so far, so a close keeps an unfinished edit (it is cleared by a save, a cancel, a delete or another edit).
+let typedEdit: { id: number; text: string } | undefined
+function keepEdit(id: number, text: string): void {
+  typedEdit = { id, text }
+}
 
 /** The list closes (a view that is closed writes nothing). Never rejects. */
 export async function closeWakeList($: EngineInterface): Promise<void> {
@@ -147,7 +173,13 @@ export async function closeWakeList($: EngineInterface): Promise<void> {
     const text = typed
     typed = undefined
     if (text !== undefined) closes += 1
-    await changeView($, t => ({ ...t, isOpen: false, editing: undefined, ...(text === undefined ? {} : { draft: text }) }))
+    const edit = typedEdit
+    await changeView($, t => ({
+      ...t,
+      isOpen: false,
+      editing: t.editing !== undefined && edit?.id === t.editing.id ? { id: edit.id, draft: edit.text } : t.editing, // an unfinished edit stays
+      ...(text === undefined ? {} : { draft: text }),
+    }))
   } catch {
     // a refused read or write: the list stays as it was
   }
@@ -198,6 +230,7 @@ async function addPrompt($: EngineInterface, drawn: string | null | undefined, t
 }
 
 async function saveEdit($: EngineInterface, drawn: string | null | undefined, id: number, text: string): Promise<void> {
+  typedEdit = undefined // what was typed is what is saved (or refused and kept in `editing`)
   const key = await keyFor($, drawn)
   if (key === undefined) return
   const editing = { editing: { id, draft: text } }
@@ -225,6 +258,7 @@ async function act($: EngineInterface, drawn: string | null | undefined, action:
     return
   }
   if (action === 'edit') {
+    typedEdit = undefined
     await changeView($, t => {
       const prompt = t.key === key ? t.items.find(x => x.id === id) : undefined
       return prompt === undefined ? t : { ...t, editing: { id, draft: prompt.text } }
@@ -236,6 +270,7 @@ async function act($: EngineInterface, drawn: string | null | undefined, action:
     return
   }
   if (action === 'delete') {
+    if (typedEdit?.id === id) typedEdit = undefined
     await changePrompts($, key, s => ({ next: { ...s, items: s.items.filter(x => x.id !== id) } }), failed)
     await update($, wakeList, t => (t.key === key && t.editing?.id === id && !t.items.some(x => x.id === id) ? { ...t, editing: undefined } : t)).catch(() => undefined)
     return
@@ -264,8 +299,8 @@ function promptRow($: EngineInterface, e: RenderEvent, t: WakeList, prompt: Wake
   if (t.editing?.id === prompt.id) {
     return (
       <Box key={`wake-row-${prompt.id}`}>
-        <Input key="wake-editing" label="" value={t.editing.draft} submitLabel="save" onSubmit={v => void saveEdit($, t.key, prompt.id, v)} />
-        <Button key="wake-cancel" label="cancel" onPress={() => void changeView($, x => ({ ...x, editing: undefined }))} />
+        <Input key="wake-editing" label="" value={t.editing.draft} submitLabel="save" onInput={v => keepEdit(prompt.id, v)} onSubmit={v => void saveEdit($, t.key, prompt.id, v)} />
+        <Button key="wake-cancel" label="cancel" onPress={() => { typedEdit = undefined; void changeView($, x => ({ ...x, editing: undefined })) }} />
       </Box>
     )
   }

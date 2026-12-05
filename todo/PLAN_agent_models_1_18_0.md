@@ -11,6 +11,7 @@
 
   (The owner, 2026-12-05, ask 4 of five; merges allowed, questions to the consultants.)
   (coai plan round 1, 2026-12-05: the sent wake texts kept in the store, WP7b and WP7c added; the copy-proof finding rejected.)
+  (Review fixes, 2026-12-05, coai code round and Opus review: the stored list is validated as a whole at the boundary; a send checks the session and the wake again before it submits; a timed-out store write holds the change queue; a text is stored as sent only after acceptance (one in flight is known in memory); an unfinished edit survives a close; the "wake: on" message tells what the stored list sends; tests R3-R9 in `tests/wake-review.test.tsx`; the docs in `research/module_marketplace.md`. Implementation details, no design change.)
 
 ## Owner's ask (2026-12-05)
 
