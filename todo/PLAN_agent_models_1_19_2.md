@@ -18,6 +18,9 @@
   (Opus code review and coai code round 1, 2026-12-05: the viewer's row count now includes the items row (MM10; V1, T14b, L-C15, A9,
   W12 moved by its rows); WP-GAP reads the prompt's id from the store; a refused list-flag read on `from the end` does nothing instead
   of reading as closed.)
+  (coai code round 2, 2026-12-05, codex only: `from the end` reads the list flag before it closes the menu, so a refused read changes
+  nothing at all, held by MM11; the L5/A7/A11b finding rejected again, no new argument.)
+- re-reviewed 2026-12-05 (the whole plan read again after the second change: Symptom, Design, Tests and Done agree with the code)
 
 ## Symptom
 
@@ -38,8 +41,8 @@
   reads the messages again from the first one, as its name says.
 - `messages ▴` still closes the menu, the viewer and the list, and with them the items.
 - The viewer counts the rows above its page to say `(scroll for more)`: the items row is now one of them (`itemsRowCells`, the drawn
-  width, wrapped at the band's columns, passed to `viewerFixedRows`). A refused read of the list's flag on `from the end` changes
-  nothing (the list's open is a toggle); the next press tries again.
+  width, wrapped at the band's columns, passed to `viewerFixedRows`). `from the end` reads the list's flag first: a refused read
+  changes nothing, not even the menu (the list's open is a toggle); the next press tries again.
 - Wake list: two spaces (`GAP`) between the pause button and the text, on the default row and on every user row.
 
 ## Tests (RED first, against 1.19.1)
@@ -51,6 +54,9 @@
   (terminal and desktop), each in the fullscreen view, where the list works; on the main screen `from the end` stays dim with its
   reason and does nothing (MM5, unchanged), so there the items row only ever marks `from the start`.
 - WP-GAP (new): in the drawn tree the node after `wake-pause-default` and after `wake-pause-1` is a `Text` of two spaces.
+- MM10: the items row's width (38 cells in the fullscreen view; the reason added on the main screen); the viewer-height tests V1,
+  T14b, L-C15, A9 and W12 count that row. MM11: a refused read of the list flag on `from the end` leaves the menu open and opens no
+  list; the next press opens it.
 - RED: with the 1.19.1 hooks, MM3, MM4, MM9 (both surfaces) and WP-GAP fail.
 
 ## Definition of done

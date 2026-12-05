@@ -10,7 +10,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 
 At this writing: 191 tools tests (247 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
 (argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, win-snippets 1, workflows 14;
-Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 749 mod cases in 45 test files. The commands print the current numbers; do not trust this line over them.
+Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 750 mod cases in 45 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -43,7 +43,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 749 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 750 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -185,7 +185,7 @@ and expect the labels with the arrow. The review fixes R3-R9 (`tests/wake-review
 (`tests/messages-menu.test.tsx`): the account row has `messages ▾` first and no `last answer ▾`; a press opens the menu (`from the start`,
 `from the end`) and a second press closes it; `from the start` opens the viewer; `from the end` opens the answer list (the
 question and the pins); 1.19.2 (`todo/PLAN_agent_models_1_19_2.md`): in both the two items stay drawn, the open one marked `● `, and MM9 switches from
-one to the other and back (a press on the marked item keeps its view; `messages ▴` closes the view and the items); MM10: the items row's width (38 cells; the reason added on the main screen), which the viewer counts above its page (V1, T14b, L-C15, A9 and W12 count that row); when Claude Code is not in fullscreen mode `from the end` is dim with its reason (`jumps to an answer need the fullscreen view`), does nothing, and the other
+one to the other and back (a press on the marked item keeps its view; `messages ▴` closes the view and the items); MM10: the items row's width (38 cells; the reason added on the main screen), which the viewer counts above its page (V1, T14b, L-C15, A9 and W12 count that row); MM11: a refused read of the list flag on `from the end` leaves the menu open and opens no list; when Claude Code is not in fullscreen mode `from the end` is dim with its reason (`jumps to an answer need the fullscreen view`), does nothing, and the other
 item works; the menu closes the tasks, login and restart lists and each of them closes it; a press on `messages ▴` closes the answer list, and the
 viewer; MM8: a refused read of the menu's flag draws the band with the menu closed; L8c (`tests/answer-list.test.tsx`): a list stored open and hidden when not fullscreen is still closed by the next `messages` press with a refused tasks write. The existing viewer, answer-list, tasks, account and wake cases keep what they checked, with their entry press changed to the menu
 (`tests/messages-fixtures.tsx`: `openFromStart`, `openFromEnd`, `pressMessages`); the cells of the open viewer's account row now count `messages ▴`

@@ -231,6 +231,26 @@ test('MM7 a press on messages ▴ closes the answer list; the same for the viewe
 })
 
 // coai review: a refused read of the menu's flag must not stop the band: the menu counts as closed and the rest is drawn.
+test('MM11 a refused read of the list flag on from the end changes nothing: the menu stays open, no list opens; the next press opens it', async ($, on) => {
+  setup(on)
+  let isRefused = false
+  on('state.get', { plugin: 'agent-models', key: 'answerListOpen' }, () => (isRefused ? { deny: 'refused' } : undefined))
+  await start($)
+  const ui = await band($)
+  await press(ui, 'my-messages')
+  isRefused = true
+  await ui.press({ key: 'messages-from-end' })
+  await settle()
+  isRefused = false
+  await ui.redraw()
+  expect(await isMenu(ui), 'the menu is still open').toBe(true)
+  expect(await labelOf(ui, 'messages-from-end'), 'nothing is marked').toBe('from the end')
+  expect(await isList(ui)).toBe(false)
+  await press(ui, 'messages-from-end')
+  expect(await isList(ui), 'the next press opens the list').toBe(true)
+  await ui.unmount()
+})
+
 test('MM8 a refused state read of the menu flag draws the band with the menu closed', async ($, on) => {
   setup(on)
   on('state.get', { plugin: 'agent-models', key: 'messagesMenuOpen' }, () => ({ deny: 'refused' }))

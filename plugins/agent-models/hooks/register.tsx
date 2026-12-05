@@ -182,9 +182,9 @@ async function pressFromStart($: EngineInterface): Promise<void> {
   await openViewer($, () => closeForViewer($))
 }
 async function pressFromEnd($: EngineInterface): Promise<void> {
+  const isOpen = await currentAnswerListOpen($).then(v => v, () => undefined) // read first: a refused read leaves the menu and the views as they are
+  if (isOpen !== false) return // open: the press keeps it; refused: nothing changes (the list's open is a toggle), the next press tries again
   await closeMessagesMenu($)
-  const isOpen = await currentAnswerListOpen($).then(v => v, () => undefined)
-  if (isOpen !== false) return // open: the press keeps it; a refused read: nothing changes (the list's open is a toggle), the next press tries again
   await toggleAnswerList($, () => closeForList($))
 }
 
