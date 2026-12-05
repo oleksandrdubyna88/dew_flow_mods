@@ -167,24 +167,43 @@ test('WIN_WRITE: non-ASCII text on stdin round-trips with the UTF-8 console pref
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('.')), [])
 })
 
+// The one-line function exported as `name` by a TypeScript source (`export const name = (x: T): T => expr`), its types cut away, so a
+// test uses the names the mod computes and never a guessed copy.
+const lineFunction = (file, name) => {
+  const src = fs.readFileSync(path.join(HOOKS, file), 'utf8')
+  const m = new RegExp(`^export const ${name} = \\((\\w+): string\\): string => (.+)$`, 'm').exec(src)
+  if (m === null) throw new Error(`${name} is not a one-line (x: string): string function in ${file}`)
+  return new Function(m[1], `return ${m[2]}`)
+}
+
 // 1.19.1 (todo/PLAN_agent_models_1_19_1.md): the file forms of `A@x.com` and `a@x.com` (fileLabelOf in keys-store.ts) on a real
 // Windows file system: `^` stands in a name, and the two files stay apart where the old names (`A@x.com`, `a@x.com`) were one file.
 test('WIN_WRITE and WIN_REMOVE: the file forms of two labels that differ only in case are two files', { skip: SKIP }, () => {
   const write = snippet('keys-store.ts', 'WIN_WRITE')
   const remove = snippet('keys-store.ts', 'WIN_REMOVE')
+  const fileLabelOf = lineFunction('keys-store.ts', 'fileLabelOf')
   const dir = temp()
-  const upper = path.join(dir, 'reading.^a@x.com.json')
-  const lower = path.join(dir, 'reading.a@x.com.json')
+  const upperName = `reading.${fileLabelOf('A@x.com')}.json`
+  const lowerName = `reading.${fileLabelOf('a@x.com')}.json`
+  assert.notEqual(upperName.toLowerCase(), lowerName.toLowerCase())
+  const upper = path.join(dir, upperName)
+  const lower = path.join(dir, lowerName)
   for (const [target, text] of [[upper, '{"k":"upper"}'], [lower, '{"k":"lower"}']]) {
     const r = run(write, { AM_PATH: target }, text)
     assert.equal(r.status, 0, r.stderr)
   }
   assert.equal(fs.readFileSync(upper, 'utf8'), '{"k":"upper"}')
   assert.equal(fs.readFileSync(lower, 'utf8'), '{"k":"lower"}')
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['reading.^a@x.com.json', 'reading.a@x.com.json'])
+  assert.deepEqual(fs.readdirSync(dir).sort(), [upperName, lowerName].sort())
   const r = run(remove, { AM_PATH: upper })
   assert.equal(r.status, 0, r.stderr)
-  assert.deepEqual(fs.readdirSync(dir), ['reading.a@x.com.json'])
+  assert.deepEqual(fs.readdirSync(dir), [lowerName])
+})
+
+test('fileLabelOf is read from the source as the mod computes it (on every platform)', () => {
+  const fileLabelOf = lineFunction('keys-store.ts', 'fileLabelOf')
+  assert.equal(fileLabelOf('a@x.com'), 'a@x.com')
+  assert.equal(fileLabelOf('A@x.Com'), '^a@x.^com')
 })
 
 test('WIN_REMOVE: removes the file; a missing file is exit 0', { skip: SKIP }, () => {

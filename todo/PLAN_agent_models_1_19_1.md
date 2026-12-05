@@ -15,6 +15,8 @@
   released in the same promotion as 1.17.0-1.19.0 (no released version ever writes a manual file under the old name); a real Windows
   round trip of the two file forms added to `tools/win-snippets.test.mjs`; the copy-proof finding rejected, C1 checks the 1.6.0 tag
   for versions above 1.6.0.)
+  (coai code round 1, 2026-12-05, codex only: the done-rule no longer excuses L5 (a follow-up to find its cause); the Windows test reads
+  the file forms from `fileLabelOf` in the source instead of writing them out.)
 
 ## Symptom
 
@@ -57,7 +59,9 @@ named there; session files are named by user and session id, not by label, and t
 
 ## Definition of done
 
-- CF1-CF3 green, the full mod suite and the tools tests green (the known slow-machine flake L5 aside), the type baseline unchanged.
+- CF1-CF3 green; the full mod suite, the tools tests (with the Windows job) and the type baseline green in CI. A test that fails in the
+  local full run is not called a flake: L5 (it fails in the full local run on 1.19.0 too, and passes alone and in CI) is a follow-up
+  in `todo/README.md` to find its shared-state cause.
 - `MOD_VERSION`, `plugin.json` and the first `WHATS_NEW` entry say 1.19.1.
 - Docs updated: `README.md` (the manual flag's file), `research/module_marketplace.md` (the Shared keys row), `research/module_tests.md`.
 - Released in one promotion with 1.17.0-1.19.0 (the tip of `main` after this merge), with the owner's approval of the `release`
