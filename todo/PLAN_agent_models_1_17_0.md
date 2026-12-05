@@ -10,6 +10,8 @@
 > Epoch 1 · approved 2026-12-05 · by owner · state: open
 
   (The owner, 2026-12-05, asks 1-3 of five; merges allowed, questions to the consultants.)
+  (coai plan round 1, 2026-12-05: the no-target outcome and the MO6b tests added; the copy-proof finding rejected, C1 checks the
+  1.6.0 tag for versions above 1.6.0.)
 
 ## Owner's asks (2026-12-05)
 
@@ -49,6 +51,9 @@
   The cap tier (`tierOf`: 3 while some usable key has room, else 6) for an automatic choice is computed over the same filtered
   list: a manual-only key with room does not keep the automatic cap at 3.
 - Not automatic, so flagged keys stay available: the `relogin` button, the in-place row press (`pickKey`), the `--key` start.
+- When every candidate is flagged (or full/out), an automatic path has no target: it acts exactly as today when no key has room
+  (the request stays on its current credential or the normal login, a move does not happen, the low-limit notice says no key
+  has room). It never falls back to a flagged key.
 - A session already on a key that gets flagged keeps it (no forced move); when that key reaches its limit, the next automatic
   choice skips it.
 
@@ -76,6 +81,8 @@
 - **MO5**: auto mode with the only key with room flagged: `keyForRequest` takes the next unflagged key, never the flagged one.
 - **MO6**: `moveTarget` (limit move, 5% move, relogin all) skips a flagged key; `hasKeyWithRoom` is false when only flagged keys
   have room, so the low-limit notice does not point to them.
+- **MO6b**: with the only free key flagged: the limit retry inside a request and `keyLoginTarget` find no target and never take
+  the flagged key; the cap tier is 6 (not 3) when only a flagged key has room.
 - **MO7**: the relogin button and `pickKey` still take a flagged key.
 - **MO8**: row colours: an out row is grey, a full row uses `FULL_COLOR`, an ok row neither.
 
