@@ -7,6 +7,7 @@ import type { EarlierQuestion } from '../types'
 import { cutText } from './pins'
 import { cleanPrompts } from './prompts'
 import { WAKE_TEXTS } from './wake'
+import { isSentWakeText } from './wake-prompts'
 
 export const SUMMARY_PREFIX = 'This session is being continued from a previous conversation'
 const PEER_WRAPPER = /^<(?:teammate-message|agent-message)[\s>]/ // another agent's words: `cleanPrompts` drops only the engine's own tags
@@ -27,13 +28,13 @@ export function questionText(raw: string): string | undefined {
 const fullFirstLine = (clean: string): string => (clean.split('\n').find(line => line.trim() !== '') ?? '').replace(/\s+/g, ' ').trim()
 
 /**
- * Whether `raw` is a wake text (1.8.1; 1.12.0 the new and the old one): its whole first line, spaces collapsed, is one of them, so a
+ * Whether `raw` is a wake text (1.8.1; 1.12.0 the new and the old one; 1.18.0 also the whole joined text a wake of this session sent, kept in the store): its whole first line, spaces collapsed, is one of the first two, so a
  * question that only starts like the long new text is still a question. The wake is sent `asUser`, so its transcript row carries no
  * origin and a typed copy cannot be told from it: both are the wake text.
  */
 export const isWakeText = (raw: string): boolean => {
   const clean = cleanPrompts([raw])[0]
-  return clean !== undefined && WAKE_TEXTS.includes(fullFirstLine(clean))
+  return clean !== undefined && (WAKE_TEXTS.includes(fullFirstLine(clean)) || isSentWakeText(clean))
 }
 
 /**
@@ -43,7 +44,7 @@ export const isWakeText = (raw: string): boolean => {
 export function shownQuestion(raw: string): string | undefined {
   const clean = cleanPrompts([raw])[0]
   if (clean === undefined || clean.startsWith(SUMMARY_PREFIX) || PEER_WRAPPER.test(raw.trimStart())) return undefined
-  return WAKE_TEXTS.includes(fullFirstLine(clean)) ? undefined : firstLine(clean)
+  return WAKE_TEXTS.includes(fullFirstLine(clean)) || isSentWakeText(clean) ? undefined : firstLine(clean)
 }
 
 /**

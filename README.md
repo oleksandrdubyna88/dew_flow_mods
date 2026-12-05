@@ -14,12 +14,19 @@ claude plugin install agent-models@dew-flow-mods
 A row above the prompt: each running subagent with its model, the signed-in account with its limits (the 5-hour and the
 weekly reset times), a login button, the session's tasks list (kept on disk for each session, so a resume after a PC restart shows it; a
 note goes away only when you delete, apply or put it in the prompt box), a pin under each text answer of Claude, a `last answer`
-button whose list holds the last three questions (newest first) and then the pinned answers, a `wake` button, and a
+button whose list holds the last three questions (newest first) and then the pinned answers, a `wake ▾` button, and a
 `restart` button.
 
-The wake (1.12.0) is on when a session starts; a press turns it off for that session. After one hour with no turn and no
-prompt it sends `проверь, что все начатое делается как нужно и продолжай автономно все что можешь`. A running turn is not
-quiet. A `-p` run has no wake.
+The wake (1.12.0) is on when a session starts. After one hour with no turn and no prompt it sends `проверь, что все начатое
+делается как нужно и продолжай автономно все что можешь`. A running turn is not quiet. A `-p` run has no wake.
+
+`wake ▾` (1.18.0) opens a list of the wake prompts of this session (kept on disk per session, like the tasks):
+- `● wake: on` / `wake: off`: the toggle that the button's press was before, with the time to the next wake;
+- the default prompt (the text above): `⏸`/`▶` pauses and plays it; it cannot be edited, moved or deleted;
+- your own prompts (up to 20, 4000 characters each): `⏸`/`▶` pause and play, `edit`, `↑`, `↓`, `delete`, and an add field.
+A wake sends all active prompts in list order, the default first, joined with a blank line, as ONE message (one turn). With every
+prompt paused it sends nothing (the list says so) and the timer goes on. The wake's texts are not listed as your questions in the
+`last answer` list.
 
 ### Messages at the top right (1.13.2)
 

@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 702 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 727 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -167,6 +167,17 @@ MO10 (a flag read that fails keeps the key out; a missing flag is not a flag), M
 automatic keys), MO12 (the limit retry never follows a parallel request onto a flagged key) and MS1-MS3 (`tools/manual-only-scan.test.mjs`:
 `chooseKey` and `nextKey` are called only from the allowed functions, `nextKey` and `hasKeyWithRoom` call the filter, and the scan finds a
 planted call, also split over lines or spaced). Round 2: MO13 (only `{"manual":true}` or `true` is a flag; another shape throws, the key stays out and the toggle clears it), MO14 (the list reads the flags together). Not covered: the look of the colours in a real terminal (the owner checks).
+
+1.18.0 (the wake prompts list; plan `research/PLAN_agent_models_1_18_0.md`): WP1-WP8, WP7b-WP7d (`tests/wake-prompts.test.tsx`):
+the `wake ▾` button opens the list and no longer turns the wake off (the `wake: on` row does, with the same off mark); the default row
+can only be paused; a wake sends `WAKE_TEXT` alone, or the active prompts joined by a blank line in one submit (a paused one left out,
+the default paused, all paused sends nothing and the timer moves on); edit, up, down, delete, the 20-prompt and 4000-character limits;
+a broken stored value is the default; the list kept in the store survives the loss of the band's copy and the next wake sends the
+same text; the last fifty sent texts are kept in the store, so after a restart of the mod and an edit of the list the transcript line
+of the wake is still no question of the `last answer` list; opening `wake ▾` closes the tasks, messages, login, restart and last
+answer views and each of them closes it. The 1.7.0 and 1.12.0 wake tests (`tests/wake.test.tsx`, `tests/wake-default.test.tsx`) turn
+the wake off and on through the list's row (`pressWake` in `tests/wake-fixtures.tsx` opens the list, presses the row and closes it)
+and expect the labels with the arrow. The review fixes R3-R9 (`tests/wake-review.test.tsx`): a stored list that breaks a rule reads as the default as a whole; a send is dropped when the session id changed or the wake went off while the list was read; a store write that timed out cannot land after a newer change; a wake in flight is known to the question list but stored as sent only once accepted, a refused one never; an unfinished edit survives a close; the "wake: on" message quotes what the stored list sends; the sent text stays in memory when the store cannot be read. Round 2: R10 a person's prompt while the send reads the list sends nothing; R11, R11b a wake in flight is known only in its session and a session end drops the marker; R12 a submission declared lost loses its marker; R13 the add field and button are dim (`loading…`) until the list is loaded. Not covered: the real engine's draw of the list on the desktop surface (the owner's check).
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

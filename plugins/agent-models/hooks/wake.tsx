@@ -1,5 +1,6 @@
-// The wake button (1.7.0): a press arms a timer that lives in this mod, and every 2 hours it sends `продолжай автономно` to the session,
-// so a session that stopped on the 5-hour limit goes on by itself once the limit is back. Nothing here asks the model: the 2 s tick
+// The wake (1.7.0): a timer that lives in this mod; every hour of quiet it sends the wake prompts to the session (1.18.0: the default text and
+// the person's own prompts of the `wake ▾` list, hooks/wake-list.tsx and hooks/wake-prompts.ts, joined into ONE message), so a session that
+// stopped on the 5-hour limit goes on by itself once the limit is back. The on/off toggle (`toggleWake`) is the first row of that list. Nothing here asks the model: the 2 s tick
 // (register.tsx) compares the clock with the stored due time and calls `$.prompt.submit`, which the engine holds until the session
 // is idle. `$.state` keeps the wake (it survives a hot reload; a session end turns it off). Every function that takes `$` is a function
 // declaration (an arrow taking `$` is refused across an import), and this file owns the `wake` atom: the engine's scan reads
@@ -12,6 +13,7 @@ import { limitsClock, MINUTE_MS, minutesLeft, resetText } from './limits'
 import { LOGIN_COLOR, reasonLine } from './prompts'
 import { submitRefusal } from './tasks'
 import { note } from './notes'
+import { dropWakeInFlight, forgetSentTexts, joinedText, markWakeInFlight, readPrompts, settleWakeSent } from './wake-prompts'
 
 export const WAKE_MS = 60 * MINUTE_MS // 1.12.0: every hour, counted from the last activity
 export const WAKE_LOST_MS = 2 * WAKE_MS // a wake prompt that has not settled after two intervals counts as lost (the person may have removed it from the queue)
@@ -26,12 +28,13 @@ export const WAKE_OFF_LABEL = 'wake 1h'
 export const WAKE_OFF_COLOR = '#06b6d4' // cyan
 export const WAKE_ON_COLOR = LOGIN_COLOR
 const ON_TOAST = 'wake: on — every 1 h of quiet, the first at +1h; press again to stop'
-const OFF_MARK = 'wake/off/' // the shared store: this session was turned off by a press (a resume in a new process keeps it off)
+export const OFF_MARK = 'wake/off/' // the shared store: this session was turned off by a press (a resume in a new process keeps it off)
 
 const wake = atom({ plugin: 'agent-models', key: 'wake' } as const, null as Wake)
 // 1.12.0: the person turned the wake off in this session (it is on by default). Written before the wake goes off; a /clear keeps it.
 const wakeOff = atom({ plugin: 'agent-models', key: 'wakeOff' } as const, false)
 
+let activityGen = 0 // counts the person's prompts and the finished turns: a claimed wake that finds it moved is no longer quiet
 let isOnTold = false // 1.13.2: the "wake: on" message, once per process
 let isInteractive = true // a `-p` run (session.start with isInteractive false) never arms the wake by default
 let isBusy = false // a main-loop turn runs: a long turn is not an hour of quiet, so no wake is claimed meanwhile
@@ -60,10 +63,17 @@ export async function currentWake($: EngineInterface): Promise<Wake> {
  * The button's label at `now` (the draw's one clock read, null when it was refused): `wake 2h` while off; `wake in 1h 52m` while on, `wake in <1m`
  * under a minute and also from the due time until the tick claims the fire (never a dash); `wake on` when the clock was refused.
  */
-export const wakeLabel = (w: Wake, now: number | null): string => {
-  if (w === null) return WAKE_OFF_LABEL
-  if (now === null) return 'wake on'
-  return now >= w.nextAt ? 'wake in <1m' : `wake in ${resetText(minutesLeft(w.nextAt, now))}`
+export const wakeLabel = (w: Wake, now: number | null, isOpen = false): string => {
+  const arrow = isOpen ? '▴' : '▾' // 1.18.0: the button opens the list of the wake prompts
+  if (w === null) return `${WAKE_OFF_LABEL} ${arrow}`
+  if (now === null) return `wake on ${arrow}`
+  return `${now >= w.nextAt ? 'wake in <1m' : `wake in ${resetText(minutesLeft(w.nextAt, now))}`} ${arrow}`
+}
+
+/** The list's line beside the on/off row: when the next wake is due; undefined while off or when the clock was refused. */
+export const nextWakeText = (w: Wake, now: number | null): string | undefined => {
+  if (w === null || now === null) return undefined
+  return now >= w.nextAt ? 'next wake in <1m' : `next wake in ${resetText(minutesLeft(w.nextAt, now))}`
 }
 
 // A toast that is refused is not a failure of the wake.
@@ -72,14 +82,26 @@ function say($: EngineInterface, text: string): void {
 }
 
 /** The wake prompt as the message quotes it: its first words. */
-export const wakeQuote = (text: string): string => (text.length > 40 ? `«${text.slice(0, 40).trimEnd()}…»` : `«${text}»`)
-export const WAKE_ON_NOTE = `wake: on — after 1 hour of quiet it sends ${wakeQuote(WAKE_TEXT)}; press wake to turn it off`
-export const WAKE_SENT_NOTE = `wake: sent ${wakeQuote(WAKE_TEXT)} — the next after 1 hour of quiet`
+export const wakeQuote = (text: string): string => {
+  const one = text.replace(/\s+/g, ' ') // 1.18.0: a joined text has blank lines
+  return one.length > 40 ? `«${one.slice(0, 40).trimEnd()}…»` : `«${one}»`
+}
+const ON_TAIL = 'open wake ▾ to change the prompts or turn it off'
+/** The message of the wake turning itself on: what the session's list sends (undefined: every prompt is paused; null: the list could not be read). */
+export const wakeOnNote = (text: string | undefined | null): string =>
+  text === null
+    ? `wake: on — after 1 hour of quiet it sends the wake prompts; ${ON_TAIL}`
+    : text === undefined
+      ? `wake: on — all prompts are paused, so a wake sends nothing; ${ON_TAIL}`
+      : `wake: on — after 1 hour of quiet it sends ${wakeQuote(text)}; ${ON_TAIL}`
+export const WAKE_ON_NOTE = wakeOnNote(WAKE_TEXT)
+export const wakeSentNote = (text: string): string => `wake: sent ${wakeQuote(text)} — the next after 1 hour of quiet`
+export const WAKE_SENT_NOTE = wakeSentNote(WAKE_TEXT)
 
-// The press: off arms the next fire at now + 1 h and clears the off mark; on turns it off, writing the off mark FIRST (the atom, then the
+// The on/off row of the list (1.18.0; it was the button's press): off arms the next fire at now + 1 h and clears the off mark; on turns it off, writing the off mark FIRST (the atom, then the
 // store), so a tick in between cannot arm it again; a refused mark write keeps the wake on and says why. A refused clock or state write
 // toasts the reason and changes nothing. A press off does not take back a wake prompt the engine already holds.
-async function pressWake($: EngineInterface): Promise<void> {
+export async function toggleWake($: EngineInterface): Promise<void> {
   try {
     const now = await $.clock.now()
     if (!Number.isFinite(now)) throw new Error('no clock')
@@ -138,15 +160,22 @@ async function armByDefault($: EngineInterface): Promise<void> {
     })
     if (isArmed && !isOnTold) {
       isOnTold = true // once per process: a /clear or a resume arms it again without a new message
-      say($, WAKE_ON_NOTE) // 1.13.2: told when it turns itself on
+      const text = await sendingText($).catch((): null => null)
+      say($, wakeOnNote(text)) // 1.13.2: told when it turns itself on; 1.18.0: with what the stored list sends
     }
   } catch {
     // a refused id, store or state call: nothing is armed; the next tick tries again
   }
 }
 
+// What a wake of this session sends now (the joined active prompts; undefined: every prompt is paused). Rejects when the list cannot be read.
+async function sendingText($: EngineInterface): Promise<string | undefined> {
+  return joinedText(await readPrompts($, await $.session.id()), WAKE_TEXT)
+}
+
 /** A prompt of the person or a finished main-loop turn: an armed wake counts its hour from now. Never rejects. */
 export async function noteWakeActivity($: EngineInterface): Promise<void> {
+  activityGen += 1 // a wake that was claimed and is still reading its prompts sees it and sends nothing
   try {
     if ((await read($, wake)) === null) return
     const now = await limitsClock($)
@@ -157,19 +186,10 @@ export async function noteWakeActivity($: EngineInterface): Promise<void> {
   }
 }
 
-/** The button in the account row; `label` is the one `wakeLabel` made for this draw, so the row cells count what is drawn. */
-export function wakeButton($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], label: string, isOn: boolean) {
-  const { Button, Text } = $.ui.resolve(e)
-  return (
-    <Button key="wake" label={label} onPress={() => void pressWake($)}>
-      <Text color={isOn ? WAKE_ON_COLOR : WAKE_OFF_COLOR}>{label}</Text>
-    </Button>
-  )
-}
-
 /** At a session end (a `/clear` and a resume end the session too): the wake is off; the person's choice (`wakeOff`) stays only for a `/clear` (an in-process resume of another session reads that session's own mark). Never rejects. */
 export async function clearWake($: EngineInterface, reason = 'clear'): Promise<void> {
   checked = undefined // the next session id is checked again
+  forgetSentTexts() // 1.18.0: the sent texts are read again for the next session id
   isBusy = false
   if (reason !== 'clear') await update($, wakeOff, () => false).catch(() => undefined)
   try {
@@ -182,22 +202,36 @@ export async function clearWake($: EngineInterface, reason = 'clear'): Promise<v
 let isTicking = false // this scope's one tick at the wake: a second tick that starts while one is claiming does nothing
 let blockedTicks = 0 // ticks turned away by the guard since it was taken; WAKE_GUARD_TICKS of them: the holder is lost
 let tickId = 0 // the newest tick that took the guard: an older, lost one does not release it
-let flight: { since: number } | undefined // the last wake prompt has not settled: the engine holds it until its turn starts
+let flight: { since: number; sid?: string; text?: string } | undefined // the last wake prompt has not settled: the engine holds it until its turn starts
 
 // One wake prompt. `$.prompt.submit` settles when its turn starts (the engine runs a plugin's prompt once the session is idle), so
 // the marker stays set while a long turn runs, and a due time in that time sends nothing new (it says so in a toast). A prompt the
 // person removed from the queue never settles: a marker older than WAKE_LOST_MS counts as lost. A drop or a rejection toasts the
 // reason; the wake stays on and the next due time sends again.
-function send($: EngineInterface, now: number): void {
-  const mine = { since: now }
+function send($: EngineInterface, now: number, sid: string, gen: number): void {
+  const mine: { since: number; sid?: string; text?: string } = { since: now }
   flight = mine
   void (async () => {
+    let text: string | undefined
+    let isAccepted = false
     try {
-      const refusal = submitRefusal(await $.prompt.submit({ text: WAKE_TEXT, asUser: true }))
-      say($, refusal === undefined ? WAKE_SENT_NOTE : `wake: ${refusal}`)
+      text = joinedText(await readPrompts($, sid), WAKE_TEXT) // 1.18.0: every active prompt, ONE message; read from the store at the send
+      if (text === undefined) return // every prompt is paused: a wake sends nothing (the list says so)
+      // the read took time: a wake of an ended session, or one turned off meanwhile, sends nothing (the session id captured at the claim)
+      if ((await $.session.id()) !== sid || (await read($, wake)) === null || gen !== activityGen) {
+        text = undefined
+        return
+      }
+      mine.sid = sid
+      mine.text = text
+      markWakeInFlight(sid, text) // the transcript line may be there while the hook waits; stored only once the prompt is accepted
+      const refusal = submitRefusal(await $.prompt.submit({ text, asUser: true }))
+      isAccepted = refusal === undefined
+      say($, refusal === undefined ? wakeSentNote(text) : `wake: ${refusal}`)
     } catch (error) {
       say($, `wake: ${reasonLine(error)}`)
     } finally {
+      if (text !== undefined) await settleWakeSent($, sid, text, isAccepted)
       if (flight === mine) flight = undefined
     }
   })()
@@ -231,6 +265,7 @@ export async function wakeTick($: EngineInterface): Promise<void> {
       if (left !== w.minute) await update($, wake, cur => (cur === null ? null : { ...cur, minute: left }))
       return
     }
+    const gen = activityGen // the quiet this claim is made in: activity before the submit ends it
     const claim = { isMine: false }
     await update($, wake, cur => {
       claim.isMine = cur !== null && now >= cur.nextAt // set again on a version miss
@@ -238,7 +273,10 @@ export async function wakeTick($: EngineInterface): Promise<void> {
     })
     if (!claim.isMine) return
     if (flight !== undefined && now - flight.since < WAKE_LOST_MS) say($, SKIP_TOAST)
-    else send($, now)
+    else {
+      if (flight?.sid !== undefined && flight.text !== undefined) dropWakeInFlight(flight.sid, flight.text) // declared lost: the engine may never run it
+      send($, now, await $.session.id(), gen) // the session the wake was claimed in
+    }
   } catch {
     // a refused state call or clock: the next tick tries again
   } finally {
