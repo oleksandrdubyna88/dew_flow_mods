@@ -13,7 +13,7 @@ test('E1 a new interactive session arms the wake by itself at now + 1 h; the lab
   await advance(w, 2_000)
   expect(lastWake(w)?.nextAt).toBe(START + 2_000 + H)
   await ui.redraw()
-  expect(await labelOf(ui)).toBe('wake in 1h 0m')
+  expect(await labelOf(ui)).toBe('wake in 1h 0m ▾')
   await ui.unmount()
 })
 

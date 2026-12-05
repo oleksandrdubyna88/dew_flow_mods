@@ -97,7 +97,7 @@ export const noAnswer = (what: string): string => `${what} did not answer in ${C
 
 // A `$` call bounded in time: a store call that never settles (a lock a crashed process left) must not block the load and every
 // later change forever. Where the clock refuses (no timer), the call is not bounded.
-async function bounded<T>($: EngineInterface, call: Promise<T>, what: string): Promise<T> {
+export async function bounded<T>($: EngineInterface, call: Promise<T>, what: string): Promise<T> {
   const late = $.clock.sleep(CALL_MS).then(
     (): never => {
       throw new Error(noAnswer(what))

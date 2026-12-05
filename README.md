@@ -16,12 +16,19 @@ weekly reset times), a login button, the session's tasks list (kept on disk for 
 note goes away only when you delete, apply or put it in the prompt box), a pin under each text answer of Claude, a `messages ▾`
 button (1.19.0) whose menu opens the messages of this session `from the start` (paged, the first message first) or `from the end` (a list of
 the last three questions, newest first, then the pinned answers; each a press away from its place in the transcript; only in the fullscreen
-view: elsewhere the item is dim and says `jumps to an answer need the fullscreen view`), a `wake` button, and a `restart` button. While the menu, the messages or the list is open the
+view: elsewhere the item is dim and says `jumps to an answer need the fullscreen view`), a `wake ▾` button, and a `restart` button. While the menu, the messages or the list is open the
 button reads `messages ▴`, and a press on it closes whichever is open.
 
-The wake (1.12.0) is on when a session starts; a press turns it off for that session. After one hour with no turn and no
-prompt it sends `проверь, что все начатое делается как нужно и продолжай автономно все что можешь`. A running turn is not
-quiet. A `-p` run has no wake.
+The wake (1.12.0) is on when a session starts. After one hour with no turn and no prompt it sends `проверь, что все начатое
+делается как нужно и продолжай автономно все что можешь`. A running turn is not quiet. A `-p` run has no wake.
+
+`wake ▾` (1.18.0) opens a list of the wake prompts of this session (kept on disk per session, like the tasks):
+- `● wake: on` / `wake: off`: the toggle that the button's press was before, with the time to the next wake;
+- the default prompt (the text above): `⏸`/`▶` pauses and plays it; it cannot be edited, moved or deleted;
+- your own prompts (up to 20, 4000 characters each): `⏸`/`▶` pause and play, `edit`, `↑`, `↓`, `delete`, and an add field.
+A wake sends all active prompts in list order, the default first, joined with a blank line, as ONE message (one turn). With every
+prompt paused it sends nothing (the list says so) and the timer goes on. The wake's texts are not listed as your questions in the
+`last answer` list.
 
 ### Messages at the top right (1.13.2)
 

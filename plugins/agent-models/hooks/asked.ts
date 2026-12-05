@@ -11,6 +11,7 @@ import type { AskedQuestion, EarlierQuestion, LastQuestion, PendingQuestion, Rec
 import { ENTRY_CAP } from './prompts'
 import { isWakeText, questionText, typedQuestions } from './questions'
 import { cutLines, walk } from './transcript'
+import { loadSentTexts } from './wake-prompts'
 import type { Found, Walk, WalkLine } from './transcript'
 
 export const WINDOW = 1_048_576 // the first read: the last 1 MiB of the file
@@ -160,6 +161,7 @@ function isFormatMiss(typed: readonly { uuid: string }[], chain: Walk): boolean 
 // typed question of the engine's list that is not on the walked chain (a renamed field, an older file) are the fallback. The engine list is read
 // BEFORE the file, so a line the engine already listed is in the file the read saw.
 async function look($: EngineInterface, isTick: boolean): Promise<Seen | undefined> {
+  await loadSentTexts($) // 1.18.0: the texts a wake sent (the filter of the wake lines below is synchronous); never rejects
   let path: string
   let size: number
   try {
@@ -269,6 +271,7 @@ export function submitSize($: EngineInterface): Promise<number | undefined> {
  */
 export async function noteSubmit($: EngineInterface, e: PromptSubmitInput, result: PromptSubmitResult, at: Promise<number | undefined>): Promise<void> {
   try {
+    await loadSentTexts($)
     if (result.drop !== undefined || e.command !== undefined || e.isMeta === true || !PERSON_ORIGINS.has(e.origin.kind)) return
     const text = questionText(result.text)
     if (text === undefined || isWakeText(result.text)) return // the wake text is never a question, typed or sent

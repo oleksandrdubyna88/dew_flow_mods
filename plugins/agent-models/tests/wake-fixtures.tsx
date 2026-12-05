@@ -1,5 +1,5 @@
 import type { Engine, Mounted } from 'claude-code/testing'
-import type { On, PromptSubmitResult } from 'claude-code'
+import type { On, PromptSubmitResult, SessionMessage } from 'claude-code'
 
 import type { Wake } from '../types'
 import { WAKE_TEXT } from '../hooks/wake'
@@ -21,7 +21,12 @@ export const TEXT = WAKE_TEXT // 1.12.0: the owner's new wake text
 export const ON_TOAST = 'wake: on — every 1 h of quiet, the first at +1h; press again to stop'
 
 export type Sent = { text: string; origin: unknown }
+export type StoreHook = (key: string, value?: unknown) => undefined | Promise<void> | { deny: string }
 export type WakeWorld = {
+  sid: string // 1.18.0: the session id the engine answers; a test moves the session by changing it
+  onGet: StoreHook | undefined // 1.18.0: a store read of this key waits (a Promise) or is refused (`{ deny }`)
+  onSet: StoreHook | undefined // the same for a store write; the write lands after the Promise settles
+  store: Map<string, unknown> // 1.18.0: the shared store (the off mark, the prompt list, the sent texts)
   clk: OwnClock
   writes: Wake[] // every state write of the wake, in order
   keys: string[] // the key of every state write of the mod
@@ -44,17 +49,25 @@ export const wakeToasts = (w: WakeWorld): string[] => w.toasts.filter(t => t.sta
 export const wakeWorld = async ($: Engine, on: On, o: { now?: number; seed?: Wake; isDefaultOn?: boolean } = {}): Promise<WakeWorld> => {
   const clk = ownClock(on, o.now ?? START)
   const store = new Map<string, unknown>(o.isDefaultOn === true ? [] : [['wake/off/sess-w', true]])
-  on('session.id', () => ({ value: 'sess-w' }))
-  on('store.get', (_, e) => ({ value: store.get(e.key) }))
-  on('store.set', (_, e) => {
-    store.set(e.key, e.value)
+  on('session.id', () => ({ value: w.sid }))
+  on('store.get', async (_, e) => {
+    const r = w.onGet?.(e.key)
+    if (r instanceof Promise) await r
+    else if (r !== undefined) return r
+    return { value: store.get(e.key) }
+  })
+  on('store.set', async (_, e) => {
+    const r = w.onSet?.(e.key, e.value)
+    if (r instanceof Promise) await r
+    else if (r !== undefined) return r
+    store.set(e.key, JSON.parse(JSON.stringify(e.value)) as unknown)
     return { value: undefined }
   })
   on('store.delete', (_, e) => {
     store.delete(e.key)
     return { value: undefined }
   })
-  const w: WakeWorld = { clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
+  const w: WakeWorld = { sid: 'sess-w', onGet: undefined, onSet: undefined, store, clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
   on('session.identity', () => ({ value: { deny: 'not a managed mod' } }))
@@ -122,7 +135,14 @@ export const advance = async (w: WakeWorld, ms: number): Promise<void> => {
 
 export const mountBand = ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => $.ui.mount({ ...BAND, props: { ...BAND.props, isCollapsed: false }, surface })
 export const wakeButton = (ui: Ui) => ui.find({ type: 'Button', key: 'wake' })
+// 1.18.0: the button opens the list; the on/off toggle is the list's first row. This is the old press: open, toggle, close.
 export const pressWake = async (ui: Ui) => {
+  await ui.press({ key: 'wake' })
+  await spin()
+  await ui.redraw()
+  await ui.press({ key: 'wake-toggle' })
+  await spin()
+  await ui.redraw()
   await ui.press({ key: 'wake' })
   await spin()
   await ui.redraw()
@@ -134,3 +154,35 @@ export const labelOf = async (ui: Ui): Promise<string | undefined> => {
   return typeof label === 'string' ? label : undefined
 }
 export const wakeText = (ui: Ui) => ui.find({ type: 'Text', text: /^wake / })
+
+// --- 1.18.0: the wake list (tests/wake-prompts.test.tsx, tests/wake-review.test.tsx) ---
+
+export const pressKey = async (ui: Ui, key: string) => {
+  await ui.press({ key })
+  await spin()
+  await ui.redraw()
+}
+export const openList = (ui: Ui) => pressKey(ui, 'wake')
+const addField = async (ui: Ui) => (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('wake-add'))
+export const addPrompt = async (ui: Ui, text: string) => {
+  const field = await addField(ui)
+  await ui.input({ key: field?.key ?? 'wake-add', text })
+  await spin()
+  await ui.redraw()
+}
+export const hasButton = async (ui: Ui, key: string): Promise<boolean> => (await ui.find({ type: 'Button', key })) !== undefined
+export const hasText = async (ui: Ui, text: string | RegExp): Promise<boolean> => (await ui.find({ type: 'Text', text })) !== undefined
+/** The wake due: it arms by default, then an hour of quiet passes. */
+export const dueNow = async (w: WakeWorld) => {
+  await advance(w, 2_000)
+  await advance(w, H)
+  await spin()
+}
+/** A session with no transcript file: the `last answer` list reads these engine rows (a wake line and a question). */
+export const asRows = (rows: { text: string; uuid: string }[]): SessionMessage[] => rows.map(r => ({ role: 'user', text: r.text, toolUses: [], uuid: r.uuid }))
+export const shownQuestions = async (ui: Ui): Promise<string[]> => {
+  await pressKey(ui, 'last-answer')
+  const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => k.startsWith('answer-q-'))
+  await pressKey(ui, 'last-answer') // closed again
+  return keys
+}

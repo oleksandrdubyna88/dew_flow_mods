@@ -738,7 +738,7 @@ for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Me
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: WAKE_COLUMNS, maxRows, isCollapsed: false }, surface: 'terminal' })
     await openFromStart(ui)
     await ui.redraw()
-    expect((await ui.find({ type: 'Button', key: 'wake' }))?.props.label).toBe('wake in 1h 59m')
+    expect((await ui.find({ type: 'Button', key: 'wake' }))?.props.label).toBe('wake in 1h 59m ▾')
     expect((await ui.find({ type: 'Text', text: /^Message / }))?.text).toBe(header)
     await ui.press({ key: 'close' })
     await ui.unmount()

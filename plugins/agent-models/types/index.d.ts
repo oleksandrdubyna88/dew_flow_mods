@@ -143,6 +143,32 @@ export type LimitsView = { isOpen: boolean; email?: string; fetchedAt?: number; 
  */
 export type Wake = { nextAt: number; minute: number } | null
 
+/** One wake prompt of the person (1.18.0); `id` is unique in the session and never reused: the key of its row's buttons. */
+export type WakePrompt = { id: number; text: string; isPaused: boolean }
+
+/**
+ * What `$.store` keeps for one session's wake prompts (1.18.0), under the key `wake/prompts/<session id>`: the person's prompts in
+ * the order a wake sends them, the id the next one gets, and whether the fixed default prompt is paused. A missing or broken value
+ * is the default: the default active, no prompts.
+ */
+export type StoredWakePrompts = { items: WakePrompt[]; nextId: number; isDefaultPaused: boolean }
+
+/**
+ * The band's copy of the session's wake prompts and the open `wake ▾` list (1.18.0). `key`: the store key the copy was loaded from
+ * (null or absent: not loaded); `draft` what the add field draws after a refusal; `editing` the prompt whose row is an edit field;
+ * `note` the one dim line (a refusal). The copy is written only after the store took a change.
+ */
+export type WakeList = {
+  isOpen: boolean
+  items: WakePrompt[]
+  nextId: number
+  isDefaultPaused: boolean
+  key?: string | null
+  draft: string
+  editing?: { id: number; draft: string }
+  note?: string
+}
+
 /** One row of the `login ▾` list (1.11.0): a key with its reading and live session count; never its token. */
 export type KeyWindow = { left: number; resetsAt?: number }
 /** A key's reading as numbers (1.11.1), drawn in the limits line's colors: the two windows' `left` and resets, or an out. */
@@ -218,6 +244,8 @@ declare module 'claude-code' {
       messagesMenuOpen: boolean
       /** The wake (1.7.0): null is off. Absent in a state stored before 1.7.0: read it as null. */
       wake: Wake
+      /** 1.18.0: the `wake ▾` list and the band's copy of the session's wake prompts. Absent before 1.18.0: read it as closed and not loaded. */
+      wakeList: WakeList
       /** 1.12.0: the person turned the wake off in this session (it is on by default); a /clear keeps it. Absent before 1.12.0: false. */
       wakeOff: boolean
       /** 1.13.0: the starter's run id, kept after the variables are removed. */
