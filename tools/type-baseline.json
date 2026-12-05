@@ -139,12 +139,12 @@
     {
       "file": "tests/tasks.test.tsx",
       "message": "error TS2345: Argument of type '{ surface: \"terminal\" | \"desktop\"; plugin: \"agent-models\"; component: \"AbovePrompt\"; requestId: \"band\"; props: { readonly hasSurvey: false; readonly isWorking: false; readonly maxRows: 12; readonly bodyColumns: 80; readonly scroll: { ...; }; readonly view: {}; }; }' is not assignable to parameter of type 'MountTarget<\"terminal\" | \"desktop\", \"AbovePrompt\">'. Types of property 'props' are incompatible. Property 'isCollapsed' is missing in type '{ readonly hasSurvey: false; readonly isWorking: false; readonly maxRows: 12; readonly bodyColumns: 80; readonly scroll: { readonly offset: 0; readonly bodyRows: 11; }; readonly view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
-      "count": 11
+      "count": 13
     },
     {
       "file": "tests/tasks.test.tsx",
       "message": "error TS2345: Argument of type '{ surface: \"terminal\"; plugin: \"agent-models\"; component: \"AbovePrompt\"; requestId: \"band\"; props: { readonly hasSurvey: false; readonly isWorking: false; readonly maxRows: 12; readonly bodyColumns: 80; readonly scroll: { ...; }; readonly view: {}; }; }' is not assignable to parameter of type 'MountTarget<\"terminal\", \"AbovePrompt\">'. Types of property 'props' are incompatible. Property 'isCollapsed' is missing in type '{ readonly hasSurvey: false; readonly isWorking: false; readonly maxRows: 12; readonly bodyColumns: 80; readonly scroll: { readonly offset: 0; readonly bodyRows: 11; }; readonly view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
-      "count": 8
+      "count": 9
     },
     {
       "file": "tests/viewer.test.tsx",

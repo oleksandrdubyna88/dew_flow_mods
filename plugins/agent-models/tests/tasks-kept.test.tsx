@@ -32,7 +32,8 @@ const K3 = storeKey(S3)
 const notes = (...texts: string[]) => ({ items: texts.map((text, i) => ({ id: i + 1, text })), nextId: texts.length + 1 })
 
 const text = (ui: Ui, t: string | RegExp) => ui.find({ type: 'Text', text: t })
-const label = async (ui: Ui) => (await ui.find({ type: 'Button', key: 'my-tasks' }))?.props.label
+// 1.20.1: the label ends with the arrow (` ▾` closed, ` ▴` open); these checks compare the count only, TT1-TT3 check the arrow
+const label = async (ui: Ui) => ((await ui.find({ type: 'Button', key: 'my-tasks' }))?.props.label as string | undefined)?.replace(/ [▾▴]$/, '')
 const world = (on: On, entries: Readonly<Record<string, unknown>> = {}): KeptWorld => {
   on('agent.list', () => ({ value: [] }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
@@ -207,6 +208,7 @@ test('K7 a refused read: the line shows, an add is refused and keeps its text; a
   expect((await addField(ui))?.props.value).toBe('new one')
   expect(w.sets).toEqual([])
   w.onGet = undefined
+  await press(ui, 'my-tasks') // 1.20.1: a press on the open list closes it; the next press opens it and reads again
   await press(ui, 'my-tasks')
   expect(await label(ui)).toBe('tasks (1)')
   await ui.unmount()
@@ -375,6 +377,7 @@ test('K17 a refused read in another session clears the copy: no notes of S1 are 
   expect(await label(ui)).toBe('tasks (1)')
   w.sid = S2
   w.onGet = () => ({ deny: 'malformed' })
+  await press(ui, 'my-tasks') // 1.20.1: a press on the open list closes it; the next press opens it and reads again
   await press(ui, 'my-tasks')
   expect(await label(ui)).toBe(TASKS_UNLOADED)
   expect(await text(ui, '1. alpha')).toBeUndefined()

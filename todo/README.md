@@ -14,6 +14,7 @@ this folder holds this repository's side of it.
 | [PLAN_agent_models_1_19_1.md](PLAN_agent_models_1_19_1.md) | plan only (2026-12-05) | agent-models 1.19.1: keys whose names differ only in letter case keep their own state files on Windows |
 | [PLAN_agent_models_1_19_2.md](PLAN_agent_models_1_19_2.md) | plan only (2026-12-05) | agent-models 1.19.2: the `messages ▾` items stay visible (the open one marked); a gap after a wake prompt's pause button |
 | [PLAN_agent_models_1_20_0.md](PLAN_agent_models_1_20_0.md) | approved; built on its branch, not released (2026-12-05) | agent-models 1.20.0: global wake prompts (every session of this OS user), `on in all sessions` |
+| [PLAN_agent_models_1_20_1.md](PLAN_agent_models_1_20_1.md) | approved; built on its branch, not released (2026-12-05) | agent-models 1.20.1: `tasks (n) ▾` opens and closes the notes list |
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
 
 ## Follow-ups (no plan yet)

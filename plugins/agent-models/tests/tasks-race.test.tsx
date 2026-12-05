@@ -22,7 +22,8 @@ type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 
 const text = (ui: Ui, t: string | RegExp) => ui.find({ type: 'Text', text: t })
 const button = (ui: Ui, key: string) => ui.find({ type: 'Button', key })
-const label = async (ui: Ui) => (await button(ui, 'my-tasks'))?.props.label
+// 1.20.1: the label ends with the arrow (` ▾` closed, ` ▴` open); these checks compare the count only, TT1-TT3 check the arrow
+const label = async (ui: Ui) => ((await button(ui, 'my-tasks'))?.props.label as string | undefined)?.replace(/ [▾▴]$/, '')
 const quiet = (on: On, sid?: string) => {
   on('agent.list', () => ({ value: [] }))
   kept(on, {}, sid) // 1.10.0: the notes live in the store, under the session's key
