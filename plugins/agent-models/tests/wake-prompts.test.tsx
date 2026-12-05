@@ -326,11 +326,13 @@ const afterPause = async (ui: Ui, key: string): Promise<unknown> => {
 }
 
 test('WP-GAP the default row and a user row draw two spaces between the pause button and the text', async ($, on) => {
-  await wakeWorld($, on, { isDefaultOn: true })
+  const w = await wakeWorld($, on, { isDefaultOn: true })
   const ui = await mountBand($)
   await open(ui)
   expect(await afterPause(ui, 'wake-pause-default')).toEqual({ type: 'Text', text: '  ' })
   await addPrompt(ui, '123')
-  expect(await afterPause(ui, 'wake-pause-1')).toEqual({ type: 'Text', text: '  ' })
+  const id = stored(w)?.items.find(x => x.text === '123')?.id // the id the store gave it, never guessed
+  expect(id).toBeDefined()
+  expect(await afterPause(ui, `wake-pause-${id}`)).toEqual({ type: 'Text', text: '  ' })
   await ui.unmount()
 })

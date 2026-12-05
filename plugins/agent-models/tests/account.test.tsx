@@ -759,13 +759,13 @@ test('V1 the viewer counts its fixed rows as drawn: content that exactly fills m
   await start($)
   // drawn: account row 1 + header 1 + buttons 1 + the note (118 characters, 2 rows at 80 columns) + the prompt 1 = 6
   const at = (maxRows: number) => ({ ...BAND, props: { ...BAND.props, maxRows }, surface: 'terminal' as const })
-  const fits = await $.ui.mount(at(7)) // 1.13.0: the restart button wraps the account row to 2 rows at 80 columns
+  const fits = await $.ui.mount(at(8)) // 1.13.0: the restart button wraps the account row to 2 rows at 80 columns; 1.19.2: the `messages ▾` items row above the open viewer (`[ ● from the start ]  [ from the end ]`, 38 cells): 1 row
   await openFromStart(fits)
   await fits.redraw()
   expect(await text(fits, /^Message 1 \/ 1$/)).toBeDefined()
   await fits.press({ key: 'close' })
   await fits.unmount()
-  const over = await $.ui.mount(at(6)) // one row short: the band scrolls, so the header says so
+  const over = await $.ui.mount(at(7)) // one row short: the band scrolls, so the header says so
   await openFromStart(over)
   await over.redraw()
   expect(await text(over, 'Message 1 / 1 (scroll for more)')).toBeDefined()

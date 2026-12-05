@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 
+import { itemsRowCells } from '../hooks/messages-menu'
 import { BAND, SURFACES, text as drawnText } from './limits-fixtures'
 import { script, settle, start, world } from './asked-fixtures'
 import { A, FULLSCREEN, MAIN_SCREEN, pin, pinWorld, seededPins } from './pins-fixtures'
@@ -152,6 +153,13 @@ test('MM5 on the main screen from the end is dim with its reason and a press doe
   await ui.redraw()
   expect((await drawnText(ui, /^Message /))?.text).toBe('Message 1 / 1')
   await ui.unmount()
+})
+
+test('MM10 the items row width the viewer counts: 38 cells in the fullscreen view, the reason added on the main screen', () => {
+  expect(itemsRowCells(true, 'start')).toBe('[ ● from the start ]'.length + 2 + '[ from the end ]'.length)
+  expect(itemsRowCells(true, 'start')).toBe(38)
+  expect(itemsRowCells(false, 'start')).toBe(38 + 2 + REASON.length)
+  expect(itemsRowCells(true, undefined)).toBe(36)
 })
 
 test('MM5b on the fullscreen view from the end shows no reason', async ($, on) => {

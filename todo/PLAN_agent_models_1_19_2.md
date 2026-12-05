@@ -15,6 +15,9 @@
   (coai plan round 1, 2026-12-05, codex only: MM9's surfaces stated (fullscreen on both); the copy-proof finding rejected (C1 checks
   the 1.6.0 tag above 1.6.0); the L5/A7/A11b finding rejected here: they fail the same way on the 1.19.1 code, so this change does
   not cause them, and they are a tracked defect in the L5 follow-up, not excused.)
+  (Opus code review and coai code round 1, 2026-12-05: the viewer's row count now includes the items row (MM10; V1, T14b, L-C15, A9,
+  W12 moved by its rows); WP-GAP reads the prompt's id from the store; a refused list-flag read on `from the end` does nothing instead
+  of reading as closed.)
 
 ## Symptom
 
@@ -34,6 +37,9 @@
   open is a toggle; without the check the marked item would close its own view). A press on `from the start` while the viewer is open
   reads the messages again from the first one, as its name says.
 - `messages ▴` still closes the menu, the viewer and the list, and with them the items.
+- The viewer counts the rows above its page to say `(scroll for more)`: the items row is now one of them (`itemsRowCells`, the drawn
+  width, wrapped at the band's columns, passed to `viewerFixedRows`). A refused read of the list's flag on `from the end` changes
+  nothing (the list's open is a toggle); the next press tries again.
 - Wake list: two spaces (`GAP`) between the pause button and the text, on the default row and on every user row.
 
 ## Tests (RED first, against 1.19.1)

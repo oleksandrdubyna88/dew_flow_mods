@@ -10,7 +10,7 @@ import {
 import { accountButton, currentLimits, emailOf, isLimitsShown, limitsClock, limitsRow, limitsText, tickLimits, watchLimitsMinute } from './limits'
 import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settleTasks, taskButtonLabel, tasksButton, tasksView } from './tasks'
 import { accountRowCells, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer, toggleAnswerList } from './answer'
-import { clearMessagesMenu, closeMessagesMenu, currentMenuOpen, messagesButton, messagesMenu } from './messages-menu'
+import { clearMessagesMenu, closeMessagesMenu, currentMenuOpen, itemsRowCells, messagesButton, messagesMenu } from './messages-menu'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
@@ -183,7 +183,8 @@ async function pressFromStart($: EngineInterface): Promise<void> {
 }
 async function pressFromEnd($: EngineInterface): Promise<void> {
   await closeMessagesMenu($)
-  if (await currentAnswerListOpen($).catch(() => false)) return
+  const isOpen = await currentAnswerListOpen($).then(v => v, () => undefined)
+  if (isOpen !== false) return // open: the press keeps it; a refused read: nothing changes (the list's open is a toggle), the next press tries again
   await toggleAnswerList($, () => closeForList($))
 }
 
@@ -283,7 +284,8 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, restart: restartLabel(page.restart.view, page.restart.run) }) // 1.15.0: auto is a row of the restart ▾ list
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
   const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(shownReading(page.keys), page.keysNow).map(p => p.text).join('')
-  const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
+  const itemsCells = itemsRowCells(page.hasAnswerButton, 'start') // 1.19.2: the items row is drawn above the open viewer, `from the start` marked
+  const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells, itemsCells)
   const used = agentCount + fixed + textRows(prompt, props.bodyColumns)
   const more = used > props.maxRows ? ' (scroll for more)' : ''
   return (

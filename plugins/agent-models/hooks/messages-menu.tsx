@@ -20,6 +20,12 @@ export const FROM_END_REASON = 'jumps to an answer need the fullscreen view'
 export const OPEN_MARK = '● '
 export type MessagesItem = 'start' | 'end' | undefined
 
+/** The drawn width of the items row (a terminal Button is `[ label ]`), so the viewer counts the rows it wraps to beside it. */
+export const itemsRowCells = (isListShown: boolean, open: MessagesItem): number => {
+  const button = (label: string, isOpen: boolean) => `[ ${isOpen ? OPEN_MARK : ''}${label} ]`.length
+  return button(FROM_START_LABEL, open === 'start') + 2 + button(FROM_END_LABEL, open === 'end') + (isListShown ? 0 : 2 + FROM_END_REASON.length)
+}
+
 const messagesMenuOpen = atom({ plugin: 'agent-models', key: 'messagesMenuOpen' } as const, false)
 
 /** Never rejects: a refused read counts as closed, so the band's draw goes on (it reads this with the other views' flags). */

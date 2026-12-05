@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { itemsRowCells } from '../hooks/messages-menu'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { AgentInfo, AgentStatus, On, SessionMessage } from 'claude-code'
 
@@ -728,7 +729,7 @@ test('F3 the rows of the mod\'s own /login are dropped, a note sent with Apply i
 const WAKE_COLUMNS = 95
 const ROW_CELLS = 14 + 2 + 19 + 2 + 11 + 2 + 13 + 2 + 13
 const WAKE_CELLS = 2 + 14 + 4
-const wakeUsed = viewerFixedRows(WAKE_COLUMNS, false, undefined, undefined, VIEWER_NOTE, ROW_CELLS + WAKE_CELLS) + 1
+const wakeUsed = viewerFixedRows(WAKE_COLUMNS, false, undefined, undefined, VIEWER_NOTE, ROW_CELLS + WAKE_CELLS, itemsRowCells(true, 'start')) + 1 // 1.19.2: with the items row
 for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Message 1 / 1 (scroll for more)']] as const) {
   test(`W12 the account row of the open viewer counts the drawn wake label: at ${maxRows} rows the header says "${header}"`, async ($, on) => {
     on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
