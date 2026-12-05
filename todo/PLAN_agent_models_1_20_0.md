@@ -53,7 +53,7 @@ reads another OS user's prompts.
 **The list (`wake ▾`).** Rows, top to bottom: the on/off row, the default, this session's local prompts, then the global prompts
 (marked `global`), then the add field.
 - A local prompt's row gets a `global` button (local by default). Its press moves the prompt to `wake/global` (a new global id,
-  `isOnForAll: false`) and removes it from the session list; in THIS session the prompt keeps its state (its pause flag goes into the
+  `onForAllAt: 0`) and removes it from the session list; in THIS session the prompt keeps its state (its pause flag goes into the
   session's `global` map), so pressing `global` never changes what this session's next wake sends. In every other session it appears
   paused (available, not active), until that session plays it or `on in all sessions` is pressed.
 - A global prompt's row shows `global ▾`; its press opens a small drop-down under the row with:
@@ -67,8 +67,8 @@ reads another OS user's prompts.
 - The global list's limit is its own 20, beside each session's 20.
 
 **The wake.** At the send it reads the session list and `wake/global` and sends, in this order: the default (unless paused), the
-active local prompts, the active global prompts (active = the session's `global` map says `false`, or the map has no entry and
-`isOnForAll` is true). One message, joined by a blank line, as today. A refused read of `wake/global` sends the session's own active
+active local prompts, the active global prompts (active = the session's `global` map's state counts and says active, or it does not count and
+`onForAllAt > 0`). One message, joined by a blank line, as today. A refused read of `wake/global` sends the session's own active
 texts (the global ones are skipped for this wake, never guessed).
 
 **Kept as is.** The default prompt stays per session (it cannot be made global). The on/off row and the timer are unchanged. The sent
@@ -80,8 +80,8 @@ texts (`wake/sent/<session id>`) are unchanged.
   (active stays active, paused stays paused).
 - GW2: a second session (another session id, same store) shows the global prompt paused and its wake does not send it; a play there
   sends it from that session only.
-- GW3: `on in all sessions` makes it active in both sessions (the second session's pause in its map is cleared) and in a third session
-  started after; a later pause in one session pauses it there only.
+- GW3: `on in all sessions` makes it active in both sessions (the second session's older pause no longer counts; its key is not
+  written) and in a third session started after; a later pause in one session pauses it there only.
 - GW4: `make local` moves it back into this session's list (state kept) and removes it from `wake/global`; the other session no longer
   shows or sends it.
 - GW5: edit of a global prompt changes the text in both sessions; delete removes it from both; up/down moves within the global rows.
@@ -91,6 +91,10 @@ texts (`wake/sent/<session id>`) are unchanged.
 - GW8: the drop-down opens under the row on `global ▾` and closes on a second press; the global limit of 20 refuses a 21st with the
   note.
 - GW9: two spaces between each row's buttons and its text (as 1.19.2's gap); the `global` mark is drawn on a global row.
+- GW10: a move whose second write fails leaves the prompt in both keys; the next wake sends its text once; `make local` with 20 local
+  prompts is refused and the global prompt stays.
+- GW11: a write of `wake/global` that another session's write overtook (the read-back lacks the change) is redone once on the new value;
+  both sessions' added prompts are then in the key.
 
 ## Definition of done
 
