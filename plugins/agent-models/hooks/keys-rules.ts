@@ -190,6 +190,9 @@ export const leftOf = (r: Reading | undefined, now: number): number | undefined 
   return 100 - Math.max(a ?? 0, b ?? 0)
 }
 
+/** 1.17.0: the keys an automatic choice may take: the ones flagged `manual only` are left out (the cap tier is then counted over the rest). */
+export const autoKeys = <T extends { label: string }>(keys: readonly T[], manual: ReadonlySet<string>): T[] => keys.filter(k => !manual.has(k.label))
+
 /** An out counts while it belongs to the key's current token and its `until` has not passed. */
 export const isOut = (r: Reading | undefined, now: number, hash: string): boolean =>
   r?.out !== undefined && r.out.tokenHash === hash && (r.out.until === undefined || r.out.until > now)

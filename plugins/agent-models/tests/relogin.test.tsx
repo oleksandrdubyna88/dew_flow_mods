@@ -149,12 +149,13 @@ test('RL2 the checks: no starter, -p, a running turn, running agents, another re
   expect(named.toasts).toEqual([`relogin: ${AS_TOKEN}`])
 })
 
-test('RL2b the dim buttons give their reason: an out key, a full key, the current login key, a label the starter cannot read; a key login\'s own token is no claude-as', () => {
+test('RL2b the dim buttons give their reason: an out key, a bad label (1.17.0: not a full key), the current login key, a label the starter cannot read; a key login\'s own token is no claude-as', () => {
   const run = { run: 'r', loginKey: 'k4' }
   expect(reloginReason(null, 'k1', row('k1'))).toBe(NO_STARTER_RELOGIN)
   expect(reloginReason({ run: 'r', asToken: true }, 'k1', row('k1'))).toBe(AS_TOKEN)
-  expect(reloginReason(run, 'k1', row('k1', { isDim: true, reason: 'out until Dec 4 10:00' }))).toBe('out until Dec 4 10:00')
-  expect(reloginReason(run, 'k1', row('k1', { isDim: true, reason: '3 sessions use it' }))).toBe('3 sessions use it')
+  expect(reloginReason(run, 'k1', row('k1', { isDim: true, state: 'out', reason: 'out until Dec 4 10:00' }))).toBe('out until Dec 4 10:00')
+  expect(reloginReason(run, 'k1', row('k1', { isDim: true, state: 'full', reason: '3 sessions use it' }))).toBeUndefined() // 1.17.0: a full key takes relogin over the cap (MO1)
+  expect(reloginReason(run, 'k1', row('k1', { isDim: true, state: 'bad', reason: 'label not usable in a file name' }))).toBe('label not usable in a file name')
   expect(reloginReason(run, 'k4', row('k4', { isCurrent: false }))).toBe(alreadyOn('k4')) // by the login, never by isCurrent
   expect(reloginReason({ run: 'r' }, 'k4', row('k4', { isCurrent: true }))).toBeUndefined() // an in-place pick is not the login
   expect(isFileLabel('my key')).toBe(false)
