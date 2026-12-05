@@ -22,7 +22,8 @@ type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 const text = (ui: Ui, t: string | RegExp) => ui.find({ type: 'Text', text: t })
 const button = (ui: Ui, key: string) => ui.find({ type: 'Button', key })
 const field = (ui: Ui, key: string) => ui.find({ type: 'Input', key })
-const label = async (ui: Ui) => (await button(ui, 'my-tasks'))?.props.label
+// 1.20.1: the label ends with the arrow (` ▾` closed, ` ▴` open); these checks compare the count only, TT1-TT3 check the arrow
+const label = async (ui: Ui) => ((await button(ui, 'my-tasks'))?.props.label as string | undefined)?.replace(/ [▾▴]$/, '')
 const quiet = (on: On) => {
   on('agent.list', () => ({ value: [] }))
   kept(on) // 1.10.0: the notes live in the store, under the session's key
@@ -94,18 +95,18 @@ for (const surface of SURFACES) {
     quiet(on)
     const ui = await $.ui.mount({ ...BAND, surface })
     const mine = await button(ui, 'my-tasks')
-    expect(mine?.props.label).toBe(tasksLabel(0))
-    expect(mine?.props.label).toBe('tasks (0)')
-    expect(mine?.children).toMatchObject([{ type: 'Text', props: { color: '#3b82f6' }, children: ['tasks (0)'] }])
+    expect(mine?.props.label).toBe(`${tasksLabel(0)} ▾`)
+    expect(mine?.props.label).toBe('tasks (0) ▾') // 1.20.1: the arrow, closed
+    expect(mine?.children).toMatchObject([{ type: 'Text', props: { color: '#3b82f6' }, children: ['tasks (0) ▾'] }])
     await ui.press({ key: 'my-tasks' })
     await add(ui, 'a')
     await add(ui, 'b')
-    expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (2)')
+    expect(await label(ui)).toBe('tasks (2)')
     const header = await text(ui, tasksHeader(2))
     expect(header?.text).toBe('Tasks (2)')
     expect(header?.props).toMatchObject({ bold: true, color: '#3b82f6' })
     await ui.press({ key: 'task-delete-1' })
-    expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (1)')
+    expect(await label(ui)).toBe('tasks (1)')
     expect(await text(ui, 'Tasks (1)')).toBeDefined()
     await ui.unmount()
   })
@@ -154,7 +155,7 @@ for (const surface of SURFACES) {
     expect(await text(ui, /^1\. /)).toBeUndefined()
     expect((await text(ui, NOTE_EMPTY))?.props.dimColor).toBe(true)
     expect((await addField(ui))?.props.value).toBe('   ')
-    expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (0)')
+    expect(await label(ui)).toBe('tasks (0)')
     await ui.unmount()
   })
 
@@ -200,7 +201,7 @@ for (const surface of SURFACES) {
     expect(await text(ui, '1. b')).toBeDefined()
     expect(await text(ui, /\. a$/)).toBeUndefined()
     expect(calls).toBe(0)
-    expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (1)')
+    expect(await label(ui)).toBe('tasks (1)')
     await ui.unmount()
   })
 }
@@ -221,13 +222,13 @@ test('T14 the 101st note is refused and the text stays in the field', async ($, 
     return next(e)
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (100)')
+  expect(await label(ui)).toBe('tasks (100)')
   await add(ui, 'n101')
   expect(await text(ui, NOTE_FULL)).toBeDefined()
   expect(NOTE_FULL).toBe('The list holds at most 100 notes; apply or delete one first.')
   expect(await text(ui, '101. n101')).toBeUndefined()
   expect((await addField(ui))?.props.value).toBe('n101')
-  expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (100)')
+  expect(await label(ui)).toBe('tasks (100)')
   await ui.unmount()
 })
 
@@ -291,7 +292,7 @@ test('T30 the list lives in the plugin state: a remount draws it without a press
   await first.unmount()
   const again = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await text(again, '1. keep me')).toBeDefined()
-  expect((await button(again, 'my-tasks'))?.props.label).toBe('tasks (1)')
+  expect(await label(again)).toBe('tasks (1)')
   await again.unmount()
 })
 
@@ -383,3 +384,50 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+// --- 1.20.1: the button opens and closes the list ---
+
+const drawnLabel = async (ui: Ui) => {
+  const b = await button(ui, 'my-tasks')
+  return { label: b?.props.label, text: (b?.children as readonly { children?: readonly unknown[] }[] | undefined)?.[0]?.children?.[0] }
+}
+
+for (const surface of SURFACES) {
+  test(`TT1 the button shows ▾ while the list is closed and ▴ while it is open (${surface})`, async ($, on) => {
+    quiet(on)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await drawnLabel(ui)).toEqual({ label: 'tasks (0) ▾', text: 'tasks (0) ▾' })
+    await ui.press({ key: 'my-tasks' })
+    expect(await text(ui, tasksHeader(0))).toBeDefined()
+    expect(await drawnLabel(ui)).toEqual({ label: 'tasks (0) ▴', text: 'tasks (0) ▴' })
+    await ui.unmount()
+  })
+
+  test(`TT2 a second press on the button closes the list, a third opens it again (${surface})`, async ($, on) => {
+    quiet(on)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    await ui.press({ key: 'my-tasks' })
+    await add(ui, 'a')
+    expect(await text(ui, tasksHeader(1))).toBeDefined()
+    await ui.press({ key: 'my-tasks' })
+    expect(await text(ui, tasksHeader(1))).toBeUndefined()
+    expect(await button(ui, 'tasks-close')).toBeUndefined()
+    expect((await drawnLabel(ui)).label).toBe('tasks (1) ▾')
+    await ui.press({ key: 'my-tasks' })
+    expect(await text(ui, tasksHeader(1))).toBeDefined()
+    expect((await drawnLabel(ui)).label).toBe('tasks (1) ▴')
+    await ui.unmount()
+  })
+}
+
+test('TT3 text typed in the add field survives a close and an open by the button, as it survives Close', async ($, on) => {
+  quiet(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'my-tasks' })
+  await type(ui, 'buy milk')
+  await ui.press({ key: 'my-tasks' })
+  expect(await addField(ui)).toBeUndefined()
+  await ui.press({ key: 'my-tasks' })
+  expect(await draw(ui)).toBe('buy milk')
+  await ui.unmount()
+})

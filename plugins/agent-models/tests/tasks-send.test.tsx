@@ -64,7 +64,7 @@ for (const surface of SURFACES) {
     expect(sent[0]?.text).toBe('run the tests')
     expect(sent[0]?.origin).toMatchObject({ kind: 'plugin', name: 'agent-models', asUser: true })
     expect(await text(ui, '1. run the tests')).toBeUndefined()
-    expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (0)')
+    expect((await button(ui, 'my-tasks'))?.props.label).toBe('tasks (0) ▴') // 1.20.1: the arrow; the list is still open
     expect(await text(ui, SENDING)).toBeUndefined()
     expect(await text(ui, /^Not sent/)).toBeUndefined()
     await ui.unmount()

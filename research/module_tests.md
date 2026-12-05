@@ -10,7 +10,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 
 At this writing: 191 tools tests (247 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
 (argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, win-snippets 1, workflows 14;
-Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 768 mod cases in 46 test files. The commands print the current numbers; do not trust this line over them.
+Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 773 mod cases in 46 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -68,7 +68,9 @@ call that never answers, a draw right after a session end, a hung load at a sess
 helper `kept` in `tests/tasks-fixtures.tsx` answers the store and the session id; each call can be held or refused. A new
 process is a fresh test with the store seeded (a remount keeps the module variables); a hot reload cannot be modelled. The
 older tasks tests (`tests/tasks*.test.tsx`) get the store through the same helper; H7 in `tests/viewer.test.tsx` counts
-two session id reads (the viewer's and the tasks list's first load).
+two session id reads (the viewer's and the tasks list's first load). The 1.20.1 button (plan `todo/PLAN_agent_models_1_20_1.md`):
+TT1-TT3 in `tests/tasks.test.tsx` (`tasks (n) ▾` closed and `▴` open on both surfaces, a second press closes and a third opens, a typed
+draft kept over a close and an open by the button); the older label checks compare the count only.
 
 The 1.11.0 flow, the long-lived keys (plan `research/PLAN_agent_models_1_11_0.md`): K1-K24 in `tests/keys.test.tsx` (the order of
 the choice, the outs, the header swap and the host rule, the readings and the limit rule, a normal session untouched, a key

@@ -13,7 +13,8 @@ claude plugin install agent-models@dew-flow-mods
 
 A row above the prompt: each running subagent with its model, the signed-in account with its limits (the 5-hour and the
 weekly reset times), a login button, the session's tasks list (kept on disk for each session, so a resume after a PC restart shows it; a
-note goes away only when you delete, apply or put it in the prompt box), a pin under each text answer of Claude, a `messages ▾`
+note goes away only when you delete, apply or put it in the prompt box; its `tasks (n) ▾` button opens the list and a second press
+closes it, `▴` while it is open, 1.20.1), a pin under each text answer of Claude, a `messages ▾`
 button (1.19.0) whose menu opens the messages of this session `from the start` (paged, the first message first) or `from the end` (a list of
 the last three questions, newest first, then the pinned answers; each a press away from its place in the transcript; only in the fullscreen
 view: elsewhere the item is dim and says `jumps to an answer need the fullscreen view`), a `wake ▾` button, and a `restart` button. While the menu, the messages or the list is open the

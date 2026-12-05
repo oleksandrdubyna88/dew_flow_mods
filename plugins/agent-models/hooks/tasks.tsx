@@ -39,8 +39,12 @@ export const notRemoved = (reason: string): string => `Sent, but not removed fro
 const notSent = (reason: string): string => `Not sent: ${reason}`
 const notFilled = (reason: string): string => `Not put in the prompt box: ${reason}`
 
-/** The button's label: the count of a loaded list, `tasks (…)` before the store was read. */
-export const taskButtonLabel = (t: Tasks): string => (typeof t.key === 'string' ? tasksLabel(t.items.length) : TASKS_UNLOADED)
+/**
+ * The button's label: the count of a loaded list, `tasks (…)` before the store was read, then the arrow (1.20.1): `▾` while the list
+ * is closed, `▴` while it is open, as `wake ▾` shows its list. The account row's width counts the label with its arrow.
+ */
+export const taskButtonLabel = (t: Tasks): string =>
+  `${typeof t.key === 'string' ? tasksLabel(t.items.length) : TASKS_UNLOADED} ${t.isOpen ? '▴' : '▾'}`
 
 // --- pure decisions ---
 
@@ -266,6 +270,13 @@ function keepTyped(text: string): void {
   typed = text
 }
 
+// The button opens and closes the list (1.20.1). The flag is read at the press, not taken from the draw, which can be a draw old. A
+// refused read opens, as every press did before 1.20.1 (opening an open list changes nothing).
+async function toggleTasks($: EngineInterface, closeViewer: () => Promise<unknown>): Promise<void> {
+  const isOpen = await read($, tasks).then(t => t.isOpen === true, () => false)
+  await (isOpen ? closeTasks($) : openTasks($, closeViewer))
+}
+
 export async function closeTasks($: EngineInterface): Promise<void> {
   const text = typed
   typed = undefined
@@ -424,7 +435,7 @@ export function tasksButton($: EngineInterface, e: RenderEvent, t: Tasks, closeV
   const { Button, Text } = $.ui.resolve(e)
   const label = taskButtonLabel(t)
   return (
-    <Button key="my-tasks" label={label} onPress={() => void openTasks($, closeViewer)}>
+    <Button key="my-tasks" label={label} onPress={() => void toggleTasks($, closeViewer)}>
       <Text color={TASKS_COLOR}>{label}</Text>
     </Button>
   )
