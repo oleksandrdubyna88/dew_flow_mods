@@ -16,6 +16,9 @@ export const FROM_END_KEY = 'messages-from-end'
 export const FROM_START_LABEL = 'from the start'
 export const FROM_END_LABEL = 'from the end'
 export const FROM_END_REASON = 'jumps to an answer need the fullscreen view'
+/** 1.19.2: the items stay drawn while the viewer or the list is open; the item whose view is open is marked (and bold). */
+export const OPEN_MARK = '● '
+export type MessagesItem = 'start' | 'end' | undefined
 
 const messagesMenuOpen = atom({ plugin: 'agent-models', key: 'messagesMenuOpen' } as const, false)
 
@@ -78,18 +81,23 @@ export function messagesButton($: EngineInterface, e: RenderEvent, isOpen: boole
   )
 }
 
-/** The open menu: `from the start`, `from the end` (dim with its reason where the list cannot work; its press does nothing). */
-export function messagesMenu($: EngineInterface, e: RenderEvent, isListShown: boolean, onStart: () => void, onEnd: () => void) {
+/**
+ * The items: `from the start`, `from the end` (dim with its reason where the list cannot work; its press does nothing). 1.19.2: drawn
+ * while the menu, the viewer or the list is open, so a press switches between the two views; `open` names the item whose view is open.
+ */
+export function messagesMenu($: EngineInterface, e: RenderEvent, isListShown: boolean, open: MessagesItem, onStart: () => void, onEnd: () => void) {
   const { Box, Button, Text } = $.ui.resolve(e)
+  const startLabel = open === 'start' ? `${OPEN_MARK}${FROM_START_LABEL}` : FROM_START_LABEL
+  const endLabel = open === 'end' ? `${OPEN_MARK}${FROM_END_LABEL}` : FROM_END_LABEL
   return (
     <Box>
-      <Button key={FROM_START_KEY} label={FROM_START_LABEL} onPress={onStart}>
-        <Text color={BUTTON_COLOR}>{FROM_START_LABEL}</Text>
+      <Button key={FROM_START_KEY} label={startLabel} onPress={onStart}>
+        <Text color={BUTTON_COLOR} bold={open === 'start'}>{startLabel}</Text>
       </Button>
       <Text>{'  '}</Text>
       {isListShown ? (
-        <Button key={FROM_END_KEY} label={FROM_END_LABEL} onPress={onEnd}>
-          <Text color={BUTTON_COLOR}>{FROM_END_LABEL}</Text>
+        <Button key={FROM_END_KEY} label={endLabel} onPress={onEnd}>
+          <Text color={BUTTON_COLOR} bold={open === 'end'}>{endLabel}</Text>
         </Button>
       ) : (
         <Button key={FROM_END_KEY} label={FROM_END_LABEL} dimColor onPress={() => undefined}>

@@ -302,3 +302,35 @@ test('WP8 opening the wake list closes the tasks, messages menu, messages viewer
   }
   await ui.unmount()
 })
+
+// 1.19.2: the text of a prompt row never touches the pause button: two spaces between them, on the default row and on a user's row.
+type DrawnNode = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
+const isDrawn = (x: unknown): x is DrawnNode => typeof x === 'object' && x !== null
+const keyOf = (n: DrawnNode): unknown => n.key ?? n.props?.key
+/** The children of the drawn node that holds the child keyed `key` (depth first). */
+const siblingsOf = (tree: unknown, key: string): unknown[] | undefined => {
+  if (!isDrawn(tree)) return undefined
+  const kids = tree.children ?? []
+  if (kids.some(k => isDrawn(k) && keyOf(k) === key)) return kids
+  for (const k of kids) {
+    const found = siblingsOf(k, key)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+const afterPause = async (ui: Ui, key: string): Promise<unknown> => {
+  const kids = siblingsOf(await ui.drawn(), key) ?? []
+  const i = kids.findIndex(k => isDrawn(k) && keyOf(k) === key)
+  const next = kids[i + 1]
+  return isDrawn(next) ? { type: next.type, text: next.children?.[0] } : next
+}
+
+test('WP-GAP the default row and a user row draw two spaces between the pause button and the text', async ($, on) => {
+  await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await mountBand($)
+  await open(ui)
+  expect(await afterPause(ui, 'wake-pause-default')).toEqual({ type: 'Text', text: '  ' })
+  await addPrompt(ui, '123')
+  expect(await afterPause(ui, 'wake-pause-1')).toEqual({ type: 'Text', text: '  ' })
+  await ui.unmount()
+})

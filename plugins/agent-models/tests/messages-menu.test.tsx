@@ -11,6 +11,7 @@ import { A, FULLSCREEN, MAIN_SCREEN, pin, pinWorld, seededPins } from './pins-fi
 type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 const QUESTION = 'Why is this red?'
 const REASON = 'jumps to an answer need the fullscreen view'
+const MARK = '● ' // 1.19.2: the item whose view is open
 const keysOf = async (ui: Ui) => (await ui.findAll({ type: 'Button' })).flatMap(b => (b.key === undefined ? [] : [b.key]))
 const labelOf = async (ui: Ui, key: string) => (await ui.find({ type: 'Button', key }))?.props.label
 const press = async (ui: Ui, key: string) => {
@@ -66,7 +67,7 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`MM3 from the start opens the viewer (as the messages press did) and closes the menu (${surface})`, async ($, on) => {
+  test(`MM3 from the start opens the viewer (as the messages press did); the two items stay, from the start marked (${surface})`, async ($, on) => {
     setup(on)
     await start($)
     const ui = await band($, surface)
@@ -74,25 +75,58 @@ for (const surface of SURFACES) {
     await press(ui, 'messages-from-start')
     await settle()
     await ui.redraw()
-    expect(await isMenu(ui)).toBe(false)
+    expect(await isMenu(ui), '1.19.2: the items stay while the viewer is open').toBe(true)
+    expect(await labelOf(ui, 'messages-from-start')).toBe(`${MARK}from the start`)
+    expect(await labelOf(ui, 'messages-from-end')).toBe('from the end')
     expect((await drawnText(ui, /^Message /))?.text).toBe('Message 1 / 1')
     expect(await keysOf(ui)).toContain('close')
     expect(await isList(ui)).toBe(false)
     await ui.unmount()
   })
 
-  test(`MM4 from the end opens the answer list (the question and the pins) and closes the menu (${surface})`, async ($, on) => {
+  test(`MM4 from the end opens the answer list (the question and the pins); the two items stay, from the end marked (${surface})`, async ($, on) => {
     setup(on)
     await start($)
     const ui = await band($, surface)
     await press(ui, 'my-messages')
     await press(ui, 'messages-from-end')
-    expect(await isMenu(ui)).toBe(false)
+    expect(await isMenu(ui), '1.19.2: the items stay while the list is open').toBe(true)
+    expect(await labelOf(ui, 'messages-from-end')).toBe(`${MARK}from the end`)
+    expect(await labelOf(ui, 'messages-from-start')).toBe('from the start')
     const keys = await keysOf(ui)
     expect(keys).toContain('answer-q-u1')
     expect(keys).toContain(`pin-go-${A}`)
     expect(await labelOf(ui, 'my-messages'), 'the list is open: the button says so').toBe('messages ▴')
     expect(await isViewer(ui)).toBe(false)
+    await ui.unmount()
+  })
+
+  test(`MM9 from the start and from the end switch back and forth; a press on the marked item keeps its view (${surface})`, async ($, on) => {
+    setup(on)
+    await start($)
+    const ui = await band($, surface)
+    await press(ui, 'my-messages')
+    await press(ui, 'messages-from-start')
+    await settle()
+    await ui.redraw()
+    expect(await isViewer(ui)).toBe(true)
+    await press(ui, 'messages-from-end')
+    expect(await isViewer(ui), 'the viewer closed').toBe(false)
+    expect(await isList(ui), 'the list opened').toBe(true)
+    expect(await labelOf(ui, 'messages-from-end')).toBe(`${MARK}from the end`)
+    await press(ui, 'messages-from-end')
+    expect(await isList(ui), 'a press on the marked item keeps the list').toBe(true)
+    expect(await isMenu(ui)).toBe(true)
+    await press(ui, 'messages-from-start')
+    await settle()
+    await ui.redraw()
+    expect(await isList(ui)).toBe(false)
+    expect(await isViewer(ui)).toBe(true)
+    expect(await labelOf(ui, 'messages-from-start')).toBe(`${MARK}from the start`)
+    expect(await labelOf(ui, 'messages-from-end')).toBe('from the end')
+    await press(ui, 'my-messages')
+    expect(await isViewer(ui)).toBe(false)
+    expect(await isMenu(ui), 'messages ▴ closes the view and the items').toBe(false)
     await ui.unmount()
   })
 }
