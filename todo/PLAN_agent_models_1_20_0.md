@@ -2,7 +2,7 @@
 
 > Status: **plan only**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/wake-prompts.ts`, `hooks/wake-global.ts` (new),
 > `hooks/wake-list.tsx`, `hooks/wake.tsx`, the wake types in `types/index.d.ts`, `hooks/notes.ts`, `plugin.json` version 1.20.0,
-> tests), `README.md`, `research/module_marketplace.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at 1.19.2.
+> tests), `README.md`, `research/module_marketplace.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `243da2a` (1.19.2).
 
 ## Plan changes
 

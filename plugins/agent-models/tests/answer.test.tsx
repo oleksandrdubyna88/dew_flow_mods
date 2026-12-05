@@ -134,7 +134,8 @@ test('T14 the viewer counts the account row wrapped at its width, not as one row
 })
 
 // agents 0 + fixed (2 + the account row 3: 1.7.0, with the wake button 164 cells) + the note (118 characters at 80: 2 rows) + `hello` 1 = 8; one row less would say 7
-for (const [maxRows, header] of [[8, 'Message 1 / 1'], [7, 'Message 1 / 1 (scroll for more)']] as const) {
+// 1.19.2: the `messages ▾` items row above the open viewer (`[ ● from the start ]  [ from the end ]`, 38 cells): 1 row at 80, so 9
+for (const [maxRows, header] of [[9, 'Message 1 / 1'], [8, 'Message 1 / 1 (scroll for more)']] as const) {
   test(`T14b a long email wraps the account row: at ${maxRows} rows the header says "${header}"`, async ($, on) => {
     on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
     await limitsWorld($, on, answerWith(200, MEASURED), undefined, { email: LONG })

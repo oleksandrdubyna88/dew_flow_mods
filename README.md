@@ -17,7 +17,8 @@ note goes away only when you delete, apply or put it in the prompt box), a pin u
 button (1.19.0) whose menu opens the messages of this session `from the start` (paged, the first message first) or `from the end` (a list of
 the last three questions, newest first, then the pinned answers; each a press away from its place in the transcript; only in the fullscreen
 view: elsewhere the item is dim and says `jumps to an answer need the fullscreen view`), a `wake ▾` button, and a `restart` button. While the menu, the messages or the list is open the
-button reads `messages ▴`, and a press on it closes whichever is open.
+button reads `messages ▴`, and a press on it closes whichever is open. The two items stay under the row while the messages or the list is
+open (1.19.2): the open one is marked `● ` (and bold), and a press on the other one switches to it.
 
 The wake (1.12.0) is on when a session starts. After one hour with no turn and no prompt it sends `проверь, что все начатое
 делается как нужно и продолжай автономно все что можешь`. A running turn is not quiet. A `-p` run has no wake.
