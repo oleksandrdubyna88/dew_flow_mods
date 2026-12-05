@@ -10,6 +10,7 @@
 > Epoch 1 · approved 2026-12-05 · by owner · state: open
 
   (The owner, 2026-12-05, ask 4 of five; merges allowed, questions to the consultants.)
+  (coai plan round 1, 2026-12-05: the sent wake texts kept in the store, WP7b and WP7c added; the copy-proof finding rejected.)
 
 ## Owner's ask (2026-12-05)
 
@@ -35,8 +36,9 @@ paused."
   (one turn, as today). The consultants (2026-12-05, codex) agree: one message keeps the one-turn wake; separate messages queue
   turns, and a rotation hides an active prompt for hours. When every prompt is paused, the wake sends nothing and the list says
   `all prompts paused: a wake sends nothing`; the timer still runs.
-- The old transcript texts (`WAKE_TEXTS`) still count as wake prompts for the activity check; a sent joined text is recorded so
-  the next activity check knows it was a wake (the same pending-prompt check as today, on the joined text).
+- The old transcript texts (`WAKE_TEXTS`) still count as wake prompts for the activity check. Each joined text that a wake sends
+  is also kept in the store (`wake/sent/<sid>`, the last 5 texts), so after a restart of the mod or an edit of the list the
+  activity check still knows that transcript prompt was a wake, not the user.
 
 ### Version and docs
 
@@ -53,6 +55,10 @@ paused."
 - **WP6**: edit, move and delete a user prompt; the default row has no edit/delete; limits refuse a 21st prompt and a too-long
   text.
 - **WP7**: a broken stored value reads as the default.
+- **WP7b**: change the list (add, edit, move, pause), drop the band's copy and read it again from the store: the same list, and
+  the next wake sends the same joined text.
+- **WP7c**: a wake sent, then the mod restarted and the list edited: the activity check still treats that transcript prompt as
+  the wake (it does not restart the hour as user activity).
 - **WP8**: opening `wake ▾` closes tasks, messages, login, restart lists and the other way round.
 
 ## Definition of done
