@@ -8,9 +8,9 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Tools | `npm ci --ignore-scripts`, then `npm test` (`node --test "tools/*.test.mjs"`) | the repository's own tools in `tools/`, against real git repositories and files in a temp folder, removed in teardown | job `mods · tools` |
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
-At this writing: 190 tools tests (245 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, workflows 14;
-Windows only: claude-run-ps1 42, win-snippets 12, shared-write 1) and 742 mod cases in 44 test files. The commands print the current numbers; do not trust this line over them.
+At this writing: 191 tools tests (247 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, win-snippets 1, workflows 14;
+Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 745 mod cases in 45 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -43,7 +43,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 742 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 745 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -168,7 +168,7 @@ process: the personal store, the lease path with the tick renewing it for 5 minu
 MO10 (a flag read that fails keeps the key out; a missing flag is not a flag), MO11 (reacquiring the current key counts the cap over the
 automatic keys), MO12 (the limit retry never follows a parallel request onto a flagged key) and MS1-MS3 (`tools/manual-only-scan.test.mjs`:
 `chooseKey` and `nextKey` are called only from the allowed functions, `nextKey` and `hasKeyWithRoom` call the filter, and the scan finds a
-planted call, also split over lines or spaced). Round 2: MO13 (only `{"manual":true}` or `true` is a flag; another shape throws, the key stays out and the toggle clears it), MO14 (the list reads the flags together). Not covered: the look of the colours in a real terminal (the owner checks).
+planted call, also split over lines or spaced). CF1-CF3 (`tests/case-files.test.tsx`, 1.19.1, and a Windows round trip of the two file forms in `tools/win-snippets.test.mjs`): two labels that differ only in case keep five apart state files (reading, probing, manual) whose names fold to five on a case-blind file system and hold no upper-case letter; a lower-case label keeps its 1.19.0 file name; the file form is one per label. Round 2: MO13 (only `{"manual":true}` or `true` is a flag; another shape throws, the key stays out and the toggle clears it), MO14 (the list reads the flags together). Not covered: the look of the colours in a real terminal (the owner checks).
 
 1.18.0 (the wake prompts list; plan `research/PLAN_agent_models_1_18_0.md`): WP1-WP8, WP7b-WP7d (`tests/wake-prompts.test.tsx`):
 the `wake ▾` button opens the list and no longer turns the wake off (the `wake: on` row does, with the same off mark); the default row

@@ -174,10 +174,17 @@ async function readJson($: EngineInterface, path: string): Promise<unknown> {
   }
 }
 
+/**
+ * 1.19.1: a label as it stands in a state file name. Each upper-case letter is written as `^` and the letter in lower case, so two
+ * labels that differ only in case (`A@x.com`, `a@x.com`) never share a file where the file system ignores case (Windows). `^` is
+ * not in a label, so the form is one per label; a label with no upper-case letter keeps its name (the files of 1.19.0 and before).
+ */
+export const fileLabelOf = (label: string): string => label.replace(/[A-Z]/g, c => `^${c.toLowerCase()}`)
+
 /** A state file's path for a label; never one outside state/ (a label that cannot stand in a file name rejects). */
 const labelPath = (f: Folder, kind: 'reading' | 'probing' | 'manual', label: string): string => {
   if (!isFileLabel(label)) throw new Error(`the label ${label} cannot stand in a file name`)
-  return `${stateOf(f.dir)}/${kind}.${label}.json`
+  return `${stateOf(f.dir)}/${kind}.${fileLabelOf(label)}.json`
 }
 const readingPath = (f: Folder, label: string) => labelPath(f, 'reading', label)
 const probingPath = (f: Folder, label: string) => labelPath(f, 'probing', label)
@@ -209,7 +216,7 @@ export async function clearProbing($: EngineInterface, f: Folder, label: string)
   await removeShared($, probingPath(f, label)).catch(() => undefined)
 }
 
-/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. Rejects on a read error and on a value or file of any other shape (a missing one is `false`). */
+/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json` (the label in its file form, `fileLabelOf`), or this OS user's store key. A label unfit for a file name is never flagged. Rejects on a read error and on a value or file of any other shape (a missing one is `false`). */
 export async function getManual($: EngineInterface, f: Folder, label: string): Promise<boolean> {
   if (f.kind === 'personal') {
     const v = await $.store.get(STORE.manual + label)

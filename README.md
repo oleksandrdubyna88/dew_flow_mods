@@ -187,7 +187,8 @@ mod never sees it).
   `auto`, the retry at a limit, the 5% move, the move of a key login at its limit, `relogin all`, and the low-limit notice (which never
   points to it). The cap of 3 (then 6) is counted over the other keys. With no other key to take, an automatic choice acts as when no key
   has room. A session already on the key keeps it (until its limit: the next automatic choice then skips it). The flag is shared like the
-  keys: in the shared folder it is the file `state/manual.<label>.json` (every user of the folder sees it); in the personal folder it is
+  keys: in the shared folder it is the file `state/manual.<label>.json` (every user of the folder sees it; 1.19.1: an upper-case letter
+  of the label is written there as `^` and the letter, so names that differ only in case keep their own files on Windows); in the personal folder it is
   in this OS user's store. A label that cannot stand in a file name cannot be flagged. A flag that cannot be read (a real error, not a
   missing file) counts as set: the mod does not switch to that key by itself.
 - **Row colours**: a key that is used up (out) or unusable is grey; a key whose places are all taken is grey-blue (label, reading and
