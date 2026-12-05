@@ -8,6 +8,7 @@ this folder holds this repository's side of it.
 
 | Plan | Status | Scope |
 |---|---|---|
+| [PLAN_agent_models_1_17_0.md](PLAN_agent_models_1_17_0.md) | plan only (2026-12-05) | agent-models 1.17.0: relogin over the cap, `manual only` keys, grey-blue full rows |
 | [PLAN_agent_models_1_19_0.md](PLAN_agent_models_1_19_0.md) | plan only (2026-12-05) | agent-models 1.19.0: one `messages ▾` button: from the start, from the end |
 | [PLAN_from_conventions.md](PLAN_from_conventions.md) | plan only (2026-11-23) | the stories this repository carries from the move: the copy and its proof (story 2.1), then the release gate and the first promotion (2.2, 2.3) |
 

@@ -9,7 +9,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
 At this writing: 183 tools tests (234 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 3, claude-run 15, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, promote-release 45 in three files
-(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 622 mod cases in 32 test files. The commands print the current numbers; do not trust this line over them.
+(argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 27, workflows 14) and 702 mod cases in 41 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -151,6 +151,22 @@ keys.
 whose requests are seen draws `key login · <label> · <account>` and that key's reading (a key in use in place draws that key); a model
 request of a key login in the normal mode records the answer as the login key's reading, and the answer is returned unchanged. Not
 covered: the real usage endpoint's 403 to a key's token (measured 2026-11-30, `research/claude_long_tokens.md`).
+
+1.17.0 (relogin over the cap, `manual only` keys, row colours; plan `todo/PLAN_agent_models_1_17_0.md`): MO1-MO8 and MO6b
+(`tests/key-manual.test.tsx`), written red first against 1.16.2. MO1: relogin on a full key (3/3, room on another) is not dim, the press
+keeps the place (4/3) and the marker names the key; MO2: an out key stays dim with its reason and the starter is not asked; MO3: `takeKey`
+without `force` still refuses a full key (cap 3 and 6), with `force` it keeps the place; MO4: the toggle writes and clears the flag in the
+personal store and in the shared file `state/manual.<label>.json`, and a bad label is not flagged; MO5: in `auto` with the only key with
+room flagged, the request takes an unflagged key (tier 6); MO6: `moveTarget` (limit move, 5% move, relogin all) and `hasKeyWithRoom` skip
+a flagged key; MO6b: with the only free key flagged, `keyLoginTarget` and the limit retry find no target and take nothing, and the cap
+tier is 6 over the unflagged keys; MO7: the relogin button and the in-place press still take a flagged key; MO8: an out row is grey, a
+full row uses `FULL_COLOR` (grey-blue), an ok row neither, and a `manual only` button stands on each row. MO2, MO3's refusals and MO7 pass
+on 1.16.2 as well (they guard what must not change). The review fixes add MO9-MO9d (a forced relogin's place is adopted by the new
+process: the personal store, the lease path with the tick renewing it for 5 minutes, a request in auto, and a key login with no entry),
+MO10 (a flag read that fails keeps the key out; a missing flag is not a flag), MO11 (reacquiring the current key counts the cap over the
+automatic keys), MO12 (the limit retry never follows a parallel request onto a flagged key) and MS1-MS3 (`tools/manual-only-scan.test.mjs`:
+`chooseKey` and `nextKey` are called only from the allowed functions, `nextKey` and `hasKeyWithRoom` call the filter, and the scan finds a
+planted call, also split over lines or spaced). Round 2: MO13 (only `{"manual":true}` or `true` is a flag; another shape throws, the key stays out and the toggle clears it), MO14 (the list reads the flags together). Not covered: the look of the colours in a real terminal (the owner checks).
 
 1.19.0 (one `messages ▾` button; plan `research/PLAN_agent_models_1_19_0.md` once promoted, now `todo/PLAN_agent_models_1_19_0.md`): MM1-MM8
 (`tests/messages-menu.test.tsx`): the account row has `messages ▾` first and no `last answer ▾`; a press opens the menu (`from the start`,

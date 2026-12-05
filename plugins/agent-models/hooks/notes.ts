@@ -35,6 +35,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
   ['1.19.0', 'one messages ▾ button: from the start (the viewer) and from the end (the last-answer list); the last answer button is gone'],
+  ['1.17.0', 'keys: relogin works on a full key; a per-key `manual only` button keeps a key out of every automatic switch; full keys are grey-blue'],
   ['1.16.2', 'keys: a key-login session shows its key and the limits of that key, never "limits unavailable"'],
   ['1.16.1', 'keys: relogin works on keys named by an email (@ and + in a label)'],
   ['1.16.0', 'keys: relogin — restart this session on a key (or back on the normal login); relogin all idle sessions; a low-limit notice'],

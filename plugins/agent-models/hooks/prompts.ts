@@ -125,6 +125,7 @@ export const toRow = (agent: AgentInfo, known: Record<string, string>): AgentRow
 
 export const ACCOUNT_COLOR = '#f97316' // the email
 export const LOGIN_COLOR = '#22c55e' // the login button's text
+export const FULL_COLOR = '#7f9cb8' // 1.17.0: a key row whose places are all taken (grey-blue; grey is for a used-up or unusable key)
 export const BUTTON_COLOR = '#a855f7' // the messages button's text
 export const MESSAGES_LABEL = 'messages'
 /** 1.19.0: the one messages button's label: an arrow says everything is closed (down) or the menu, the viewer or the answer list is open (up). */

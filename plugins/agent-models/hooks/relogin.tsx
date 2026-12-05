@@ -26,14 +26,14 @@ const targetName = (target: string): string => (target === NORMAL_TARGET ? 'the 
 
 /**
  * Why relogin on `target` is dim (the note a press on it shows), or undefined when it can be pressed. `row`: the key's row (none: the
- * normal login's). The in-place pick of a key is another button: a label the starter cannot read dims only relogin.
+ * normal login's). 1.17.0: a full key is no reason (relogin keeps its place over the cap). The in-place pick of a key is another button: a label the starter cannot read dims only relogin.
  */
 export function reloginReason(run: RestartRun, target: string, row?: KeyRowView): string | undefined {
   if (run === null) return NO_STARTER_RELOGIN
   if (run.asToken === true) return AS_TOKEN
   if (row === undefined) return run.loginKey === undefined ? 'this session is already on the normal login' : undefined
   if (run.loginKey === row.label) return alreadyOn(row.label) // by the login, never by `isCurrent` (which can be an in-place pick)
-  if (row.isDim && row.reason !== undefined) return row.reason // out, full, or a label the shared folder cannot hold
+  if ((row.state === 'out' || row.state === 'bad') && row.reason !== undefined) return row.reason // out, or a label the shared folder cannot hold; a full key (1.17.0) takes the place over the cap
   if (!isFileLabel(row.label)) return BAD_START_LABEL
   return undefined
 }
