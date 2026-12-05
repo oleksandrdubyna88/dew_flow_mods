@@ -20,15 +20,15 @@ for (const surface of SURFACES) {
   test(`W1 off: the row draws wake 1h; a press writes nextAt = now + 1h, toasts, and the colour changes (${surface})`, async ($, on) => {
     const w = await wakeWorld($, on)
     const ui = await mountBand($, surface)
-    expect(await labelOf(ui)).toBe('wake 1h')
+    expect(await labelOf(ui)).toBe('wake 1h ▾')
     const off = await wakeText(ui)
-    expect(off?.text).toBe('wake 1h')
+    expect(off?.text).toBe('wake 1h ▾')
     expect(off?.props.color).toBeDefined()
     expect(w.writes).toHaveLength(0)
     await pressWake(ui)
     expect(w.writes).toEqual([ARMED])
     expect(wakeToasts(w)).toEqual([ON_TOAST])
-    expect(await labelOf(ui)).toBe('wake in 1h 0m')
+    expect(await labelOf(ui)).toBe('wake in 1h 0m ▾')
     const armed = await wakeText(ui)
     expect(armed?.props.color).toBeDefined()
     expect(armed?.props.color, 'the on label has another colour than the off one').not.toBe(off?.props.color)
@@ -47,16 +47,16 @@ test('W1b the wake button follows the last answer button in the row', async ($, 
 test('W2 on: the label counts down from the due time; under a minute is <1m; a refused clock at the draw says wake on', async ($, on) => {
   const w = await wakeWorld($, on, { seed: { nextAt: START + 112 * MIN, minute: 112 } })
   const ui = await mountBand($)
-  expect(await labelOf(ui)).toBe('wake in 1h 52m')
+  expect(await labelOf(ui)).toBe('wake in 1h 52m ▾')
   w.clk.now = START + 112 * MIN - 30_000
   await ui.redraw()
-  expect(await labelOf(ui)).toBe('wake in <1m')
+  expect(await labelOf(ui)).toBe('wake in <1m ▾')
   w.clk.now = START + 112 * MIN - 5 * MIN
   await ui.redraw()
-  expect(await labelOf(ui)).toBe('wake in 5m')
+  expect(await labelOf(ui)).toBe('wake in 5m ▾')
   w.clk.isRefused = true
   await ui.redraw()
-  expect(await labelOf(ui)).toBe('wake on')
+  expect(await labelOf(ui)).toBe('wake on ▾')
   await ui.unmount()
 })
 
@@ -66,7 +66,7 @@ test('W3 a press when on writes null and toasts wake: off', async ($, on) => {
   await pressWake(ui)
   expect(lastWake(w)).toBeNull()
   expect(wakeToasts(w)).toEqual(['wake: off'])
-  expect(await labelOf(ui)).toBe('wake 1h')
+  expect(await labelOf(ui)).toBe('wake 1h ▾')
   await ui.unmount()
 })
 
@@ -77,7 +77,7 @@ test('W3b a refused state write toasts wake: <reason> and changes nothing', asyn
   await pressWake(ui)
   expect(wakeToasts(w)).toHaveLength(1)
   expect(wakeToasts(w)[0]).toMatch(/^wake: .*the store said no/)
-  expect(await labelOf(ui)).toBe('wake 1h')
+  expect(await labelOf(ui)).toBe('wake 1h ▾')
   await ui.unmount()
 })
 
@@ -252,7 +252,7 @@ test('W8b a dropped prompt toasts the reason, the wake stays on, and the next du
 test('W9 a state from before 1.7.0 (no wake) draws wake 1h and a tick writes nothing', async ($, on) => {
   const w = await wakeWorld($, on)
   const ui = await mountBand($)
-  expect(await labelOf(ui)).toBe('wake 1h')
+  expect(await labelOf(ui)).toBe('wake 1h ▾')
   await advance(w, 2_000)
   await advance(w, H)
   expect(w.writes).toHaveLength(0)
@@ -280,7 +280,7 @@ test('W9c the minutes left are written only when they change, at the moment the 
   expect(w.writes, 'no write for the ticks inside one label minute').toEqual([ARMED, turned])
   await advance(w, 60_000) // 58m 50s left
   expect(w.writes).toEqual([ARMED, turned, { nextAt: ARMED.nextAt, minute: 58 }])
-  expect(await labelOf(ui)).toBe('wake in 58m')
+  expect(await labelOf(ui)).toBe('wake in 58m ▾')
   await ui.unmount()
 })
 
@@ -289,10 +289,10 @@ test('W9d at the due time before the claim the label is wake in <1m, never a das
   const ui = await mountBand($)
   w.clk.now = ARMED.nextAt
   await ui.redraw()
-  expect(await labelOf(ui)).toBe('wake in <1m')
+  expect(await labelOf(ui)).toBe('wake in <1m ▾')
   w.clk.now = ARMED.nextAt + 3 * H
   await ui.redraw()
-  expect(await labelOf(ui)).toBe('wake in <1m')
+  expect(await labelOf(ui)).toBe('wake in <1m ▾')
   await ui.unmount()
 })
 

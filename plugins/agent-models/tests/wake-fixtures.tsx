@@ -22,6 +22,7 @@ export const ON_TOAST = 'wake: on — every 1 h of quiet, the first at +1h; pres
 
 export type Sent = { text: string; origin: unknown }
 export type WakeWorld = {
+  store: Map<string, unknown> // 1.18.0: the shared store (the off mark, the prompt list, the sent texts)
   clk: OwnClock
   writes: Wake[] // every state write of the wake, in order
   keys: string[] // the key of every state write of the mod
@@ -54,7 +55,7 @@ export const wakeWorld = async ($: Engine, on: On, o: { now?: number; seed?: Wak
     store.delete(e.key)
     return { value: undefined }
   })
-  const w: WakeWorld = { clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
+  const w: WakeWorld = { store, clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
   on('session.identity', () => ({ value: { deny: 'not a managed mod' } }))
@@ -122,7 +123,14 @@ export const advance = async (w: WakeWorld, ms: number): Promise<void> => {
 
 export const mountBand = ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => $.ui.mount({ ...BAND, props: { ...BAND.props, isCollapsed: false }, surface })
 export const wakeButton = (ui: Ui) => ui.find({ type: 'Button', key: 'wake' })
+// 1.18.0: the button opens the list; the on/off toggle is the list's first row. This is the old press: open, toggle, close.
 export const pressWake = async (ui: Ui) => {
+  await ui.press({ key: 'wake' })
+  await spin()
+  await ui.redraw()
+  await ui.press({ key: 'wake-toggle' })
+  await spin()
+  await ui.redraw()
   await ui.press({ key: 'wake' })
   await spin()
   await ui.redraw()
