@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 
+import { itemsRowCells } from '../hooks/messages-menu'
 import { BAND, SURFACES, text as drawnText } from './limits-fixtures'
 import { script, settle, start, world } from './asked-fixtures'
 import { A, FULLSCREEN, MAIN_SCREEN, pin, pinWorld, seededPins } from './pins-fixtures'
@@ -11,6 +12,7 @@ import { A, FULLSCREEN, MAIN_SCREEN, pin, pinWorld, seededPins } from './pins-fi
 type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 const QUESTION = 'Why is this red?'
 const REASON = 'jumps to an answer need the fullscreen view'
+const MARK = '● ' // 1.19.2: the item whose view is open
 const keysOf = async (ui: Ui) => (await ui.findAll({ type: 'Button' })).flatMap(b => (b.key === undefined ? [] : [b.key]))
 const labelOf = async (ui: Ui, key: string) => (await ui.find({ type: 'Button', key }))?.props.label
 const press = async (ui: Ui, key: string) => {
@@ -66,7 +68,7 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`MM3 from the start opens the viewer (as the messages press did) and closes the menu (${surface})`, async ($, on) => {
+  test(`MM3 from the start opens the viewer (as the messages press did); the two items stay, from the start marked (${surface})`, async ($, on) => {
     setup(on)
     await start($)
     const ui = await band($, surface)
@@ -74,25 +76,58 @@ for (const surface of SURFACES) {
     await press(ui, 'messages-from-start')
     await settle()
     await ui.redraw()
-    expect(await isMenu(ui)).toBe(false)
+    expect(await isMenu(ui), '1.19.2: the items stay while the viewer is open').toBe(true)
+    expect(await labelOf(ui, 'messages-from-start')).toBe(`${MARK}from the start`)
+    expect(await labelOf(ui, 'messages-from-end')).toBe('from the end')
     expect((await drawnText(ui, /^Message /))?.text).toBe('Message 1 / 1')
     expect(await keysOf(ui)).toContain('close')
     expect(await isList(ui)).toBe(false)
     await ui.unmount()
   })
 
-  test(`MM4 from the end opens the answer list (the question and the pins) and closes the menu (${surface})`, async ($, on) => {
+  test(`MM4 from the end opens the answer list (the question and the pins); the two items stay, from the end marked (${surface})`, async ($, on) => {
     setup(on)
     await start($)
     const ui = await band($, surface)
     await press(ui, 'my-messages')
     await press(ui, 'messages-from-end')
-    expect(await isMenu(ui)).toBe(false)
+    expect(await isMenu(ui), '1.19.2: the items stay while the list is open').toBe(true)
+    expect(await labelOf(ui, 'messages-from-end')).toBe(`${MARK}from the end`)
+    expect(await labelOf(ui, 'messages-from-start')).toBe('from the start')
     const keys = await keysOf(ui)
     expect(keys).toContain('answer-q-u1')
     expect(keys).toContain(`pin-go-${A}`)
     expect(await labelOf(ui, 'my-messages'), 'the list is open: the button says so').toBe('messages ▴')
     expect(await isViewer(ui)).toBe(false)
+    await ui.unmount()
+  })
+
+  test(`MM9 from the start and from the end switch back and forth; a press on the marked item keeps its view (${surface})`, async ($, on) => {
+    setup(on)
+    await start($)
+    const ui = await band($, surface)
+    await press(ui, 'my-messages')
+    await press(ui, 'messages-from-start')
+    await settle()
+    await ui.redraw()
+    expect(await isViewer(ui)).toBe(true)
+    await press(ui, 'messages-from-end')
+    expect(await isViewer(ui), 'the viewer closed').toBe(false)
+    expect(await isList(ui), 'the list opened').toBe(true)
+    expect(await labelOf(ui, 'messages-from-end')).toBe(`${MARK}from the end`)
+    await press(ui, 'messages-from-end')
+    expect(await isList(ui), 'a press on the marked item keeps the list').toBe(true)
+    expect(await isMenu(ui)).toBe(true)
+    await press(ui, 'messages-from-start')
+    await settle()
+    await ui.redraw()
+    expect(await isList(ui)).toBe(false)
+    expect(await isViewer(ui)).toBe(true)
+    expect(await labelOf(ui, 'messages-from-start')).toBe(`${MARK}from the start`)
+    expect(await labelOf(ui, 'messages-from-end')).toBe('from the end')
+    await press(ui, 'my-messages')
+    expect(await isViewer(ui)).toBe(false)
+    expect(await isMenu(ui), 'messages ▴ closes the view and the items').toBe(false)
     await ui.unmount()
   })
 }
@@ -118,6 +153,13 @@ test('MM5 on the main screen from the end is dim with its reason and a press doe
   await ui.redraw()
   expect((await drawnText(ui, /^Message /))?.text).toBe('Message 1 / 1')
   await ui.unmount()
+})
+
+test('MM10 the items row width the viewer counts: 38 cells in the fullscreen view, the reason added on the main screen', () => {
+  expect(itemsRowCells(true, 'start')).toBe('[ ● from the start ]'.length + 2 + '[ from the end ]'.length)
+  expect(itemsRowCells(true, 'start')).toBe(38)
+  expect(itemsRowCells(false, 'start')).toBe(38 + 2 + REASON.length)
+  expect(itemsRowCells(true, undefined)).toBe(36)
 })
 
 test('MM5b on the fullscreen view from the end shows no reason', async ($, on) => {
@@ -189,6 +231,26 @@ test('MM7 a press on messages ▴ closes the answer list; the same for the viewe
 })
 
 // coai review: a refused read of the menu's flag must not stop the band: the menu counts as closed and the rest is drawn.
+test('MM11 a refused read of the list flag on from the end changes nothing: the menu stays open, no list opens; the next press opens it', async ($, on) => {
+  setup(on)
+  let isRefused = false
+  on('state.get', { plugin: 'agent-models', key: 'answerListOpen' }, (_, e, next) => (isRefused ? { deny: 'refused' } : next(e)))
+  await start($)
+  const ui = await band($)
+  await press(ui, 'my-messages')
+  isRefused = true
+  await ui.press({ key: 'messages-from-end' })
+  await settle()
+  isRefused = false
+  await ui.redraw()
+  expect(await isMenu(ui), 'the menu is still open').toBe(true)
+  expect(await labelOf(ui, 'messages-from-end'), 'nothing is marked').toBe('from the end')
+  expect(await isList(ui)).toBe(false)
+  await press(ui, 'messages-from-end')
+  expect(await isList(ui), 'the next press opens the list').toBe(true)
+  await ui.unmount()
+})
+
 test('MM8 a refused state read of the menu flag draws the band with the menu closed', async ($, on) => {
   setup(on)
   on('state.get', { plugin: 'agent-models', key: 'messagesMenuOpen' }, () => ({ deny: 'refused' }))

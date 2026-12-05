@@ -293,6 +293,7 @@ export function wakeButton($: EngineInterface, e: RenderEvent, label: string, is
 }
 
 const pauseLabel = (isPaused: boolean): string => (isPaused ? '▶' : '⏸')
+const GAP = '  ' // 1.19.2: the text never touches the pause button's bracket
 
 function promptRow($: EngineInterface, e: RenderEvent, t: WakeList, prompt: WakePrompt) {
   const { Box, Button, Input, Text } = $.ui.resolve(e)
@@ -308,6 +309,7 @@ function promptRow($: EngineInterface, e: RenderEvent, t: WakeList, prompt: Wake
     <Box key={`wake-row-${prompt.id}`} flexDirection="column">
       <Box>
         <Button key={`wake-pause-${prompt.id}`} label={pauseLabel(prompt.isPaused)} onPress={() => void act($, t.key, 'pause', prompt.id)} />
+        <Text>{GAP}</Text>
         <Text dimColor={prompt.isPaused} wrap="wrap">{prompt.text}</Text>
       </Box>
       <Box>
@@ -339,6 +341,7 @@ export function wakeListView($: EngineInterface, e: RenderEvent, t: WakeList, wa
       {isLoaded && (
         <Box>
           <Button key="wake-pause-default" label={pauseLabel(t.isDefaultPaused)} onPress={() => void act($, t.key, 'default', 0)} />
+          <Text>{GAP}</Text>
           <Text dimColor={t.isDefaultPaused} wrap="wrap">{`${DEFAULT_PREFIX}${WAKE_TEXT}`}</Text>
         </Box>
       )}

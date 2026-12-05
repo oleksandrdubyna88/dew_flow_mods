@@ -10,7 +10,7 @@ import {
 import { accountButton, currentLimits, emailOf, isLimitsShown, limitsClock, limitsRow, limitsText, tickLimits, watchLimitsMinute } from './limits'
 import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settleTasks, taskButtonLabel, tasksButton, tasksView } from './tasks'
 import { accountRowCells, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer, toggleAnswerList } from './answer'
-import { clearMessagesMenu, closeMessagesMenu, currentMenuOpen, messagesButton, messagesMenu } from './messages-menu'
+import { clearMessagesMenu, closeMessagesMenu, currentMenuOpen, itemsRowCells, messagesButton, messagesMenu } from './messages-menu'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
@@ -174,12 +174,16 @@ async function closeForWake($: EngineInterface): Promise<void> {
 async function closeForMenu($: EngineInterface): Promise<void> {
   await settled([closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($), closeWakeList($)])
 }
-// The menu's items: the menu closes at once (also when the viewer's read is still running), then the view opens as its own button did.
+// The menu's items: the menu flag clears at once (also when the viewer's read is still running), then the view opens as its own button did;
+// the items stay drawn while either view is open (1.19.2), so a press on the other item switches. A press on `from the end` while its
+// list is open keeps it (the list's open is a toggle).
 async function pressFromStart($: EngineInterface): Promise<void> {
   await closeMessagesMenu($)
   await openViewer($, () => closeForViewer($))
 }
 async function pressFromEnd($: EngineInterface): Promise<void> {
+  const isOpen = await currentAnswerListOpen($).then(v => v, () => undefined) // read first: a refused read leaves the menu and the views as they are
+  if (isOpen !== false) return // open: the press keeps it; refused: nothing changes (the list's open is a toggle), the next press tries again
   await closeMessagesMenu($)
   await toggleAnswerList($, () => closeForList($))
 }
@@ -280,7 +284,8 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, restart: restartLabel(page.restart.view, page.restart.run) }) // 1.15.0: auto is a row of the restart ▾ list
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
   const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(shownReading(page.keys), page.keysNow).map(p => p.text).join('')
-  const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
+  const itemsCells = itemsRowCells(page.hasAnswerButton, 'start') // 1.19.2: the items row is drawn above the open viewer, `from the start` marked
+  const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells, itemsCells)
   const used = agentCount + fixed + textRows(prompt, props.bodyColumns)
   const more = used > props.maxRows ? ' (scroll for more)' : ''
   return (
@@ -322,7 +327,7 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead: Return
       </Box>
       {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, shownReading(page.keys), page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
-      {page.isMenuOpen && !page.view.isOpen ? messagesMenu($, e, page.hasAnswerButton, () => void pressFromStart($), () => void pressFromEnd($)) : null}
+      {itemsRow($, e, page)}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
       {page.wakeList.isOpen && !page.view.isOpen ? wakeListView($, e, page.wakeList, page.wake, page.wakeNow) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
@@ -330,6 +335,14 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead: Return
       {page.restart.view.isOpen === true && !page.view.isOpen ? restartList($, e, page.restartRc, page.restart.run, page.restart.run === null ? null : autoRow($, e, page.restart.view.auto)) : null}
     </Box>
   )
+}
+
+// 1.19.2: the items of `messages ▾` while the menu, the viewer or the list is open, the open view's item marked.
+const itemsRow = ($: EngineInterface, e: RenderEvent, page: Page) => {
+  const isList = page.hasAnswerButton && page.isAnswerListOpen
+  if (!page.isMenuOpen && !page.view.isOpen && !isList) return null
+  const open = page.view.isOpen ? 'start' : isList ? 'end' : undefined
+  return messagesMenu($, e, page.hasAnswerButton, open, () => void pressFromStart($), () => void pressFromEnd($))
 }
 
 const viewerRows = ($: EngineInterface, e: RenderEvent, page: Page) => {

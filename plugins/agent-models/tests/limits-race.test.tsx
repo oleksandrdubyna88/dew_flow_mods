@@ -223,7 +223,8 @@ test('L-C14 the height count describes the drawn row: the line wraps beside the 
 
 // the open viewer's rows at 30 columns: agents 0 + fixed 2 + the account row 3 (62 cells in 30, 1.5.0) + limits 5 + the note (118 characters, 4 rows) + `hello` 1 = 15
 // 1.13.0: the restart button makes the account row one row longer at 30 columns
-for (const [maxRows, header] of [[16, 'Message 1 / 1'], [15, 'Message 1 / 1 (scroll for more)']] as const) {
+// 1.19.2: the `messages ▾` items row above the open viewer (`[ ● from the start ]  [ from the end ]`, 38 cells): 2 rows at 30 columns
+for (const [maxRows, header] of [[18, 'Message 1 / 1'], [17, 'Message 1 / 1 (scroll for more)']] as const) {
   test(`L-C15 the viewer counts the limits line beside Close: at ${maxRows} rows the header says "${header}"`, async ($, on) => {
     on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
     await world($, on, () => ({ status: 200, text: MEASURED }))

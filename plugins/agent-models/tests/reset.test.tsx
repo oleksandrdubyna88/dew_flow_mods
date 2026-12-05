@@ -168,7 +168,8 @@ test('A8 a closed line writes no minute and neither its draw nor the tick asks t
 // a dash instead of the times (69 characters) is 2 rows, which would make 10
 // 1.13.1: `restart ▾` (no starter in tests) makes the account row 3 rows at 46 columns: one more
 // 1.19.0: `[ messages ▴ ]` takes the first cell (+16) and `last answer ▾` is gone (-19); 1.18.0: `wake ▾` is 2 cells longer: 93 cells, still 3 rows at 46 columns
-for (const [maxRows, header] of [[12, 'Message 1 / 1'], [11, 'Message 1 / 1 (scroll for more)']] as const) {
+// 1.19.2: the `messages ▾` items row above the open viewer (`[ ● from the start ]  [ from the end ]`, 38 cells): 1 row at 46 columns
+for (const [maxRows, header] of [[13, 'Message 1 / 1'], [12, 'Message 1 / 1 (scroll for more)']] as const) {
   test(`A9 the viewer counts the longer limits line with the draw now: at ${maxRows} rows the header says "${header}"`, async ($, on) => {
     on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
     await world($, on, answerWith(200, MEASURED))

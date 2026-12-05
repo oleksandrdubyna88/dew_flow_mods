@@ -254,12 +254,14 @@ const FIXED_ROWS = 2 // the header and the page buttons; the account row (it wra
 /**
  * Rows of the open viewer beside the agent rows and the prompt: the two fixed rows, the account row (`accountCells` wide: it wraps with a long email;
  * 0 counts one row) and each note, wrapped at `columns`; the open limits line is counted beside its Close button, which never shrinks.
+ * 1.19.2: `itemsCells` is the width of the `messages ▾` items row (drawn under the account row while the viewer is open; 0: not drawn).
  * The account row's height is an estimate (a flex row with a non-shrinking email Button) and only moves the `(scroll for more)` header.
  */
-export function viewerFixedRows(columns: number, isCapped: boolean, reason: string | undefined, limitsText?: string, note: string = VIEWER_NOTE, accountCells = 0): number {
+export function viewerFixedRows(columns: number, isCapped: boolean, reason: string | undefined, limitsText?: string, note: string = VIEWER_NOTE, accountCells = 0, itemsCells = 0): number {
   return (
     FIXED_ROWS +
     Math.max(1, Math.ceil(accountCells / Math.max(1, columns))) +
+    Math.ceil(itemsCells / Math.max(1, columns)) + // 1.19.2: the `messages ▾` items row drawn above the open viewer (0: none)
     (limitsText === undefined ? 0 : textRows(limitsText, Math.max(1, columns - LIMITS_CLOSE_CELLS))) +
     textRows(note, columns) +
     (isCapped ? textRows(capNote, columns) : 0) +

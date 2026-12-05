@@ -53,7 +53,7 @@
     },
     {
       "file": "tests/answer.test.tsx",
-      "message": "error TS2741: Property 'isCollapsed' is missing in type '{ bodyColumns: number; maxRows: 8 | 7; hasSurvey: false; isWorking: false; scroll: { readonly offset: 0; readonly bodyRows: 11; }; view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
+      "message": "error TS2741: Property 'isCollapsed' is missing in type '{ bodyColumns: number; maxRows: 8 | 9; hasSurvey: false; isWorking: false; scroll: { readonly offset: 0; readonly bodyRows: 11; }; view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
       "count": 1
     },
     {
@@ -93,7 +93,7 @@
     },
     {
       "file": "tests/limits-race.test.tsx",
-      "message": "error TS2741: Property 'isCollapsed' is missing in type '{ maxRows: 16 | 15; bodyColumns: 30; hasSurvey: false; isWorking: false; scroll: { readonly offset: 0; readonly bodyRows: 11; }; view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
+      "message": "error TS2741: Property 'isCollapsed' is missing in type '{ maxRows: 18 | 17; bodyColumns: 30; hasSurvey: false; isWorking: false; scroll: { readonly offset: 0; readonly bodyRows: 11; }; view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
       "count": 1
     },
     {
@@ -118,7 +118,7 @@
     },
     {
       "file": "tests/reset.test.tsx",
-      "message": "error TS2741: Property 'isCollapsed' is missing in type '{ bodyColumns: number; maxRows: 12 | 11; hasSurvey: false; isWorking: false; scroll: { readonly offset: 0; readonly bodyRows: 11; }; view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
+      "message": "error TS2741: Property 'isCollapsed' is missing in type '{ bodyColumns: number; maxRows: 12 | 13; hasSurvey: false; isWorking: false; scroll: { readonly offset: 0; readonly bodyRows: 11; }; view: {}; }' but required in type '{ hasSurvey: boolean; isCollapsed: boolean; isWorking: boolean; maxRows: number; bodyColumns: number; scroll: SiteScroll; view: SiteView; }'.",
       "count": 1
     },
     {

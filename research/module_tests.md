@@ -10,7 +10,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 
 At this writing: 191 tools tests (247 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
 (argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, win-snippets 1, workflows 14;
-Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 745 mod cases in 45 test files. The commands print the current numbers; do not trust this line over them.
+Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 750 mod cases in 45 test files. The commands print the current numbers; do not trust this line over them.
 
 ## Tools tests (`npm test`)
 
@@ -43,7 +43,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 745 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 750 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -168,7 +168,7 @@ process: the personal store, the lease path with the tick renewing it for 5 minu
 MO10 (a flag read that fails keeps the key out; a missing flag is not a flag), MO11 (reacquiring the current key counts the cap over the
 automatic keys), MO12 (the limit retry never follows a parallel request onto a flagged key) and MS1-MS3 (`tools/manual-only-scan.test.mjs`:
 `chooseKey` and `nextKey` are called only from the allowed functions, `nextKey` and `hasKeyWithRoom` call the filter, and the scan finds a
-planted call, also split over lines or spaced). CF1-CF3 (`tests/case-files.test.tsx`, 1.19.1, and a Windows round trip of the two file forms in `tools/win-snippets.test.mjs`): two labels that differ only in case keep five apart state files (reading, probing, manual) whose names fold to five on a case-blind file system and hold no upper-case letter; a lower-case label keeps its 1.19.0 file name; the file form is one per label. Round 2: MO13 (only `{"manual":true}` or `true` is a flag; another shape throws, the key stays out and the toggle clears it), MO14 (the list reads the flags together). Not covered: the look of the colours in a real terminal (the owner checks).
+planted call, also split over lines or spaced). CF1-CF3 (`tests/case-files.test.tsx`, 1.19.1, and a Windows round trip of the two file forms in `tools/win-snippets.test.mjs`): two labels that differ only in case keep five apart state files (reading, probing, manual) whose names fold to five on a case-blind file system and hold no upper-case letter; a lower-case label keeps its 1.19.0 file name; the file form is one per label. WP-GAP (`tests/wake-prompts.test.tsx`, 1.19.2): two spaces between a row's pause button and its text, on the default row and a user's row. Round 2: MO13 (only `{"manual":true}` or `true` is a flag; another shape throws, the key stays out and the toggle clears it), MO14 (the list reads the flags together). Not covered: the look of the colours in a real terminal (the owner checks).
 
 1.18.0 (the wake prompts list; plan `research/PLAN_agent_models_1_18_0.md`): WP1-WP8, WP7b-WP7d (`tests/wake-prompts.test.tsx`):
 the `wake ▾` button opens the list and no longer turns the wake off (the `wake: on` row does, with the same off mark); the default row
@@ -183,8 +183,9 @@ and expect the labels with the arrow. The review fixes R3-R9 (`tests/wake-review
 
 1.19.0 (one `messages ▾` button; plan `research/PLAN_agent_models_1_19_0.md` once promoted, now `todo/PLAN_agent_models_1_19_0.md`): MM1-MM8
 (`tests/messages-menu.test.tsx`): the account row has `messages ▾` first and no `last answer ▾`; a press opens the menu (`from the start`,
-`from the end`) and a second press closes it; `from the start` opens the viewer and closes the menu; `from the end` opens the answer list (the
-question and the pins) and closes the menu; when Claude Code is not in fullscreen mode `from the end` is dim with its reason (`jumps to an answer need the fullscreen view`), does nothing, and the other
+`from the end`) and a second press closes it; `from the start` opens the viewer; `from the end` opens the answer list (the
+question and the pins); 1.19.2 (`todo/PLAN_agent_models_1_19_2.md`): in both the two items stay drawn, the open one marked `● `, and MM9 switches from
+one to the other and back (a press on the marked item keeps its view; `messages ▴` closes the view and the items); MM10: the items row's width (38 cells; the reason added on the main screen), which the viewer counts above its page (V1, T14b, L-C15, A9 and W12 count that row); MM11: a refused read of the list flag on `from the end` leaves the menu open and opens no list; when Claude Code is not in fullscreen mode `from the end` is dim with its reason (`jumps to an answer need the fullscreen view`), does nothing, and the other
 item works; the menu closes the tasks, login and restart lists and each of them closes it; a press on `messages ▴` closes the answer list, and the
 viewer; MM8: a refused read of the menu's flag draws the band with the menu closed; L8c (`tests/answer-list.test.tsx`): a list stored open and hidden when not fullscreen is still closed by the next `messages` press with a refused tasks write. The existing viewer, answer-list, tasks, account and wake cases keep what they checked, with their entry press changed to the menu
 (`tests/messages-fixtures.tsx`: `openFromStart`, `openFromEnd`, `pressMessages`); the cells of the open viewer's account row now count `messages ▴`
