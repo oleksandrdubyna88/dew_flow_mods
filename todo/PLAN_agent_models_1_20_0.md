@@ -23,6 +23,9 @@
   re-reads `wake/global` on the 2 s tick, at most once every 2 s; a diagram of the storage in `research/module_marketplace.md`; the read-back's
   limit is stated: it narrows a lost write, it cannot rule it out.)
 - re-reviewed 2026-12-05 (the whole plan read again after the review round: Design, Tests and Done agree with the code)
+  (code review round 2, 2026-12-05, coai: a retry of `global` after a half-done move reuses the global prompt with the same text (no second copy); a
+  refused read of `wake/global` at a wake shows a message; the edit draft of a global prompt that another session deleted goes to the add field; the
+  concurrent-move race rejected again as the stated limit of the read-back.)
 
 ## Today (1.19.x)
 
@@ -85,6 +88,9 @@ texts (the global ones are skipped for this wake, never guessed).
 read again: <reason>; the global rows may be old`) and, while it is open, on the mod's 2 s tick at most once every 2 s, so another session's
 change (`on in all sessions`, an edit, an added prompt) shows without reopening.
 
+A `global` press on a prompt whose exact text is already a global prompt reuses that prompt (no second copy): it is also the retry after a half-done move.
+A wake whose read of `wake/global` is refused says so in a message.
+
 **Kept as is.** The default prompt stays per session (it cannot be made global). The on/off row and the timer are unchanged. The sent
 texts (`wake/sent/<session id>`) are unchanged.
 
@@ -116,10 +122,15 @@ texts (`wake/sent/<session id>`) are unchanged.
   clock moved back is paused.
 - GW13: a refused re-read of `wake/global` at the open keeps the rows and sets the dim note.
 - GW14: an open list shows another session's `on in all sessions` and added prompt after a tick, without reopening, with one read of the key per tick.
+- GW15: a retry of `global` after a half-done move (the session write denied once): one global item with that text, no local copy, the state kept.
+- GW16: a wake whose read of `wake/global` is refused sends the session's own texts and shows `wake: the global prompts could not be read; this wake
+  sent this session's own prompts only`.
+- GW17: the edit draft of a global prompt another session deleted goes to the add field, with the note `This global prompt was deleted in another
+  session; your text is in the add field.`
 
 ## Definition of done
 
-- GW1-GW14 green; the full mod suite, the tools tests (with the Windows job) and the type baseline green in CI. A test that fails only
+- GW1-GW17 green; the full mod suite, the tools tests (with the Windows job) and the type baseline green in CI. A test that fails only
   in the full local run on a loaded machine is in the L5 follow-up, not called a flake.
 - `MOD_VERSION`, `plugin.json` and the first `WHATS_NEW` entry say 1.20.0; the `plugin.json` description names global prompts.
 - README (the `wake ▾` section: global, `on in all sessions`, what survives a restart), `research/module_marketplace.md`,

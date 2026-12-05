@@ -38,6 +38,9 @@ A global prompt lives in one shared store key, and `$.store` has no compare-and-
 change once, which narrows a lost write but cannot rule it out. When two sessions change the global prompts within the same instant (B reads,
 A writes and reads back, B's write lands), A's change can be lost; then change it again. An open list reads the global prompts again every
 2 s, so another session's change (`on in all sessions`, an edit, a new prompt) shows without reopening it.
+Pressing `global` on a prompt whose exact text is already a global prompt reuses that one (no second copy). If the global prompts cannot be read
+at a wake, it sends your own prompts only and says so in a message. If another session deletes a global prompt while you edit it, your text goes
+to the add field.
 A wake sends all active prompts in list order, the default first, then your own, then the global ones, joined with a blank line, as ONE
 message (one turn); a text that two prompts share is sent once. With every prompt paused it sends nothing (the list says so) and the timer goes on. The wake's texts
 are not listed as your questions in the `last answer` list.
