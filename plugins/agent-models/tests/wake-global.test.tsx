@@ -534,3 +534,64 @@ test('GW14 an open list sees another session\'s global changes after a tick, wit
   expect(await hasText(ui, 'global · gamma')).toBe(true)
   await ui.unmount()
 })
+
+// --- the code review round 2 of 1.20.0 ---
+
+test('GW15 a retry after a half-done move reuses the global prompt with the same text: one copy, the local row gone, the state kept', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await mountBand($)
+  await openList(ui)
+  await addPrompt(ui, 'alpha')
+  const la = localId(w, S1, 'alpha')
+  await press(ui, `wake-pause-${la}`) // paused: the state to keep
+  w.onSet = key => (key === promptsKey(S1) ? { deny: 'the session write failed' } : undefined)
+  await press(ui, `wake-global-${la}`)
+  w.onSet = undefined
+  expect(globalTexts(w), 'the global write landed').toEqual(['alpha'])
+  expect(listOf(w, S1)?.items.map(x => x.text), 'the local row stays').toEqual(['alpha'])
+  await press(ui, `wake-global-${la}`) // again
+  const ga = globalId(w, 'alpha')
+  expect(globalTexts(w), 'no second global copy').toEqual(['alpha'])
+  expect(listOf(w, S1)?.items, 'no local copy any more').toEqual([])
+  expect(stateOf(w, S1, ga), 'the state of the local prompt is kept').toEqual({ isPaused: true, rev: 0 })
+  expect(await label(ui, `wake-gpause-${ga}`)).toBe('▶')
+  expect(await nextWake(w)).toBe(TEXT)
+  await ui.unmount()
+})
+
+test('GW16 a wake whose read of wake/global is refused sends the session\'s own texts and says so in a message', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await mountBand($)
+  await openList(ui)
+  await addPrompt(ui, 'mine')
+  await addPrompt(ui, 'shared')
+  await press(ui, `wake-global-${localId(w, S1, 'shared')}`)
+  await press(ui, `wake-gmenu-${globalId(w, 'shared')}`)
+  await press(ui, `wake-gon-${globalId(w, 'shared')}`)
+  const said = 'wake: the global prompts could not be read; this wake sent this session\'s own prompts only'
+  expect(await nextWake(w), 'read: both are sent').toBe(`${TEXT}\n\nmine\n\nshared`)
+  expect(w.toasts, 'no refusal, no message').not.toContain(said)
+  w.onGet = key => (key === GLOBAL_KEY ? { deny: 'the store is unreadable' } : undefined)
+  expect(await nextWake(w), 'refused: the own texts only').toBe(`${TEXT}\n\nmine`)
+  w.onGet = undefined
+  expect(w.toasts.filter(t => t === said)).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('GW17 an edit draft of a global prompt that another session deleted goes to the add field, with a note', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await twoGlobals($, w)
+  const [ga, gb] = [globalId(w, 'alpha'), globalId(w, 'beta')]
+  await press(ui, `wake-gedit-${ga}`)
+  expect(await ui.find({ type: 'Input', key: 'wake-gediting' })).toBeDefined()
+  const stored = globals(w) as StoredGlobal
+  w.store.set(GLOBAL_KEY, { ...stored, items: stored.items.filter(x => x.id !== ga) }) // another session deleted it
+  await advance(w, 2_000)
+  await ui.redraw()
+  expect(await ui.find({ type: 'Input', key: 'wake-gediting' }), 'the edit field is gone').toBeUndefined()
+  const add = (await ui.findAll({ type: 'Input' })).find(x => x.key?.startsWith('wake-add'))
+  expect(add?.props.value, 'the draft is in the add field').toBe('alpha')
+  expect(await hasText(ui, 'This global prompt was deleted in another session; your text is in the add field.')).toBe(true)
+  expect(await hasButton(ui, `wake-gmenu-${gb}`), 'the other global row stays').toBe(true)
+  await ui.unmount()
+})

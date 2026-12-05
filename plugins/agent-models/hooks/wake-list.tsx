@@ -145,6 +145,7 @@ export async function clearWakeList($: EngineInterface): Promise<void> {
   typed = undefined
   typedEdit = undefined
   typedGEdit = undefined
+  lastReadAt = undefined
   await update($, wakeList, () => NO_WAKE_LIST).catch(() => undefined)
 }
 
@@ -216,12 +217,24 @@ async function toggleWakeList($: EngineInterface, closeOthers: () => Promise<unk
 // The global prompts as the store has them now (another session may have changed them since the copy was read). A refused read keeps the old rows
 // and says so in the dim note. A write only when the prompts changed (a draw follows each write). Never rejects.
 const NOT_REREAD = 'Global prompts could not be read again: '
+export const EDIT_GONE = 'This global prompt was deleted in another session; your text is in the add field.'
+const isEditGone = (t: WakeList, items: readonly GlobalPrompt[]): boolean => t.gediting !== undefined && !items.some(x => x.id === t.gediting?.id)
+// The prompt being edited is gone: its draft is not lost, it goes to the add field (after what is there).
+function keepGoneEdit(t: WakeList, typedText: string | undefined): WakeList {
+  const text = typedText ?? t.gediting?.draft ?? ''
+  typedGEdit = undefined
+  return { ...t, gediting: undefined, draft: t.draft === '' ? text : `${t.draft}\n\n${text}`, note: EDIT_GONE }
+}
 async function refreshGlobals($: EngineInterface): Promise<void> {
   await enqueue(async () => {
     try {
       const { items } = await readGlobal($)
-      const isOld = (t: WakeList): boolean => JSON.stringify(t.globals) === JSON.stringify(items) && !(t.note?.startsWith(NOT_REREAD) ?? false)
-      await update($, wakeList, t => (!t.isOpen || typeof t.key !== 'string' || isOld(t) ? t : { ...t, globals: items, note: t.note?.startsWith(NOT_REREAD) ? undefined : t.note }))
+      const isOld = (t: WakeList): boolean => JSON.stringify(t.globals) === JSON.stringify(items) && !(t.note?.startsWith(NOT_REREAD) ?? false) && !isEditGone(t, items)
+      await update($, wakeList, t => {
+        if (!t.isOpen || typeof t.key !== 'string' || isOld(t)) return t
+        const next = { ...t, globals: items, note: t.note?.startsWith(NOT_REREAD) ? undefined : t.note }
+        return isEditGone(t, items) ? keepGoneEdit(next, t.gediting?.id === typedGEdit?.id ? typedGEdit?.text : undefined) : next
+      })
     } catch (error) {
       const note = `${NOT_REREAD}${reasonLine(error, UNKNOWN)}; the global rows may be old`
       await update($, wakeList, t => (t.isOpen && t.note !== note ? { ...t, note } : t)).catch(() => undefined)
@@ -369,10 +382,12 @@ async function moveToGlobal($: EngineInterface, key: string, id: number): Promis
     async s => {
       const prompt = s.items.find(x => x.id === id)
       if (prompt === undefined) return { next: s }
-      const saved = await changeGlobal($, hold($), g => globalAdd(g, prompt.text))
+      const saved = await changeGlobal($, hold($), g => globalAdd(g, prompt.text)) // a retry after a half-done move finds the same text there and reuses it
       if ('note' in saved) return { note: saved.note }
       seen = saved.saved.items
-      const states = { ...liveStates(s.global, seen), [String(saved.id)]: { isPaused: prompt.isPaused, rev: 0 } }
+      const target = seen.find(x => x.id === saved.id)
+      if (target === undefined) return { note: GLOBAL_GONE, view: { globals: seen } }
+      const states = { ...liveStates(s.global, seen), [String(target.id)]: { isPaused: prompt.isPaused, rev: target.onRev } }
       return { next: withStates({ ...s, items: s.items.filter(x => x.id !== id) }, states), view: { globals: seen } }
     },
     reason => ({ note: notSaved(reason), ...(seen === undefined ? {} : { globals: seen }) }),

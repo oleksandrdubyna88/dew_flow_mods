@@ -87,6 +87,7 @@ export const wakeQuote = (text: string): string => {
   const one = text.replace(/\s+/g, ' ') // 1.18.0: a joined text has blank lines
   return one.length > 40 ? `«${one.slice(0, 40).trimEnd()}…»` : `«${one}»`
 }
+export const GLOBAL_SKIPPED_NOTE = 'wake: the global prompts could not be read; this wake sent this session\'s own prompts only'
 const ON_TAIL = 'open wake ▾ to change the prompts or turn it off'
 /** The message of the wake turning itself on: what the session's list sends (undefined: every prompt is paused; null: the list could not be read). */
 export const wakeOnNote = (text: string | undefined | null): string =>
@@ -171,7 +172,7 @@ async function armByDefault($: EngineInterface): Promise<void> {
 
 // What a wake of this session sends now (the joined active prompts; undefined: every prompt is paused). Rejects when the list cannot be read.
 async function sendingText($: EngineInterface): Promise<string | undefined> {
-  return readWakeText($, await $.session.id(), WAKE_TEXT)
+  return (await readWakeText($, await $.session.id(), WAKE_TEXT)).text
 }
 
 /** A prompt of the person or a finished main-loop turn: an armed wake counts its hour from now. Never rejects. */
@@ -216,13 +217,15 @@ function send($: EngineInterface, now: number, sid: string, gen: number): void {
     let text: string | undefined
     let isAccepted = false
     try {
-      text = await readWakeText($, sid, WAKE_TEXT) // 1.18.0: every active prompt, ONE message; read from the store at the send (1.20.0: and the global ones)
+      const got = await readWakeText($, sid, WAKE_TEXT)
+      text = got.text // 1.18.0: every active prompt, ONE message; read from the store at the send (1.20.0: and the global ones)
       if (text === undefined) return // every prompt is paused: a wake sends nothing (the list says so)
       // the read took time: a wake of an ended session, or one turned off meanwhile, sends nothing (the session id captured at the claim)
       if ((await $.session.id()) !== sid || (await read($, wake)) === null || gen !== activityGen) {
         text = undefined
         return
       }
+      if (got.isGlobalRefused) say($, GLOBAL_SKIPPED_NOTE) // 1.20.0: the session's own prompts were sent; the global ones could not be read
       mine.sid = sid
       mine.text = text
       markWakeInFlight(sid, text) // the transcript line may be there while the hook waits; stored only once the prompt is accepted

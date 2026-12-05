@@ -40,11 +40,15 @@ export async function readGlobal($: EngineInterface): Promise<StoredGlobalPrompt
   return globalOf(await bounded($, $.store.get(GLOBAL_KEY), 'the store'))
 }
 
-/** The message a wake sends: the session's list and the global prompts joined; a refused read of the global key skips the global prompts (never guessed). Rejects when the session's list cannot be read. */
-export async function readWakeText($: EngineInterface, sid: string, defaultText: string): Promise<string | undefined> {
+/** The message a wake sends: the session's list and the global prompts joined; a refused read of the global key skips the global prompts (never guessed) and says so in `isGlobalRefused`. Rejects when the session's list cannot be read. */
+export async function readWakeText($: EngineInterface, sid: string, defaultText: string): Promise<{ text: string | undefined; isGlobalRefused: boolean }> {
   const own = await readPrompts($, sid)
-  const globals = await readGlobal($).then(x => x.items, (): GlobalPrompt[] => [])
-  return joinedText(own, defaultText, globals)
+  let isGlobalRefused = false
+  const globals = await readGlobal($).then(x => x.items, (): GlobalPrompt[] => {
+    isGlobalRefused = true
+    return []
+  })
+  return { text: joinedText(own, defaultText, globals), isGlobalRefused }
 }
 
 // --- the changes of the global list: each says what to write and how to see it in what was read back ---
@@ -55,7 +59,10 @@ export type GlobalSaved = { saved: StoredGlobalPrompts; id?: number } | { note: 
 
 const unchanged = (g: StoredGlobalPrompts): GlobalOutcome => ({ next: g, isIn: () => true })
 
+/** A prompt with exactly this text already there (a retry after a half-done move, whose first write landed) is reused: nothing is added. */
 export const globalAdd = (g: StoredGlobalPrompts, text: string): GlobalOutcome => {
+  const same = g.items.find(x => x.text === text)
+  if (same !== undefined) return { next: g, isIn: () => true, id: same.id }
   if (g.items.length >= WAKE_GLOBAL_LIMIT) return { note: GLOBAL_FULL }
   const note = promptRefusal(text, g.items.length, false)
   if (note !== undefined) return { note }
@@ -98,7 +105,7 @@ export async function changeGlobal($: EngineInterface, hold: (write: Promise<unk
     const current = await readGlobal($)
     const outcome = change(current)
     if ('note' in outcome) return outcome
-    if (outcome.next === current) return { saved: current }
+    if (outcome.next === current) return { saved: current, id: outcome.id }
     const write = $.store.set(GLOBAL_KEY, outcome.next)
     try {
       await bounded($, write, 'the store')
