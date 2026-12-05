@@ -12,11 +12,12 @@
   (The owner, 2026-12-05, asks 1-3 of five; merges allowed, questions to the consultants.)
   (coai plan round 1, 2026-12-05: the no-target outcome and the MO6b tests added; the copy-proof finding rejected, C1 checks the
   1.6.0 tag for versions above 1.6.0.)
-  (Review fixes, 2026-12-05, the one allowed design change: a manual-flag read that FAILS excludes the key from automatic choice (fail
+  (Review fixes, rounds 1 and 2, 2026-12-05, the one allowed design change: a manual-flag read that FAILS excludes the key from automatic choice (fail
   closed; before, fail open); the filter moves into `nextKey` and `hasKeyWithRoom` (one road in, held by `tools/manual-only-scan.test.mjs`);
   a forced relogin's place is adopted by the new process (a live entry of another process on the same key; a key login with no entry is
   counted over the cap), the reacquire cap is counted over the automatic keys, the limit retry's `moved` branch checks the flag, the flags
-  are read together.)
+  are read together. Round 2: the scan reads whole-file text (calls split over lines or spaced), a flag file or store value of any shape but
+  `{"manual":true}` / `true` throws (fail closed), the list reads the flags together.)
 
 ## Owner's asks (2026-12-05)
 

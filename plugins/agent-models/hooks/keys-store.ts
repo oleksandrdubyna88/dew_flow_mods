@@ -209,9 +209,14 @@ export async function clearProbing($: EngineInterface, f: Folder, label: string)
   await removeShared($, probingPath(f, label)).catch(() => undefined)
 }
 
-/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. Rejects on a read error (a missing file is `false`). */
+/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. Rejects on a read error and on a value or file of any other shape (a missing one is `false`). */
 export async function getManual($: EngineInterface, f: Folder, label: string): Promise<boolean> {
-  if (f.kind === 'personal') return (await $.store.get(STORE.manual + label)) === true
+  if (f.kind === 'personal') {
+    const v = await $.store.get(STORE.manual + label)
+    if (v === undefined) return false
+    if (v === true) return true
+    throw new Error(`the manual only flag of ${label} is not a flag`) // any other value: unknown, so the key stays out
+  }
   if (!isFileLabel(label)) return false
   let text: string
   try {
@@ -221,7 +226,8 @@ export async function getManual($: EngineInterface, f: Folder, label: string): P
     throw error // a real read error is not "not flagged": the caller decides (the automatic choice treats it as flagged)
   }
   const v = JSON.parse(text) as unknown // a broken file throws too (a write is atomic, so a broken one is a real fault)
-  return typeof v === 'object' && v !== null && (v as { manual?: unknown }).manual === true
+  if (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).join() === 'manual' && (v as { manual?: unknown }).manual === true) return true
+  throw new Error(`the manual only file of ${label} is not {"manual":true}`) // exactly the shape setManual writes; anything else is unknown, so the key stays out
 }
 
 export async function setManual($: EngineInterface, f: Folder, label: string, isOn: boolean): Promise<void> {

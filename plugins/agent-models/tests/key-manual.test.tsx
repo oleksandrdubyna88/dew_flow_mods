@@ -376,3 +376,54 @@ test('MO9d a key login that has no entry to adopt (a relogin from a session with
   expect(sessionEntry(w)).toMatchObject({ key: 'k1', pid: 4242 })
   expect(await liveCounts($, personal, 'another')).toEqual({ k1: 4 })
 })
+
+test('MO13 only {"manual":true} is a flag: any other shape of the file, or of the store value, throws (the key is then kept out), and a missing one is not a flag', async () => {
+  const s = worldOf()
+  useShared(s)
+  const $s = await fresh(s)
+  const shared = await folderOf($s)
+  const file = `${SHARED_DIR}/state/manual.k1.json`
+  s.files.set(file, '{"manual":true}')
+  expect(await getManual($s, shared, 'k1')).toBe(true)
+  for (const text of ['{}', '{"manual":"true"}', '{"manual":false}', '{"manual":true,"x":1}', '[]', 'null', 'true', '', '{"manual":']) {
+    s.files.set(file, text)
+    await expect(getManual($s, shared, 'k1')).rejects.toThrow()
+  }
+  s.files.delete(file)
+  expect(await getManual($s, shared, 'k1')).toBe(false)
+
+  const p = worldOf()
+  const $p = await fresh(p)
+  expect(await getManual($p, personal, 'k1')).toBe(false) // absent
+  p.store.set('keys/manual/k1', true)
+  expect(await getManual($p, personal, 'k1')).toBe(true)
+  for (const value of ['yes', false, 1, 'true', {}, null]) {
+    p.store.set('keys/manual/k1', value)
+    await expect(getManual($p, personal, 'k1')).rejects.toThrow()
+  }
+  // an odd value keeps the key out of an automatic choice, and the toggle can clear it
+  p.store.set('keys/manual/k1', 'yes')
+  reading(p, 'k1', 10)
+  outReading(p, 'k4', 'tok-four')
+  expect(await moveTarget($p, '', false)).toHaveProperty('none')
+  await toggleManual($p, 'k1')
+  expect(p.store.has('keys/manual/k1')).toBe(false)
+})
+
+test('MO14 the list reads the flags together, not one key after another', async () => {
+  const w = worldOf()
+  const $ = await fresh(w)
+  let open = 0
+  let most = 0
+  const get = $.store.get.bind($.store)
+  ;($.store as { get: unknown }).get = async (key: string) => {
+    if (!key.startsWith('keys/manual/')) return get(key)
+    open += 1
+    most = Math.max(most, open)
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    open -= 1
+    return get(key)
+  }
+  await refreshKeys($)
+  expect(most).toBe(2) // both keys of the file at once
+})

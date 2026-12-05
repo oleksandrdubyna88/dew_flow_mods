@@ -46,9 +46,10 @@ export async function refreshKeys($: EngineInterface, isOpening = false): Promis
     const readingsNow: Record<string, Reading | undefined> = {}
     for (const k of file.keys) readingsNow[k.label] = await readingOf($, k.label)
     const cap = capOf({ keys: file.keys, readings: readingsNow, counts, now, exclude: baseExclude(f, file.keys) })
+    const manual = await Promise.all(file.keys.map(k => getManual($, f, k.label).catch(() => true))) // together; a flag that cannot be read keeps the key out of automatic choices: shown as on
     const stale: Key[] = []
     const rows: KeyRowView[] = []
-    for (const k of file.keys) {
+    for (const [i, k] of file.keys.entries()) {
       const r = readingsNow[k.label]
       const hash = tokenHash(k.token)
       const out = isOut(r, now, hash)
@@ -65,7 +66,7 @@ export async function refreshKeys($: EngineInterface, isOpening = false): Promis
         count: count + (inUse === k.label ? 1 : 0),
         isDim: state !== 'ok',
         state,
-        isManual: await getManual($, f, k.label).catch(() => true), // a flag that cannot be read keeps the key out of automatic choices: shown as on
+        isManual: manual[i] === true,
         ...(state === 'bad' ? { reason: BAD_LABEL } : state === 'out' ? { reason: readingText(r, now, hash) } : state === 'full' ? { reason: fullText(cap) } : {}),
         cap,
         isCurrent: mode.pick === k.label || (mode.auto && inUse === k.label),
@@ -102,7 +103,7 @@ export async function toggleManual($: EngineInterface, label: string): Promise<v
   try {
     const f = await folderNow($)
     if (f.kind === 'shared' && !isFileLabel(label)) return await setKeysNote($, `${label}: ${BAD_LABEL}`)
-    await setManual($, f, label, !(await getManual($, f, label)))
+    await setManual($, f, label, !(await getManual($, f, label).catch(() => true))) // an unreadable flag counts as set: the press clears it
     await refreshKeys($)
   } catch (error) {
     await setKeysNote($, `manual only: ${reasonLine(error)}`)
