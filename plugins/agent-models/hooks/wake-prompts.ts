@@ -32,15 +32,15 @@ const isPrompt = (x: unknown): x is WakePrompt => {
 
 const isState = (x: unknown): x is GlobalState => {
   if (typeof x !== 'object' || x === null) return false
-  const { isPaused, at } = x as { isPaused?: unknown; at?: unknown }
-  return typeof isPaused === 'boolean' && typeof at === 'number' && Number.isFinite(at) && at >= 0
+  const { isPaused, rev } = x as { isPaused?: unknown; rev?: unknown }
+  return typeof isPaused === 'boolean' && Number.isSafeInteger(rev) && (rev as number) >= 0
 }
 
-/** The session's own states of global prompts (1.20.0), validated: a missing or broken value is an empty map; an entry that is no `{ isPaused, at }` under a positive integer id is dropped. */
+/** The session's own states of global prompts (1.20.0), validated: a missing or broken value is an empty map; an entry that is no `{ isPaused, rev }` under a positive integer id is dropped. */
 export const statesOf = (value: unknown): Record<string, GlobalState> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
   const kept = Object.entries(value).filter(([id, x]) => /^[1-9]\d{0,14}$/.test(id) && isState(x))
-  return Object.fromEntries(kept.map(([id, x]) => [id, { isPaused: (x as GlobalState).isPaused, at: (x as GlobalState).at }]))
+  return Object.fromEntries(kept.map(([id, x]) => [id, { isPaused: (x as GlobalState).isPaused, rev: (x as GlobalState).rev }]))
 }
 
 /**
@@ -78,12 +78,13 @@ export const movePrompt = <T extends { id: number }>(items: readonly T[], id: nu
 }
 
 /**
- * Whether a global prompt is active in the session whose own states are `states` (1.20.0): its state counts only when it is LATER than the
- * prompt's `onForAllAt`, and then says it; otherwise (no state, or an older one) the prompt is active when `onForAllAt` is above 0.
+ * Whether a global prompt is active in the session whose own states are `states` (1.20.0): its state counts only while its `rev` is not below the
+ * prompt's `onRev`, and then says it; otherwise (no state, or one older than the last `on in all sessions`) the prompt is active when `onRev` is above 0.
+ * No clock is in this rule.
  */
 export const isGlobalActive = (g: GlobalPrompt, states: Record<string, GlobalState> | undefined): boolean => {
   const own = states?.[String(g.id)]
-  return own !== undefined && own.at > g.onForAllAt ? !own.isPaused : g.onForAllAt > 0
+  return own !== undefined && own.rev >= g.onRev ? !own.isPaused : g.onRev > 0
 }
 
 /** The texts a wake sends now, in order: the default (unless paused), the active prompts of the person, then the active global ones; each distinct text once, at its first place. */

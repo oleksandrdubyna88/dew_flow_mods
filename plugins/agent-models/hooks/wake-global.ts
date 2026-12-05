@@ -1,7 +1,7 @@
 // The global wake prompts (1.20.0, todo/PLAN_agent_models_1_20_0.md): a prompt that every session of this OS user has in its `wake ▾` list. They live
 // in `$.store` under ONE key, `wake/global` (`$.store` belongs to one OS user, so "all sessions on the PC" is every session of this user). A session's
-// own pause state of a global prompt is `global: { [id]: { isPaused, at } }` in its own list (hooks/wake-prompts.ts); `on in all sessions` is a version
-// mark (`onForAllAt`) on the prompt, so no other session's key is rewritten. `$.store` has no compare-and-set, so a write of `wake/global` is READ
+// own pause state of a global prompt is `global: { [id]: { isPaused, rev } }` in its own list (hooks/wake-prompts.ts); `on in all sessions` is a revision
+// counter (`onRev`) on the prompt, so no other session's key is rewritten. `$.store` has no compare-and-set, so a write of `wake/global` is READ
 // BACK and, when another session's write took the change away, redone once on the new value. A broken value reads as empty (as a session list does).
 // Nothing here throws out of a hook; every function that takes `$` is a function declaration; updates are immutable.
 import type { EngineInterface } from 'claude-code'
@@ -21,8 +21,8 @@ const isPositive = (x: unknown): x is number => Number.isSafeInteger(x) && (x as
 
 const isGlobalItem = (x: unknown): x is GlobalPrompt => {
   if (typeof x !== 'object' || x === null) return false
-  const { id, text, onForAllAt } = x as { id?: unknown; text?: unknown; onForAllAt?: unknown }
-  return isPositive(id) && typeof text === 'string' && text.trim() !== '' && text.length <= WAKE_PROMPT_CHARS && Number.isSafeInteger(onForAllAt) && (onForAllAt as number) >= 0
+  const { id, text, onRev } = x as { id?: unknown; text?: unknown; onRev?: unknown }
+  return isPositive(id) && typeof text === 'string' && text.trim() !== '' && text.length <= WAKE_PROMPT_CHARS && Number.isSafeInteger(onRev) && (onRev as number) >= 0
 }
 
 /** A stored value as the global list, validated at the boundary: a missing or broken value (or any item that breaks a rule of the list) is empty, as a whole. `nextId` is never below a stored id + 1. */
@@ -31,7 +31,7 @@ export const globalOf = (value: unknown): StoredGlobalPrompts => {
   const { items, nextId } = value as { items?: unknown; nextId?: unknown }
   if (!Array.isArray(items) || items.length > WAKE_GLOBAL_LIMIT || !items.every(isGlobalItem) || !isPositive(nextId)) return NO_GLOBAL
   if (new Set(items.map(x => x.id)).size !== items.length) return NO_GLOBAL
-  const kept = items.map(x => ({ id: x.id, text: x.text, onForAllAt: x.onForAllAt }))
+  const kept = items.map(x => ({ id: x.id, text: x.text, onRev: x.onRev }))
   return { items: kept, nextId: Math.max(nextId, ...kept.map(x => x.id + 1)) }
 }
 
@@ -60,7 +60,7 @@ export const globalAdd = (g: StoredGlobalPrompts, text: string): GlobalOutcome =
   const note = promptRefusal(text, g.items.length, false)
   if (note !== undefined) return { note }
   const id = g.nextId
-  return { next: { items: [...g.items, { id, text, onForAllAt: 0 }], nextId: id + 1 }, isIn: b => b.items.some(x => x.id === id && x.text === text), id }
+  return { next: { items: [...g.items, { id, text, onRev: 0 }], nextId: id + 1 }, isIn: b => b.items.some(x => x.id === id && x.text === text), id }
 }
 
 export const globalEdit = (g: StoredGlobalPrompts, id: number, text: string): GlobalOutcome => {
@@ -82,9 +82,11 @@ export const globalMove = (g: StoredGlobalPrompts, id: number, by: -1 | 1): Glob
   return { next: { ...g, items }, isIn: b => place(b, other.id) === -1 || place(b, id) === -1 || (by === -1 ? place(b, id) < place(b, other.id) : place(b, id) > place(b, other.id)) }
 }
 
-/** `on in all sessions`: the prompt's version mark is `at` (ms), so every session's older state stops counting. */
-export const globalOn = (g: StoredGlobalPrompts, id: number, at: number): GlobalOutcome =>
-  g.items.some(x => x.id === id) ? { next: { ...g, items: g.items.map(x => (x.id === id ? { ...x, onForAllAt: at } : x)) }, isIn: b => b.items.every(x => x.id !== id || x.onForAllAt >= at) } : unchanged(g)
+/** `on in all sessions`: the prompt's revision goes up by one, so every session's older state stops counting (and no clock is read). */
+export const globalOn = (g: StoredGlobalPrompts, id: number): GlobalOutcome => {
+  const rev = (g.items.find(x => x.id === id)?.onRev ?? -1) + 1
+  return rev === 0 ? unchanged(g) : { next: { ...g, items: g.items.map(x => (x.id === id ? { ...x, onRev: rev } : x)) }, isIn: b => b.items.every(x => x.id !== id || x.onRev >= rev) }
+}
 
 /**
  * One change of `wake/global`: read fresh, change, write, READ BACK. A read-back that lacks the change (another session wrote between our read and

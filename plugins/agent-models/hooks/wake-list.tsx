@@ -213,16 +213,41 @@ async function toggleWakeList($: EngineInterface, closeOthers: () => Promise<unk
   }
 }
 
-// The global prompts as the store has them now (another session may have changed them since the copy was read); a refused read leaves the copy. Never rejects.
+// The global prompts as the store has them now (another session may have changed them since the copy was read). A refused read keeps the old rows
+// and says so in the dim note. A write only when the prompts changed (a draw follows each write). Never rejects.
+const NOT_REREAD = 'Global prompts could not be read again: '
 async function refreshGlobals($: EngineInterface): Promise<void> {
   await enqueue(async () => {
     try {
       const { items } = await readGlobal($)
-      await update($, wakeList, t => (t.isOpen && typeof t.key === 'string' ? { ...t, globals: items } : t))
-    } catch {
-      // the copy stays
+      const isOld = (t: WakeList): boolean => JSON.stringify(t.globals) === JSON.stringify(items) && !(t.note?.startsWith(NOT_REREAD) ?? false)
+      await update($, wakeList, t => (!t.isOpen || typeof t.key !== 'string' || isOld(t) ? t : { ...t, globals: items, note: t.note?.startsWith(NOT_REREAD) ? undefined : t.note }))
+    } catch (error) {
+      const note = `${NOT_REREAD}${reasonLine(error, UNKNOWN)}; the global rows may be old`
+      await update($, wakeList, t => (t.isOpen && t.note !== note ? { ...t, note } : t)).catch(() => undefined)
     }
   })
+}
+
+const REREAD_MS = 2000
+let isTickReading = false // one re-read of the global prompts at a time
+let lastReadAt: number | undefined // the clock of the last re-read of a tick (the timers of the band may call the tick twice in one period)
+/** The 2 s tick (register.tsx): while the list is open, the global prompts are read again (other sessions change them), at most once every 2 s. Never rejects. */
+export async function tickWakeList($: EngineInterface): Promise<void> {
+  if (isTickReading) return
+  isTickReading = true
+  try {
+    const t = await read($, wakeList)
+    if (!t.isOpen || typeof t.key !== 'string') return
+    const now = await limitsClock($)
+    if (now !== null && lastReadAt !== undefined && now - lastReadAt < REREAD_MS && now >= lastReadAt) return
+    lastReadAt = now ?? undefined
+    await refreshGlobals($)
+  } catch {
+    // a refused state read: the next tick tries again
+  } finally {
+    isTickReading = false
+  }
 }
 
 // --- the flows (none rejects) ---
@@ -344,12 +369,10 @@ async function moveToGlobal($: EngineInterface, key: string, id: number): Promis
     async s => {
       const prompt = s.items.find(x => x.id === id)
       if (prompt === undefined) return { next: s }
-      const now = await limitsClock($)
-      if (now === null) return { note: notSaved('the clock did not answer') }
       const saved = await changeGlobal($, hold($), g => globalAdd(g, prompt.text))
       if ('note' in saved) return { note: saved.note }
       seen = saved.saved.items
-      const states = { ...liveStates(s.global, seen), [String(saved.id)]: { isPaused: prompt.isPaused, at: Math.max(now, 1) } }
+      const states = { ...liveStates(s.global, seen), [String(saved.id)]: { isPaused: prompt.isPaused, rev: 0 } }
       return { next: withStates({ ...s, items: s.items.filter(x => x.id !== id) }, states), view: { globals: seen } }
     },
     reason => ({ note: notSaved(reason), ...(seen === undefined ? {} : { globals: seen }) }),
@@ -368,7 +391,7 @@ async function makeLocal($: EngineInterface, key: string, id: number): Promise<v
       const prompt = items.find(x => x.id === id)
       if (prompt === undefined) return { note: GLOBAL_GONE, view: { globals: items } }
       moved = id
-      const states = Object.fromEntries(Object.entries(liveStates(s.global, items)).filter(([gid]) => gid !== String(id)))
+      const states = liveStates(s.global, items) // this session's state of the prompt STAYS: when the delete from wake/global fails, it still holds what the person chose (the entry goes once the prompt is gone)
       const local = { id: s.nextId, text: prompt.text, isPaused: !isGlobalActive(prompt, s.global) }
       return { next: withStates({ ...s, items: [...s.items, local], nextId: s.nextId + 1 }, states), view: { globals: items } }
     },
@@ -377,18 +400,16 @@ async function makeLocal($: EngineInterface, key: string, id: number): Promise<v
   if (isSaved && moved !== undefined) await changeGlobalList($, key, g => globalDelete(g, id))
 }
 
-// This session's pause/play of a global prompt: its own state, with the time it was set (never before the prompt's version mark, so it counts).
+// This session's pause/play of a global prompt: its own state, with the prompt's revision at that time (so it counts until the next `on in all sessions`).
 async function pauseGlobal($: EngineInterface, key: string, id: number): Promise<void> {
   await changePrompts(
     $,
     key,
     async s => {
-      const now = await limitsClock($)
-      if (now === null) return { note: notSaved('the clock did not answer') }
       const { items } = await readGlobal($)
       const prompt = items.find(x => x.id === id)
       if (prompt === undefined) return { note: GLOBAL_GONE, view: { globals: items } }
-      const state = { isPaused: isGlobalActive(prompt, s.global), at: Math.max(now, prompt.onForAllAt + 1) }
+      const state = { isPaused: isGlobalActive(prompt, s.global), rev: prompt.onRev }
       return { next: withStates(s, { ...liveStates(s.global, items), [String(id)]: state }), view: { globals: items } }
     },
     reason => ({ note: notSaved(reason) }),
@@ -405,9 +426,7 @@ async function actGlobal($: EngineInterface, drawn: string | null | undefined, a
   if (action === 'pause') return pauseGlobal($, key, id)
   if (action === 'local') return makeLocal($, key, id)
   if (action === 'on') {
-    const now = await limitsClock($)
-    if (now === null) await update($, wakeList, t => (t.key === key ? { ...t, note: notSaved('the clock did not answer'), menu: undefined } : t)).catch(() => undefined)
-    else await changeGlobalList($, key, g => globalOn(g, id, Math.max(now, 1)))
+    await changeGlobalList($, key, g => globalOn(g, id))
     return
   }
   if (action === 'edit') {

@@ -153,14 +153,14 @@ export type WakePrompt = { id: number; text: string; isPaused: boolean }
  */
 export type StoredWakePrompts = { items: WakePrompt[]; nextId: number; isDefaultPaused: boolean; global?: Record<string, GlobalState> }
 
-/** This session's own pause state of a global prompt (1.20.0): `at` is when it was set (ms); it counts only when later than the prompt's `onForAllAt`. */
-export type GlobalState = { isPaused: boolean; at: number }
+/** This session's own pause state of a global prompt (1.20.0): `rev` is the prompt's `onRev` when it was set; it counts only while `rev >= onRev` (no clock). */
+export type GlobalState = { isPaused: boolean; rev: number }
 
 /**
- * One global wake prompt (1.20.0): shared by every session of this OS user. `onForAllAt` is 0 until `on in all sessions` is pressed, then the
- * press's time in ms: a session whose own state (`GlobalState.at`) is not later than it sends the prompt.
+ * One global wake prompt (1.20.0): shared by every session of this OS user. `onRev` is a revision counter: 0 until `on in all sessions` is pressed,
+ * then it goes up by one at each press. A session's own state (`GlobalState.rev`) counts only while `rev >= onRev`.
  */
-export type GlobalPrompt = { id: number; text: string; onForAllAt: number }
+export type GlobalPrompt = { id: number; text: string; onRev: number }
 
 /** What `$.store` keeps under `wake/global` (1.20.0): the global prompts in the order a wake sends them and the id the next one gets. */
 export type StoredGlobalPrompts = { items: GlobalPrompt[]; nextId: number }

@@ -7,12 +7,12 @@ import { addPrompt, advance, dueNow, H, hasButton, hasText, mountBand, MIN, open
 import type { Ui, WakeWorld } from './wake-fixtures'
 
 // 1.20.0 (todo/PLAN_agent_models_1_20_0.md, GW1-GW11): a wake prompt can be made global: it then lives in `wake/global`, shared by every
-// session of this OS user. `on in all sessions` is a version mark (`onForAllAt`) on the global prompt, so no other session's key is
-// rewritten; a session's own pause state of a global prompt is `global: { [id]: { isPaused, at } }` in its list. A second session is a
+// session of this OS user. `on in all sessions` is a revision counter (`onRev`) on the global prompt, so no other session's key is
+// rewritten; a session's own pause state of a global prompt is `global: { [id]: { isPaused, rev } }` in its list. A second session is a
 // new session id on the same store (`startSession`). Every id and key below is read from the production functions or the store.
 
-type StoredGlobal = { items: { id: number; text: string; onForAllAt: number }[]; nextId: number }
-type StoredList = { items: { id: number; text: string; isPaused: boolean }[]; nextId: number; isDefaultPaused: boolean; global?: Record<string, { isPaused: boolean; at: number }> }
+type StoredGlobal = { items: { id: number; text: string; onRev: number }[]; nextId: number }
+type StoredList = { items: { id: number; text: string; isPaused: boolean }[]; nextId: number; isDefaultPaused: boolean; global?: Record<string, { isPaused: boolean; rev: number }> }
 
 const S1 = 'sess-w' // the session id the fixture's world starts with
 const S2 = 'sess-two'
@@ -80,12 +80,12 @@ test('GW1 a local prompt\'s global press moves it to wake/global and out of the 
   expect(await label(ui, `wake-global-${a}`), 'a local row has a global button').toBe('global')
   await press(ui, `wake-global-${a}`)
   const ga = globalId(w, 'alpha')
-  expect(globals(w)).toEqual({ items: [{ id: ga, text: 'alpha', onForAllAt: 0 }], nextId: ga + 1 })
+  expect(globals(w)).toEqual({ items: [{ id: ga, text: 'alpha', onRev: 0 }], nextId: ga + 1 })
   expect(listOf(w, S1)?.items.map(x => x.text), 'removed from the session list').toEqual(['beta'])
-  expect(stateOf(w, S1, ga), 'this session keeps the state (active) from now on').toEqual({ isPaused: false, at: w.clk.now })
+  expect(stateOf(w, S1, ga), 'this session keeps the state (active) from now on').toEqual({ isPaused: false, rev: 0 })
   await press(ui, `wake-global-${b}`)
   const gb = globalId(w, 'beta')
-  expect(stateOf(w, S1, gb)).toEqual({ isPaused: true, at: w.clk.now })
+  expect(stateOf(w, S1, gb)).toEqual({ isPaused: true, rev: 0 })
   expect(listOf(w, S1)?.items).toEqual([])
   expect(await hasButton(ui, `wake-global-${a}`), 'the local row is gone').toBe(false)
   expect(await label(ui, `wake-gmenu-${ga}`)).toBe('global ▾')
@@ -109,8 +109,8 @@ test('GW2 a second session shows the global prompt paused and does not send it; 
   expect(w.sent.map(s => s.text), 'the second session sends the default alone').toEqual([TEXT])
   await press(ui, `wake-gpause-${ga}`)
   expect(await label(ui, `wake-gpause-${ga}`)).toBe('⏸')
-  expect(stateOf(w, S2, ga)).toEqual({ isPaused: false, at: w.clk.now })
-  expect(globals(w)?.items.find(x => x.id === ga)?.onForAllAt, 'a play is this session\'s only').toBe(0)
+  expect(stateOf(w, S2, ga)).toEqual({ isPaused: false, rev: 0 })
+  expect(globals(w)?.items.find(x => x.id === ga)?.onRev, 'a play is this session\'s only').toBe(0)
   expect(await nextWake(w)).toBe(`${TEXT}\n\nalpha`)
   await ui.unmount()
   const third = await enter($, w, S3)
@@ -136,7 +136,7 @@ test('GW3 on in all sessions makes it active in every session (older pauses no l
   await press(one, `wake-gmenu-${gb}`)
   expect(await hasButton(one, `wake-gon-${gb}`)).toBe(true)
   await press(one, `wake-gon-${gb}`)
-  expect(globals(w)?.items.find(x => x.id === gb)?.onForAllAt, 'the press\'s time').toBe(w.clk.now)
+  expect(globals(w)?.items.find(x => x.id === gb)?.onRev, 'the revision went up by one').toBe(1)
   expect(await hasButton(one, `wake-gon-${gb}`), 'the drop-down closed').toBe(false)
   expect(await nextWake(w)).toBe(`${TEXT}\n\nalpha\n\nbeta`)
   await one.unmount()
@@ -172,7 +172,6 @@ test('GW4 make local moves it back into this session\'s list (state kept) and re
   await press(first, `wake-glocal-${gb}`)
   expect(globalTexts(w), 'removed from wake/global').toEqual([])
   expect(listOf(w, S1)?.items.map(x => ({ text: x.text, isPaused: x.isPaused })), 'back in the list, state kept').toEqual([{ text: 'alpha', isPaused: false }, { text: 'beta', isPaused: true }])
-  expect(listOf(w, S1)?.global ?? {}, 'its entries are dropped').toEqual({})
   expect(await hasButton(first, `wake-glocal-${ga}`)).toBe(false)
   expect(await hasButton(first, `wake-global-${localId(w, S1, 'alpha')}`), 'a local row again').toBe(true)
   expect(await nextWake(w)).toBe(`${TEXT}\n\nalpha`)
@@ -249,21 +248,21 @@ test('GW6 a wake sends the default, the active local prompts, then the active gl
 
 test('GW7 a broken wake/global reads as empty; an old session value has no global map; an unknown global id is ignored; a refused read sends the own texts', async ($, on) => {
   const w = await wakeWorld($, on, { isDefaultOn: true })
-  const good = { items: [{ id: 1, text: 'shared', onForAllAt: 5 }], nextId: 2 }
+  const good = { items: [{ id: 1, text: 'shared', onRev: 5 }], nextId: 2 }
   const oldList = { items: [{ id: 1, text: 'mine', isPaused: false }], nextId: 2, isDefaultPaused: false } // the 1.19 shape: no `global`
   const bad: [string, unknown][] = [
     ['a string', 'text'],
     ['items that is no array', { items: 'x', nextId: 1 }],
-    ['an empty text', { items: [{ id: 1, text: '', onForAllAt: 0 }], nextId: 2 }],
-    ['a duplicate id', { items: [{ id: 1, text: 'a', onForAllAt: 0 }, { id: 1, text: 'b', onForAllAt: 0 }], nextId: 2 }],
-    ['a negative onForAllAt', { items: [{ id: 1, text: 'a', onForAllAt: -1 }], nextId: 2 }],
-    ['no onForAllAt', { items: [{ id: 1, text: 'a' }], nextId: 2 }],
+    ['an empty text', { items: [{ id: 1, text: '', onRev: 0 }], nextId: 2 }],
+    ['a duplicate id', { items: [{ id: 1, text: 'a', onRev: 0 }, { id: 1, text: 'b', onRev: 0 }], nextId: 2 }],
+    ['a negative onRev', { items: [{ id: 1, text: 'a', onRev: -1 }], nextId: 2 }],
+    ['no onRev', { items: [{ id: 1, text: 'a' }], nextId: 2 }],
     ['nextId 0', { items: [], nextId: 0 }],
-    ['over the limit', { items: Array.from({ length: WAKE_GLOBAL_LIMIT + 1 }, (_, i) => ({ id: i + 1, text: `p${i}`, onForAllAt: 0 })), nextId: 99 }],
+    ['over the limit', { items: Array.from({ length: WAKE_GLOBAL_LIMIT + 1 }, (_, i) => ({ id: i + 1, text: `p${i}`, onRev: 0 })), nextId: 99 }],
   ]
   w.store.set(promptsKey(S1), oldList)
   expect(promptsOf(oldList).global ?? {}, 'an old value reads as an empty map').toEqual({})
-  expect(promptsOf({ ...oldList, global: { '3': { isPaused: true, at: 7 }, x: { isPaused: true, at: 7 }, '4': { isPaused: 'no', at: 7 } } }).global, 'only a well-formed entry is kept').toEqual({ '3': { isPaused: true, at: 7 } })
+  expect(promptsOf({ ...oldList, global: { '3': { isPaused: true, rev: 7 }, x: { isPaused: true, rev: 7 }, '4': { isPaused: 'no', rev: 7 } } }).global, 'only a well-formed entry is kept').toEqual({ '3': { isPaused: true, rev: 7 } })
   for (const [name, value] of bad) {
     w.store.set(GLOBAL_KEY, value)
     await startSession($, w, S1)
@@ -274,13 +273,13 @@ test('GW7 a broken wake/global reads as empty; an old session value has no globa
     await advance(w, 2_000)
     expect(await nextWake(w), `${name}: the default alone`).toBe(`${TEXT}\n\nmine`)
   }
-  // a good value: active (onForAllAt > 0) in a session whose old value has no map
+  // a good value: active (onRev > 0) in a session whose old value has no map
   w.store.set(GLOBAL_KEY, good)
   await startSession($, w, S1)
   await advance(w, 2_000)
   expect(await nextWake(w)).toBe(`${TEXT}\n\nmine\n\nshared`)
   // an entry for an id that is no global prompt is ignored
-  w.store.set(promptsKey(S1), { ...oldList, global: { '99': { isPaused: false, at: 10 ** 15 } } })
+  w.store.set(promptsKey(S1), { ...oldList, global: { '99': { isPaused: false, rev: 10 ** 15 } } })
   await startSession($, w, S1)
   await advance(w, 2_000)
   expect(await nextWake(w)).toBe(`${TEXT}\n\nmine\n\nshared`)
@@ -293,7 +292,7 @@ test('GW7 a broken wake/global reads as empty; an old session value has no globa
   await openList(ui)
   w.store.set(GLOBAL_KEY, bad[0]?.[1])
   await press(ui, `wake-global-${localId(w, S1, 'mine')}`)
-  expect(globals(w)).toEqual({ items: [{ id: 1, text: 'mine', onForAllAt: 0 }], nextId: 2 })
+  expect(globals(w)).toEqual({ items: [{ id: 1, text: 'mine', onRev: 0 }], nextId: 2 })
   await ui.unmount()
 })
 
@@ -317,7 +316,7 @@ test('GW8 global ▾ opens the drop-down under its row and a second press closes
   await press(ui, `wake-gpause-${ga}`)
   expect(await hasButton(ui, `wake-gon-${gb}`), 'any other button closes it').toBe(false)
   // the limit
-  w.store.set(GLOBAL_KEY, { items: Array.from({ length: WAKE_GLOBAL_LIMIT }, (_, i) => ({ id: i + 1, text: `g${i}`, onForAllAt: 0 })), nextId: WAKE_GLOBAL_LIMIT + 1 })
+  w.store.set(GLOBAL_KEY, { items: Array.from({ length: WAKE_GLOBAL_LIMIT }, (_, i) => ({ id: i + 1, text: `g${i}`, onRev: 0 })), nextId: WAKE_GLOBAL_LIMIT + 1 })
   await addPrompt(ui, 'one more')
   const before = JSON.stringify(w.store.get(GLOBAL_KEY))
   await ui.unmount()
@@ -401,7 +400,7 @@ test('GW10 a move whose second write fails leaves the prompt in both keys and th
   await ui.unmount()
   // make local with a full local list is refused before any write
   w.store.set(promptsKey(S1), { items: Array.from({ length: WAKE_PROMPT_LIMIT }, (_, i) => ({ id: i + 1, text: `p${i}`, isPaused: false })), nextId: WAKE_PROMPT_LIMIT + 1, isDefaultPaused: false })
-  w.store.set(GLOBAL_KEY, { items: [{ id: 7, text: 'shared', onForAllAt: 1 }], nextId: 8 })
+  w.store.set(GLOBAL_KEY, { items: [{ id: 7, text: 'shared', onRev: 1 }], nextId: 8 })
   await startSession($, w, S1)
   const full = await mountBand($)
   await openList(full)
@@ -420,7 +419,7 @@ test('GW11 a write of wake/global that another session\'s write overtook is redo
   await openList(ui)
   await addPrompt(ui, 'alpha')
   const la = localId(w, S1, 'alpha')
-  const other = { items: [{ id: 1, text: 'from another session', onForAllAt: 0 }], nextId: 2 }
+  const other = { items: [{ id: 1, text: 'from another session', onRev: 0 }], nextId: 2 }
   // the read-back (the second read of the key) finds another session's value that lacks our prompt
   let reads = 0
   w.onGet = key => {
@@ -435,7 +434,7 @@ test('GW11 a write of wake/global that another session\'s write overtook is redo
   expect(ga, 'the id of the redo, on the new value').toBe(2)
   expect(globals(w)?.nextId).toBe(3)
   expect(listOf(w, S1)?.items, 'removed from the list after the confirmed write').toEqual([])
-  expect(stateOf(w, S1, ga)).toEqual({ isPaused: false, at: w.clk.now })
+  expect(stateOf(w, S1, ga)).toEqual({ isPaused: false, rev: 0 })
   // lost again after the redo: nothing moves
   await press(ui, `wake-gmenu-${ga}`)
   await press(ui, `wake-glocal-${ga}`)
@@ -451,5 +450,87 @@ test('GW11 a write of wake/global that another session\'s write overtook is redo
   w.onGet = undefined
   expect(await hasText(ui, GLOBAL_CONFLICT)).toBe(true)
   expect(listOf(w, S1)?.items.map(x => x.text), 'still local').toEqual(['alpha'])
+  await ui.unmount()
+})
+
+// --- the code review round 1 of 1.20.0 (A-D of the coordinator's list) ---
+
+test('GW10b make local keeps this session\'s state of the global prompt in its first write: a failed second write does not turn a paused prompt on', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await mountBand($)
+  await openList(ui)
+  await addPrompt(ui, 'alpha')
+  await press(ui, `wake-global-${localId(w, S1, 'alpha')}`)
+  const ga = globalId(w, 'alpha')
+  await press(ui, `wake-gmenu-${ga}`)
+  await press(ui, `wake-gon-${ga}`) // on in all sessions (onRev 1)
+  await press(ui, `wake-gpause-${ga}`) // paused in THIS session
+  expect(stateOf(w, S1, ga)).toEqual({ isPaused: true, rev: 1 })
+  await press(ui, `wake-gmenu-${ga}`)
+  w.onSet = key => (key === GLOBAL_KEY ? { deny: 'the second write failed' } : undefined)
+  await press(ui, `wake-glocal-${ga}`)
+  w.onSet = undefined
+  expect(globalTexts(w), 'the delete from wake/global failed: it is in both places').toEqual(['alpha'])
+  expect(stateOf(w, S1, ga), 'the state of the global prompt was not dropped by the first write').toEqual({ isPaused: true, rev: 1 })
+  expect(await label(ui, `wake-gpause-${ga}`), 'the global row still shows it paused').toBe('▶')
+  expect(await nextWake(w), 'a prompt the person paused is not sent').toBe(TEXT)
+  await ui.unmount()
+})
+
+test('GW12 no clock in the rule: a pause and then on in all sessions in the same ms is active; on in all sessions and then a pause with the clock moved back is paused', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await twoGlobals($, w) // alpha active, beta paused here
+  const ga = globalId(w, 'alpha')
+  await press(ui, `wake-gpause-${ga}`) // paused
+  expect(stateOf(w, S1, ga)).toEqual({ isPaused: true, rev: 0 })
+  await press(ui, `wake-gmenu-${ga}`)
+  await press(ui, `wake-gon-${ga}`) // the same ms: the clock did not move
+  expect(globals(w)?.items.find(x => x.id === ga)?.onRev).toBe(1)
+  expect(await label(ui, `wake-gpause-${ga}`), 'the older pause no longer counts').toBe('⏸')
+  expect(await nextWake(w)).toBe(`${TEXT}\n\nalpha`)
+  w.clk.now -= 10_000 // the clock moved back
+  await press(ui, `wake-gpause-${ga}`)
+  w.clk.now += 10_000
+  expect(stateOf(w, S1, ga)).toEqual({ isPaused: true, rev: 1 })
+  expect(await label(ui, `wake-gpause-${ga}`), 'the newer pause counts').toBe('▶')
+  expect(await nextWake(w)).toBe(TEXT)
+  await ui.unmount()
+})
+
+test('GW13 a failed re-read of wake/global when the list opens keeps the old rows and says so in the dim note', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const ui = await twoGlobals($, w)
+  const ga = globalId(w, 'alpha')
+  await press(ui, 'wake') // closed
+  w.onGet = key => (key === GLOBAL_KEY ? { deny: 'the store is unreadable' } : undefined)
+  await press(ui, 'wake') // opened: the re-read is refused
+  w.onGet = undefined
+  expect(await hasText(ui, /Global prompts could not be read again: .*unreadable.*; the global rows may be old/)).toBe(true)
+  expect(await hasButton(ui, `wake-gmenu-${ga}`), 'the old rows stay').toBe(true)
+  await ui.unmount()
+})
+
+test('GW14 an open list sees another session\'s global changes after a tick, without reopening, and reads at most once per tick', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const first = await twoGlobals($, w)
+  const ga = globalId(w, 'alpha')
+  await first.unmount()
+  const ui = await enter($, w, S2)
+  expect(await label(ui, `wake-gpause-${ga}`)).toBe('▶')
+  await advance(w, 2_000) // the wake arms itself (its own read of the key, told once)
+  const stored = globals(w) as StoredGlobal
+  // another session presses `on in all sessions` and adds a prompt (the store is written as that session would)
+  w.store.set(GLOBAL_KEY, { items: [...stored.items.map(x => (x.id === ga ? { ...x, onRev: x.onRev + 1 } : x)), { id: stored.nextId, text: 'gamma', onRev: 0 }], nextId: stored.nextId + 1 })
+  let reads = 0
+  w.onGet = key => {
+    if (key === GLOBAL_KEY) reads += 1
+    return undefined
+  }
+  await advance(w, 2_000)
+  await ui.redraw()
+  w.onGet = undefined
+  expect(reads, 'one read of the key per tick').toBe(1)
+  expect(await label(ui, `wake-gpause-${ga}`), 'active now, without reopening').toBe('⏸')
+  expect(await hasText(ui, 'global · gamma')).toBe(true)
   await ui.unmount()
 })
