@@ -173,7 +173,9 @@ export type WakeList = {
 export type KeyWindow = { left: number; resetsAt?: number }
 /** A key's reading as numbers (1.11.1), drawn in the limits line's colors: the two windows' `left` and resets, or an out. */
 export type KeyReadingView = { fiveHour?: KeyWindow; week?: KeyWindow; others?: { name: string; left: number }[]; out?: { reason: 'rate_limit' | 'auth'; until?: number } }
-export type KeyRowView = { label: string; account: string; text: string; reading?: KeyReadingView; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean; cap?: number } // 1.14.0: cap the n of `count/n` (3, or 6 while no key has room)
+/** 1.17.0: `out` used up (grey), `full` every place taken (grey-blue), `bad` a label the shared folder cannot hold (grey). */
+export type KeyRowState = 'ok' | 'out' | 'full' | 'bad'
+export type KeyRowView = { label: string; account: string; text: string; reading?: KeyReadingView; count: number; isDim: boolean; reason?: string; isCurrent: boolean; isProbing: boolean; cap?: number; state?: KeyRowState; isManual?: boolean } // 1.14.0: cap the n of `count/n` (3, or 6 while no key has room); 1.17.0: state the row's one state (`isDim` is `state` other than ok), isManual the `manual only` flag
 
 /** 1.14.0: the keys folder in use (`shared`: /home/claude-keys) and why the shared one is not used. */
 export type KeysFolderView = { kind: 'shared' | 'personal'; dir: string; sharedReason?: string }

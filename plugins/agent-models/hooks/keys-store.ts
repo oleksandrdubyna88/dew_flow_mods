@@ -28,7 +28,7 @@ export const FOLDER_KEY = 'keys/folder'
 export const LEASE_MS = 3 * 60_000 // a session of another user or host is live while its `at` is this fresh; also a broken file
 const TEMP_MAX_MS = 10 * 60_000 // a temp file older than this is a crashed write: removed
 const CHECK_MS = 60_000 // the shared folder's usability is asked again after this
-const STORE = { session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/' } as const
+const STORE = { session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/', manual: 'keys/manual/' } as const
 
 /** A key label that may stand in a file name and that both starters read (1.16.1: `@` and `+` too, so an email can be a label).
  *  The same rule is written in bin/claude-run.sh and bin/claude-run.ps1. */
@@ -175,7 +175,7 @@ async function readJson($: EngineInterface, path: string): Promise<unknown> {
 }
 
 /** A state file's path for a label; never one outside state/ (a label that cannot stand in a file name rejects). */
-const labelPath = (f: Folder, kind: 'reading' | 'probing', label: string): string => {
+const labelPath = (f: Folder, kind: 'reading' | 'probing' | 'manual', label: string): string => {
   if (!isFileLabel(label)) throw new Error(`the label ${label} cannot stand in a file name`)
   return `${stateOf(f.dir)}/${kind}.${label}.json`
 }
@@ -207,6 +207,33 @@ export async function setProbing($: EngineInterface, f: Folder, label: string, n
 export async function clearProbing($: EngineInterface, f: Folder, label: string): Promise<void> {
   if (f.kind === 'personal') return $.store.delete(STORE.probing + label)
   await removeShared($, probingPath(f, label)).catch(() => undefined)
+}
+
+/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. Rejects on a read error and on a value or file of any other shape (a missing one is `false`). */
+export async function getManual($: EngineInterface, f: Folder, label: string): Promise<boolean> {
+  if (f.kind === 'personal') {
+    const v = await $.store.get(STORE.manual + label)
+    if (v === undefined) return false
+    if (v === true) return true
+    throw new Error(`the manual only flag of ${label} is not a flag`) // any other value: unknown, so the key stays out
+  }
+  if (!isFileLabel(label)) return false
+  let text: string
+  try {
+    text = String(await $.fs.read(labelPath(f, 'manual', label)))
+  } catch (error) {
+    if (/ENOENT|No such file|not find/i.test(String(error))) return false // no file: not flagged
+    throw error // a real read error is not "not flagged": the caller decides (the automatic choice treats it as flagged)
+  }
+  const v = JSON.parse(text) as unknown // a broken file throws too (a write is atomic, so a broken one is a real fault)
+  if (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).join() === 'manual' && (v as { manual?: unknown }).manual === true) return true
+  throw new Error(`the manual only file of ${label} is not {"manual":true}`) // exactly the shape setManual writes; anything else is unknown, so the key stays out
+}
+
+export async function setManual($: EngineInterface, f: Folder, label: string, isOn: boolean): Promise<void> {
+  if (f.kind === 'personal') return isOn ? $.store.set(STORE.manual + label, true) : $.store.delete(STORE.manual + label)
+  if (isOn) return writeShared($, labelPath(f, 'manual', label), JSON.stringify({ manual: true }))
+  await removeShared($, labelPath(f, 'manual', label))
 }
 
 export async function getSession($: EngineInterface, f: Folder, sid: string): Promise<unknown> {
@@ -306,6 +333,12 @@ async function liveness($: EngineInterface, f: Folder, s: Seen, me: Self, now: n
     }
   }
   return now - e.at < LEASE_MS ? 'live' : 'dead' // another user's or host's: its own lease; removed only when it lapsed long ago
+}
+
+/** 1.17.0: whether a session entry is a live place now (its process lives, or its lease is fresh): the one a relogin handed to the starter is, a dead process's is not. */
+export async function isLiveEntry($: EngineInterface, f: Folder, entry: SessionEntry): Promise<boolean> {
+  const now = await $.clock.now()
+  return (await liveness($, f, { id: '', entry, mtimeMs: now, remove: async () => undefined }, await selfOf($), now)) === 'live'
 }
 
 /** The live sessions per key, without `mine` (this session's id); dead entries are removed on the way. */

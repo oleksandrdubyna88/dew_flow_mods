@@ -158,7 +158,7 @@ mod never sees it).
 - **`relogin` before `normal login`** (only in a session whose login is a key): the session comes back on the normal login. `restart
   now` in a key-login session keeps the key, as before.
 - **Dim, with the reason in the note when pressed**: no starter, a session whose login is its own token (`claude-as <key>`, or
-  `CLAUDE_CODE_OAUTH_TOKEN` set before Claude started: that token stays the login), a key that is out or has no room (3 sessions, then 6), the key this session is already logged in with, a label the starter
+  `CLAUDE_CODE_OAUTH_TOKEN` set before Claude started: that token stays the login), a key that is out (1.17.0: a key whose places are all taken is not a reason; relogin takes the place over the cap and the row then reads `4/3`, also after the restart (the new process adopts the place the starter held); `relogin all` and the in-place row press keep the cap), the key this session is already logged in with, a label the starter
   cannot read (up to 64 letters, digits, `.`, `_`, `-`, `@`, `+`, the first a letter or digit, so an email works; the in-place pick of that key still works).
 - If the starter fell back to the normal login (no token for the key in the file, or no `jq`), the new session says `relogin on <label>
   failed: the starter read no token for it (jq, the keys file) — on the normal login`.
@@ -178,12 +178,26 @@ mod never sees it).
   restart share one claim, and a press while another runs says so. A turn that starts after the key's place was taken stops the exit
   and gives the place back.
 
+### Manual only keys and row colours (1.17.0)
+
+- **`manual only`** on the right of each key row (off by default; on it shows `● manual only`): the mod never switches to that key by
+  itself, only by your hand (the `relogin` button, the row press, `claude-run --key`). Every automatic choice skips it: a request in
+  `auto`, the retry at a limit, the 5% move, the move of a key login at its limit, `relogin all`, and the low-limit notice (which never
+  points to it). The cap of 3 (then 6) is counted over the other keys. With no other key to take, an automatic choice acts as when no key
+  has room. A session already on the key keeps it (until its limit: the next automatic choice then skips it). The flag is shared like the
+  keys: in the shared folder it is the file `state/manual.<label>.json` (every user of the folder sees it); in the personal folder it is
+  in this OS user's store. A label that cannot stand in a file name cannot be flagged. A flag that cannot be read (a real error, not a
+  missing file) counts as set: the mod does not switch to that key by itself.
+- **Row colours**: a key that is used up (out) or unusable is grey; a key whose places are all taken is grey-blue (label, reading and
+  count; its reason stays in brackets).
+
 ### Long-lived keys (1.11.0)
 
 The `login ▾` button opens a list:
 - `normal login`: your normal login (a press logs in again when the session already uses it);
 - one row per key, with its readings and how many sessions use it (`200usd · <account> · 5h 40% · week 86% · 2/3`);
 - `auto: on/off` (1.12.0: on by default when there is more than one key; a `-p` run keeps the normal login);
+- 1.17.0: a `manual only` button after each key row (see Manual only keys and row colours).
 - 1.16.0: a `relogin` button before each key row and before `normal login`, and `relogin all idle sessions onto keys` (see Relogin on a key).
 
 How it works:
