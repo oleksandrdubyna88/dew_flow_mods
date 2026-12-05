@@ -1,0 +1,112 @@
+// The wake prompts (1.18.0, research/PLAN_agent_models_1_18_0.md): what a session's wake sends, as a list. The fixed default prompt
+// (`WAKE_TEXT`, wake.tsx) can only be paused; the person's own prompts can be added, edited, moved, deleted and paused. They live
+// in `$.store` under `wake/prompts/<session id>` (like the tasks), and a wake reads them from there, never from the band's copy. This
+// file also keeps the last texts a wake sent (`wake/sent/<session id>`), so the list of questions still knows a transcript line was a wake
+// after a restart of the mod or an edit of the list. Every function that takes `$` is a function declaration.
+import type { EngineInterface } from 'claude-code'
+
+import type { StoredWakePrompts, WakePrompt } from '../types'
+import { bounded } from './tasks'
+
+export const WAKE_PROMPT_LIMIT = 20
+export const WAKE_PROMPT_CHARS = 4000 // UTF-16 length, `text.length`
+export const ALL_PAUSED_NOTE = 'all prompts paused: a wake sends nothing'
+export const PROMPT_EMPTY = 'A wake prompt needs some text.'
+export const PROMPT_FULL = `The list holds at most ${WAKE_PROMPT_LIMIT} prompts; delete one first.`
+export const promptTooLong = (n: number): string => `A wake prompt holds at most ${WAKE_PROMPT_CHARS} characters; this one has ${n}.`
+export const LIST_PREFIX = 'wake/prompts/'
+export const SENT_PREFIX = 'wake/sent/'
+export const SENT_KEEP = 5
+export const NO_PROMPTS: StoredWakePrompts = { items: [], nextId: 1, isDefaultPaused: false }
+
+export const promptsKey = (sessionId: string): string => `${LIST_PREFIX}${sessionId}`
+export const sentKey = (sessionId: string): string => `${SENT_PREFIX}${sessionId}`
+
+const isPrompt = (x: unknown): x is WakePrompt => {
+  if (typeof x !== 'object' || x === null) return false
+  const { id, text, isPaused } = x as { id?: unknown; text?: unknown; isPaused?: unknown }
+  return Number.isSafeInteger(id) && typeof text === 'string' && typeof isPaused === 'boolean'
+}
+
+/** A stored value as the list. A missing or broken value is the default (the default prompt active, no prompts of the person). `nextId` is never below a stored id + 1. */
+export const promptsOf = (value: unknown): StoredWakePrompts => {
+  if (typeof value !== 'object' || value === null) return NO_PROMPTS
+  const { items, nextId, isDefaultPaused } = value as { items?: unknown; nextId?: unknown; isDefaultPaused?: unknown }
+  if (!Array.isArray(items) || !Number.isSafeInteger(nextId) || typeof isDefaultPaused !== 'boolean' || !items.every(isPrompt)) return NO_PROMPTS
+  const kept = items.map(x => ({ id: x.id, text: x.text, isPaused: x.isPaused }))
+  return { items: kept, nextId: Math.max(nextId as number, 1, ...kept.map(x => x.id + 1)), isDefaultPaused }
+}
+
+/** Why a prompt may not be stored (the first match wins); the text is stored AS TYPED, never trimmed. */
+export const promptRefusal = (text: string, count: number, isAdd: boolean): string | undefined => {
+  if (text.trim() === '') return PROMPT_EMPTY
+  if (text.length > WAKE_PROMPT_CHARS) return promptTooLong(text.length)
+  return isAdd && count >= WAKE_PROMPT_LIMIT ? PROMPT_FULL : undefined
+}
+
+/** A new array with the prompt one place up or down; an unknown id or an edge gives the same order (no wrap). */
+export const movePrompt = (items: readonly WakePrompt[], id: number, by: -1 | 1): WakePrompt[] => {
+  const from = items.findIndex(x => x.id === id)
+  const to = from + by
+  if (from === -1 || to < 0 || to >= items.length) return [...items]
+  const next = [...items]
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next
+}
+
+/** The texts a wake sends now, in list order: the default first (unless paused), then every prompt of the person that is not paused. */
+export const activeTexts = (s: StoredWakePrompts, defaultText: string): string[] => [...(s.isDefaultPaused ? [] : [defaultText]), ...s.items.filter(x => !x.isPaused).map(x => x.text)]
+
+/** One message: the active texts joined with a blank line; undefined when every prompt is paused (a wake sends nothing). */
+export const joinedText = (s: StoredWakePrompts, defaultText: string): string | undefined => {
+  const texts = activeTexts(s, defaultText)
+  return texts.length === 0 ? undefined : texts.join('\n\n')
+}
+
+/** The session's list from the store; a missing or broken value is the default. Rejects when the store call is refused or does not answer. */
+export async function readPrompts($: EngineInterface, sessionId: string): Promise<StoredWakePrompts> {
+  return promptsOf(await bounded($, $.store.get(promptsKey(sessionId)), 'the store'))
+}
+
+// --- the texts a wake sent ---
+
+let sent: { sid: string; texts: string[] } | undefined // in memory for the questions' filter (which is synchronous); the store holds the last SENT_KEEP
+
+const textsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string').slice(-SENT_KEEP) : [])
+const normal = (text: string): string => text.replace(/\r\n/g, '\n').trim()
+
+/** Reads the session's sent texts into memory when memory holds another session's (or none). Never rejects. */
+export async function loadSentTexts($: EngineInterface): Promise<void> {
+  try {
+    const sid = await bounded($, $.session.id(), 'the session id')
+    if (sent?.sid === sid) return
+    const texts = textsOf(await bounded($, $.store.get(sentKey(sid)), 'the store'))
+    if (sent?.sid === sid) return // a send of this session came meanwhile
+    sent = { sid, texts }
+  } catch {
+    // a refused id or store: the first-line check of the wake texts still holds
+  }
+}
+
+/** A wake is about to send `text`: kept in memory and in the store (the last five), before the prompt is submitted. Never rejects. */
+export async function noteSentText($: EngineInterface, sid: string, text: string): Promise<void> {
+  try {
+    const before = sent?.sid === sid ? sent.texts : textsOf(await bounded($, $.store.get(sentKey(sid)), 'the store'))
+    const texts = [...before.filter(x => x !== text), text].slice(-SENT_KEEP)
+    sent = { sid, texts }
+    await bounded($, $.store.set(sentKey(sid), texts), 'the store')
+  } catch {
+    // a refused store: the memory still knows it for this process
+  }
+}
+
+/** At a session end: the memory is dropped (the next session id reads its own). */
+export function forgetSentTexts(): void {
+  sent = undefined
+}
+
+/** Whether a prompt row of the transcript (clean text) is the whole text a wake sent. */
+export const isSentWakeText = (clean: string): boolean => {
+  const text = normal(clean)
+  return text !== '' && sent !== undefined && sent.texts.some(x => normal(x) === text)
+}

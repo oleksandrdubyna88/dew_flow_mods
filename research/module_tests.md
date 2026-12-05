@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 679 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 695 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -151,6 +151,17 @@ keys.
 whose requests are seen draws `key login · <label> · <account>` and that key's reading (a key in use in place draws that key); a model
 request of a key login in the normal mode records the answer as the login key's reading, and the answer is returned unchanged. Not
 covered: the real usage endpoint's 403 to a key's token (measured 2026-11-30, `research/claude_long_tokens.md`).
+
+1.18.0 (the wake prompts list; plan `research/PLAN_agent_models_1_18_0.md`): WP1-WP8, WP7b-WP7d (`tests/wake-prompts.test.tsx`):
+the `wake ▾` button opens the list and no longer turns the wake off (the `wake: on` row does, with the same off mark); the default row
+can only be paused; a wake sends `WAKE_TEXT` alone, or the active prompts joined by a blank line in one submit (a paused one left out,
+the default paused, all paused sends nothing and the timer moves on); edit, up, down, delete, the 20-prompt and 4000-character limits;
+a broken stored value is the default; the list kept in the store survives the loss of the band's copy and the next wake sends the
+same text; the last five sent texts are kept in the store, so after a restart of the mod and an edit of the list the transcript line
+of the wake is still no question of the `last answer` list; opening `wake ▾` closes the tasks, messages, login, restart and last
+answer views and each of them closes it. The 1.7.0 and 1.12.0 wake tests (`tests/wake.test.tsx`, `tests/wake-default.test.tsx`) turn
+the wake off and on through the list's row (`pressWake` in `tests/wake-fixtures.tsx` opens the list, presses the row and closes it)
+and expect the labels with the arrow. Not covered: the real engine's draw of the list on the desktop surface (the owner's check).
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned
