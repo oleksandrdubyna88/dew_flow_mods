@@ -11,6 +11,9 @@
   (The owner, 2026-12-05, ask 5 of five; merges allowed, questions to the consultants.)
   (coai plan round 1, 2026-12-05: the close action on `messages ▴`, MM7 and the rebase run added; the copy-proof finding
   rejected.)
+  (Review fixes, 2026-12-05, coai and Opus code review: the menu flag's read never aborts the band's draw (MM8); the reason text is
+  `jumps to an answer need the fullscreen view` (`isAnswerShown` is false whenever Claude Code is not in fullscreen mode); tests that the
+  menu fixture made vacuous reworked (L8, L8b, L8c, a press on `messages ▴` while Loading, W12); `research/module_marketplace.md` row.)
 
 ## Owner's ask (2026-12-05)
 
@@ -29,7 +32,7 @@
 - **The `last answer ▾` button is removed** from the account row; `accountRowCells` drops its cell and counts the new
   `messages ▾` width.
 - Where the last-answer list cannot work today (`isAnswerShown(viewport)` false, the main screen), `from the end` is drawn dim with
-  the reason `open the transcript view to jump to an answer` and does nothing; `from the start` works everywhere, as `messages`
+  the reason `jumps to an answer need the fullscreen view` and does nothing; `from the start` works everywhere, as `messages`
   does.
 - Closing: while the menu, the viewer or the answer list is open, the button reads `messages ▴`, and a press on it closes
   whichever of them is open (the viewer also keeps its own Close). So the answer list keeps a close action after its own button

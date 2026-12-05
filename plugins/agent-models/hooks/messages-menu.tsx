@@ -15,12 +15,17 @@ export const FROM_START_KEY = 'messages-from-start'
 export const FROM_END_KEY = 'messages-from-end'
 export const FROM_START_LABEL = 'from the start'
 export const FROM_END_LABEL = 'from the end'
-export const FROM_END_REASON = 'open the transcript view to jump to an answer'
+export const FROM_END_REASON = 'jumps to an answer need the fullscreen view'
 
 const messagesMenuOpen = atom({ plugin: 'agent-models', key: 'messagesMenuOpen' } as const, false)
 
+/** Never rejects: a refused read counts as closed, so the band's draw goes on (it reads this with the other views' flags). */
 export async function currentMenuOpen($: EngineInterface): Promise<boolean> {
-  return (await read($, messagesMenuOpen)) === true
+  try {
+    return (await read($, messagesMenuOpen)) === true
+  } catch {
+    return false
+  }
 }
 
 /** Another view is opening, or an item was pressed: the menu closes (a write only when it is open). Never rejects. */

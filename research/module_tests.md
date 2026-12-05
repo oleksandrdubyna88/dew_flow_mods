@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 696 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 699 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -152,12 +152,12 @@ whose requests are seen draws `key login · <label> · <account>` and that key's
 request of a key login in the normal mode records the answer as the login key's reading, and the answer is returned unchanged. Not
 covered: the real usage endpoint's 403 to a key's token (measured 2026-11-30, `research/claude_long_tokens.md`).
 
-1.19.0 (one `messages ▾` button; plan `research/PLAN_agent_models_1_19_0.md` once promoted, now `todo/PLAN_agent_models_1_19_0.md`): MM1-MM7
+1.19.0 (one `messages ▾` button; plan `research/PLAN_agent_models_1_19_0.md` once promoted, now `todo/PLAN_agent_models_1_19_0.md`): MM1-MM8
 (`tests/messages-menu.test.tsx`): the account row has `messages ▾` first and no `last answer ▾`; a press opens the menu (`from the start`,
 `from the end`) and a second press closes it; `from the start` opens the viewer and closes the menu; `from the end` opens the answer list (the
-question and the pins) and closes the menu; on the terminal's main screen `from the end` is dim with its reason, does nothing, and the other
+question and the pins) and closes the menu; when Claude Code is not in fullscreen mode `from the end` is dim with its reason (`jumps to an answer need the fullscreen view`), does nothing, and the other
 item works; the menu closes the tasks, login and restart lists and each of them closes it; a press on `messages ▴` closes the answer list, and the
-viewer. The existing viewer, answer-list, tasks, account and wake cases keep what they checked, with their entry press changed to the menu
+viewer; MM8: a refused read of the menu's flag draws the band with the menu closed; L8c (`tests/answer-list.test.tsx`): a list stored open and hidden when not fullscreen is still closed by the next `messages` press with a refused tasks write. The existing viewer, answer-list, tasks, account and wake cases keep what they checked, with their entry press changed to the menu
 (`tests/messages-fixtures.tsx`: `openFromStart`, `openFromEnd`, `pressMessages`); the cells of the open viewer's account row now count `messages ▴`
 and not `last answer ▾` (T14, A9). A press on `messages ▴` while the viewer loads closes it (the button is no longer dim while loading), so the
 two-presses-in-a-row case (the read runs once) is a second press on the menu's item that begins together with the first. Not covered: that the real

@@ -332,6 +332,47 @@ test('a press while the messages load is ignored and the band says Loading', asy
   }
 })
 
+// 1.19.0: the press that reaches a Loading band is `messages ▴`: it closes the viewer and ends the read, whose late answer changes nothing.
+test('a press on messages ▴ while the messages load closes the viewer; the next open reads again and the late first read changes nothing', async ($, on) => {
+  let calls = 0
+  let held = Promise.resolve()
+  on('session.messages', async () => {
+    calls += 1
+    if (calls === 1) {
+      await held
+      return { value: three }
+    }
+    return { value: [u('second read')] }
+  })
+  on('agent.list', () => ({ value: [] }))
+  for (const surface of SURFACES) {
+    calls = 0
+    let release: () => void = () => undefined
+    held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isCollapsed: false }, surface })
+    await pressMessages(ui)
+    const pressing = ui.press({ key: 'messages-from-start' })
+    for (let i = 0; i < 50; i += 1) await Promise.resolve() // let the press reach the held read
+    await ui.redraw()
+    expect(await text(ui, /Loading messages/)).toBeDefined()
+    await pressMessages(ui) // messages ▴ while Loading
+    expect(await text(ui, /Loading messages/), 'the viewer is closed').toBeUndefined()
+    expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.props.label).toBe('messages ▾')
+    await openFromStart(ui)
+    await ui.redraw()
+    expect(calls, 'the new open read again').toBe(2)
+    expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
+    release() // the first read ends late
+    await pressing
+    await ui.redraw()
+    expect(await text(ui, 'Message 1 / 3'), 'the late read wrote nothing').toBeUndefined()
+    expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
+    await leave(ui)
+  }
+})
+
 test('a failed read ends the loading state and a later press reads again', async ($, on) => {
   let calls = 0
   let fail = true
@@ -681,10 +722,11 @@ test('F3 the rows of the mod\'s own /login are dropped, a note sent with Apply i
 
 // --- the wake button in the account row (1.7.0) ---
 
-// The signed-in account row is [ dev@example.com ]  [ login ]  [ tasks (0) ]  [ last answer ▾ ] = 64 cells; the armed wake adds
-// the gap and `[ wake in 1h 59m ]` (14 + 4): 84, which wraps in 80 columns, where the off label (`[ wake 2h ]`, 77) would still fit. agents 0 + the fixed rows + `hello` 1 = `used`.
-const WAKE_COLUMNS = 80
-const ROW_CELLS = 19 + 2 + 9 + 2 + 13 + 2 + 17
+// The open viewer's account row (1.19.0) is [ messages ▴ ]  [ dev@example.com ]  [ login ▾ ]  [ tasks (0) ]  [ wake ]  [ restart ▾ ]: without the wake
+// 14 + 2 + 19 + 2 + 11 + 2 + 13 + 2 + 13 = 78 cells (no `last answer` button); the off label (`[ wake 2h ]`, 11) adds the gap and 11: 91, which still fits in 95
+// columns, where the armed wake (`[ wake in 1h 59m ]`, 14 + 4) makes 98 and wraps. agents 0 + the fixed rows + `hello` 1 = `used`.
+const WAKE_COLUMNS = 95
+const ROW_CELLS = 14 + 2 + 19 + 2 + 11 + 2 + 13 + 2 + 13
 const WAKE_CELLS = 2 + 14 + 4
 const wakeUsed = viewerFixedRows(WAKE_COLUMNS, false, undefined, undefined, VIEWER_NOTE, ROW_CELLS + WAKE_CELLS) + 1
 for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Message 1 / 1 (scroll for more)']] as const) {

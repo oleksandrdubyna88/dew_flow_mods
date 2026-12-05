@@ -10,7 +10,7 @@ import { A, FULLSCREEN, MAIN_SCREEN, pin, pinWorld, seededPins } from './pins-fi
 
 type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 const QUESTION = 'Why is this red?'
-const REASON = 'open the transcript view to jump to an answer'
+const REASON = 'jumps to an answer need the fullscreen view'
 const keysOf = async (ui: Ui) => (await ui.findAll({ type: 'Button' })).flatMap(b => (b.key === undefined ? [] : [b.key]))
 const labelOf = async (ui: Ui, key: string) => (await ui.find({ type: 'Button', key }))?.props.label
 const press = async (ui: Ui, key: string) => {
@@ -185,5 +185,17 @@ test('MM7 a press on messages ▴ closes the answer list; the same for the viewe
   await press(ui, 'my-messages')
   expect(await isViewer(ui), 'the viewer is closed').toBe(false)
   expect(await labelOf(ui, 'my-messages')).toBe('messages ▾')
+  await ui.unmount()
+})
+
+// coai review: a refused read of the menu's flag must not stop the band: the menu counts as closed and the rest is drawn.
+test('MM8 a refused state read of the menu flag draws the band with the menu closed', async ($, on) => {
+  setup(on)
+  on('state.get', { plugin: 'agent-models', key: 'messagesMenuOpen' }, () => ({ deny: 'refused' }))
+  await start($)
+  const ui = await band($)
+  expect(await labelOf(ui, 'my-messages')).toBe('messages ▾')
+  expect(await keysOf(ui)).toContain('my-tasks')
+  expect(await isMenu(ui)).toBe(false)
   await ui.unmount()
 })

@@ -150,7 +150,7 @@ test('L7 the list stays open after a scroll; only messages ▴ closes it', async
   await ui.unmount()
 })
 
-test('L8 the list, the tasks view and the message viewer close each other', async ($, on) => {
+test('L8 the list, the tasks view and the message viewer are never open together', async ($, on) => {
   await setup($, on)
   await start($)
   const ui = await band($)
@@ -163,9 +163,11 @@ test('L8 the list, the tasks view and the message viewer close each other', asyn
   expect([await isList(), await isTasks(), await isViewer()], 'the tasks view closes the list').toEqual([false, true, false])
   await openList(ui)
   expect([await isList(), await isTasks(), await isViewer()], 'the list closes the tasks view').toEqual([true, false, false])
+  await press(ui, 'my-messages') // 1.19.0: the viewer and the list have one entry: messages ▴ closes the list
+  expect([await isList(), await isTasks(), await isViewer()], 'messages ▴ closes the list').toEqual([false, false, false])
   await openFromStart(ui)
   await press(ui, 'close') // the viewer is drawn in a moment: the first redraw may still show it loading
-  expect(await isList(), 'the viewer closed the list').toBe(false)
+  expect(await isViewer(), 'Close ends the viewer').toBe(false)
   await openFromStart(ui)
   await ui.redraw()
   expect(await isViewer()).toBe(true)
@@ -176,10 +178,11 @@ test('L8 the list, the tasks view and the message viewer close each other', asyn
 })
 
 // A refused write of one view's state must not leave another view open: each opener runs ALL its closes, whatever one of them does.
+// (1.19.0: the viewer opens only from the menu, which no list or viewer is open under: `messages ▴` closes them first, so no opener of the viewer meets an open list.)
 for (const [name, denied, steps] of [
   ['the list opening, the viewer\'s write refused: the tasks view still closes', 'viewer', ['my-tasks', 'list']],
   ['the tasks view opening, the viewer\'s write refused: the list still closes', 'viewer', ['list', 'my-tasks']],
-  ['the viewer opening, the tasks view\'s write refused: the list still closes', 'tasks', ['list', 'viewer']],
+  ['the tasks view opening, its own write refused: the list still closes', 'tasks', ['list', 'my-tasks']],
 ] as const) {
   test(`L8b ${name}`, async ($, on) => {
     await setup($, on)
@@ -190,17 +193,30 @@ for (const [name, denied, steps] of [
     const isList = async () => (await listKeys(ui)).length > 0
     for (const step of steps) {
       if (step === 'list') await openList(ui)
-      else if (step === 'viewer') await openFromStart(ui)
       else await press(ui, step)
     }
     const last = steps.at(-1)
     const open = [await isList(), await isTasks()]
     if (last === 'list') expect(open, 'only the list is open').toEqual([true, false])
-    else if (last === 'my-tasks') expect(open, 'only the tasks view is open').toEqual([false, true])
-    else expect(await isList(), 'the list is closed by the viewer\'s opener').toBe(false)
+    else if (denied === 'tasks') expect(await isList(), 'the tasks view\'s opener closed the list although its own write was refused').toBe(false)
+    else expect(open, 'only the tasks view is open').toEqual([false, true])
     await ui.unmount()
   })
 }
+
+// The one flow where the menu's opener meets an open list: a list stored open while the main screen hides it (the button reads ▾).
+test('L8c a list stored open on the main screen, the tasks write refused: a press on messages ▾ still closes the list', async ($, on) => {
+  const { w } = await setup($, on)
+  seededList(on, true)
+  on('state.set', { plugin: 'agent-models', key: 'tasks' }, () => ({ deny: 'refused' }))
+  await start($)
+  const ui = await band($, 'terminal', MAIN_SCREEN)
+  expect(await labelOf(ui, 'my-messages')).toBe('messages ▾')
+  await press(ui, 'my-messages')
+  expect(lastListOpen(w), 'the stored list flag is closed').toBe(false)
+  expect((await keysOf(ui)).includes('messages-from-start'), 'the menu is open').toBe(true)
+  await ui.unmount()
+})
 
 test('L9 on the terminal main screen no list, even when the list is stored open', async ($, on) => {
   await setup($, on)

@@ -15,8 +15,8 @@ A row above the prompt: each running subagent with its model, the signed-in acco
 weekly reset times), a login button, the session's tasks list (kept on disk for each session, so a resume after a PC restart shows it; a
 note goes away only when you delete, apply or put it in the prompt box), a pin under each text answer of Claude, a `messages ▾`
 button (1.19.0) whose menu opens the messages of this session `from the start` (paged, the first message first) or `from the end` (a list of
-the last three questions, newest first, then the pinned answers; each a press away from its place in the transcript; not on the terminal's
-main screen, where the item is dim and says so), a `wake` button, and a `restart` button. While the menu, the messages or the list is open the
+the last three questions, newest first, then the pinned answers; each a press away from its place in the transcript; only in the fullscreen
+view: elsewhere the item is dim and says `jumps to an answer need the fullscreen view`), a `wake` button, and a `restart` button. While the menu, the messages or the list is open the
 button reads `messages ▴`, and a press on it closes whichever is open.
 
 The wake (1.12.0) is on when a session starts; a press turns it off for that session. After one hour with no turn and no
