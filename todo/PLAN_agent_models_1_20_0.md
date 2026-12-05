@@ -13,6 +13,10 @@
   all` (then it is activated in all sessions on the PC)." And asked whether the wake prompts survive a PC restart: they do, per session
   (`$.store` on disk, `wake/prompts/<session id>`), when that session is resumed; a new session starts with the default only. Global
   prompts are the way to have a prompt in new sessions too.)
+  (coai plan round 1, 2026-12-05, codex only: `on in all sessions` is a version mark on the global prompt, so no other session's key
+  is rewritten; a move between the two keys writes in a safe order and a wake sends a text once; every write to `wake/global` is read
+  back and redone once when another session's write took it away; `make local` with a full local list is refused before any write.
+  The copy-proof finding rejected: C1 checks the tag `agent-models--v1.6.0` above 1.6.0.)
 
 ## Today (1.19.x)
 
@@ -27,13 +31,24 @@ machine (on AI1 and AI2 each of root, dev2 and dev3 has its own global list; WSL
 reads another OS user's prompts.
 
 **Store.**
-- New key `wake/global`: `{ items: [{ id, text, isOnForAll }], nextId }`. Same rules as a session list (at most 20 items, a text of at
+- New key `wake/global`: `{ items: [{ id, text, onForAllAt }], nextId }`; `onForAllAt` is 0 until `on in all sessions` is pressed, then
+  the press's time in ms. Same rules as a session list (at most 20 items, a text of at
   most 4000 characters, not blank, positive unique ids, `nextId` above every id); a broken value reads as empty, as a session list does.
-- A session list gains `global: { [id]: boolean }` — this session's own pause state of a global prompt (`true` paused, `false` active).
-  Absent from the map: the prompt follows the global `isOnForAll` (active when true, paused when false). An old 1.19 value with no
-  `global` reads as an empty map. Ids in the map that are no longer global are ignored (and dropped at the next write of that session).
-- Every change of `wake/global` goes through the list's one change queue and reads the key fresh before it writes (as the session list
-  does); two sessions that change it at the same moment: the later write wins whole (the same as two windows on one session list today).
+- A session list gains `global: { [id]: { isPaused, at } }` — this session's own pause state of a global prompt and when it was set
+  (ms). The state counts only when `at` is later than the prompt's `onForAllAt`; otherwise (no entry, or an older one) the prompt is
+  active when `onForAllAt > 0` and paused when it is 0. So `on in all sessions` takes effect in every session by one write of
+  `wake/global`, and a later pause in one session (a newer `at`) pauses it there only. An old 1.19 value with no `global` reads as an
+  empty map; ids that are no longer global are ignored and dropped at that session's next write.
+- Every change of `wake/global` goes through the list's one change queue and reads the key fresh just before it writes. `$.store` has
+  no compare-and-set, so after the write the key is read back: when the change is not in it (another session wrote between the read and
+  the write), the change is applied to the new value and written once more; still lost after that, the list says `Not saved: another
+  session changed the global prompts; try again`.
+- Moving a prompt between the keys never loses it: `global` writes `wake/global` first (the prompt added), then the session list (the
+  prompt removed, its state put in the map); `make local` writes the session list first (the prompt added), then `wake/global` (removed).
+  A failure between the two leaves the prompt in both places, never in none; a wake sends each distinct text once (the first
+  occurrence in the order below), and the list shows both rows until one is deleted.
+- `make local` with 20 local prompts is refused before any write (`The list holds at most 20 prompts; delete one first.`); `global` with
+  20 global prompts likewise (`The global list holds at most 20 prompts; delete one first.`).
 
 **The list (`wake ▾`).** Rows, top to bottom: the on/off row, the default, this session's local prompts, then the global prompts
 (marked `global`), then the add field.
@@ -42,8 +57,8 @@ reads another OS user's prompts.
   session's `global` map), so pressing `global` never changes what this session's next wake sends. In every other session it appears
   paused (available, not active), until that session plays it or `on in all sessions` is pressed.
 - A global prompt's row shows `global ▾`; its press opens a small drop-down under the row with:
-  - `on in all sessions`: sets `isOnForAll: true` and clears this prompt from the `global` map of every session list in the store
-    (`$.store.keys()` with the prefix `wake/prompts/`), so it is active in every session now and in every session started later.
+  - `on in all sessions`: sets the prompt's `onForAllAt` to now (one write of `wake/global`), so it is active in every session now
+    (each session's older pause no longer counts) and in every session started later.
   - `make local`: moves the prompt back into THIS session's list (its state here kept) and removes it from `wake/global`; other sessions
     lose it.
   - A press on `global ▾` again, or on another row's button, closes the drop-down.
