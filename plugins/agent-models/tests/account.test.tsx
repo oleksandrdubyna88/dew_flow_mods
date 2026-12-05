@@ -385,7 +385,10 @@ test('L4 a rejection draws the reason, dim, and the next press clears it', async
   await ui.unmount()
 })
 
-// 20 minutes of the mock clock are 600 timer periods since the draw starts the 2 s timer (1.4.0): about 4 s, so the default 5 s is too tight
+// The engine gives a command.run hook a 10 s wall-clock budget, and the held /login below stays open while the mock clock runs. 10 minutes
+// are 300 periods of the draw's 2 s timer (1.4.0); in the full run, where the runner's file children share the CPU, 20 minutes took over 10 s
+// and the engine skipped the held hook (2026-12-05). So the check after the ceiling advances 2 minutes, not 10: it still shows that no read
+// starts while the login stays unanswered, at half the held time.
 test('L5 the 10-minute ceiling settles a login that never answered', { timeoutMs: 60_000 }, async ($, on) => {
   const clock = base(on)
   noIdentity(on)
@@ -406,7 +409,7 @@ test('L5 the 10-minute ceiling settles a login that never answered', { timeoutMs
   await ui.redraw()
   expect((await loginButton(ui))?.props.dimColor).toBeFalsy()
   expect(argvs.length).toBe(2)
-  await clock.advance(600_000)
+  await clock.advance(120_000)
   await spin()
   expect(argvs.length).toBe(2)
   release({ text: '' })
