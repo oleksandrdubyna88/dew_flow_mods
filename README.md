@@ -34,6 +34,10 @@ The wake (1.12.0) is on when a session starts. After one hour with no turn and n
   the other sessions lose it). Until `on in all sessions` is pressed, a global prompt shows in the other sessions as paused: `▶` there plays it
   in that session only, and `⏸` pauses it there only. A global row also has `edit` (the new text is everyone's), `↑`, `↓` (the order among the
   global prompts) and `delete` (gone from every session). Up to 20 global prompts, beside your 20 per session.
+A global prompt lives in one shared store key, and `$.store` has no compare-and-set: the mod reads the key back after a write and redoes the
+change once, which narrows a lost write but cannot rule it out. When two sessions change the global prompts within the same instant (B reads,
+A writes and reads back, B's write lands), A's change can be lost; then change it again. An open list reads the global prompts again every
+2 s, so another session's change (`on in all sessions`, an edit, a new prompt) shows without reopening it.
 A wake sends all active prompts in list order, the default first, then your own, then the global ones, joined with a blank line, as ONE
 message (one turn); a text that two prompts share is sent once. With every prompt paused it sends nothing (the list says so) and the timer goes on. The wake's texts
 are not listed as your questions in the `last answer` list.

@@ -1,6 +1,6 @@
 # PLAN — agent-models mod 1.20.0: global wake prompts — shared by every session of this OS user, `on in all sessions`
 
-> Status: **plan only**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/wake-prompts.ts`, `hooks/wake-global.ts` (new),
+> Status: **approved; built and reviewed on its branch, not released**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/wake-prompts.ts`, `hooks/wake-global.ts` (new),
 > `hooks/wake-list.tsx`, `hooks/wake.tsx`, the wake types in `types/index.d.ts`, `hooks/notes.ts`, `plugin.json` version 1.20.0,
 > tests), `README.md`, `research/module_marketplace.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `243da2a` (1.19.2).
 
@@ -17,6 +17,12 @@
   is rewritten; a move between the two keys writes in a safe order and a wake sends a text once; every write to `wake/global` is read
   back and redone once when another session's write took it away; `make local` with a full local list is refused before any write.
   The copy-proof finding rejected: C1 checks the tag `agent-models--v1.6.0` above 1.6.0.)
+  (code review round 1, 2026-12-05, Opus + coai: `make local` keeps this session's state of the prompt in its first write, so a failed second
+  write cannot turn a paused prompt on; `onRev`, a revision counter, replaces the time `onForAllAt` (no clock in the rule: a pause in the same ms
+  or with the clock moved back no longer wins wrongly); a refused re-read of `wake/global` at the open keeps the rows and says so; an open list
+  re-reads `wake/global` on the 2 s tick, at most once every 2 s; a diagram of the storage in `research/module_marketplace.md`; the read-back's
+  limit is stated: it narrows a lost write, it cannot rule it out.)
+- re-reviewed 2026-12-05 (the whole plan read again after the review round: Design, Tests and Done agree with the code)
 
 ## Today (1.19.x)
 
@@ -31,33 +37,37 @@ machine (on AI1 and AI2 each of root, dev2 and dev3 has its own global list; WSL
 reads another OS user's prompts.
 
 **Store.**
-- New key `wake/global`: `{ items: [{ id, text, onForAllAt }], nextId }`; `onForAllAt` is 0 until `on in all sessions` is pressed, then
-  the press's time in ms. Same rules as a session list (at most 20 items, a text of at
+- New key `wake/global`: `{ items: [{ id, text, onRev }], nextId }`; `onRev` is a revision counter: 0 until `on in all sessions` is pressed, then
+  it goes up by one at each press (no clock). Same rules as a session list (at most 20 items, a text of at
   most 4000 characters, not blank, positive unique ids, `nextId` above every id); a broken value reads as empty, as a session list does.
-- A session list gains `global: { [id]: { isPaused, at } }` — this session's own pause state of a global prompt and when it was set
-  (ms). The state counts only when `at` is later than the prompt's `onForAllAt`; otherwise (no entry, or an older one) the prompt is
-  active when `onForAllAt > 0` and paused when it is 0. So `on in all sessions` takes effect in every session by one write of
-  `wake/global`, and a later pause in one session (a newer `at`) pauses it there only. An old 1.19 value with no `global` reads as an
-  empty map; ids that are no longer global are ignored and dropped at that session's next write.
+- A session list gains `global: { [id]: { isPaused, rev } }` — this session's own pause state of a global prompt and the prompt's `onRev`
+  when it was set. The state counts only while `rev >= onRev`; otherwise (no entry, or one older than the last `on in all sessions`) the
+  prompt is active when `onRev > 0` and paused when it is 0. So `on in all sessions` takes effect in every session by one write of
+  `wake/global`, and a later pause in one session (its `rev` is the new `onRev`) pauses it there only. No clock is read by this rule. An
+  old 1.19 value with no `global` reads as an empty map; ids that are no longer global are ignored, and an entry is dropped at a write that
+  has read `wake/global` (`global`, `make local`, pause/play).
 - Every change of `wake/global` goes through the list's one change queue and reads the key fresh just before it writes. `$.store` has
   no compare-and-set, so after the write the key is read back: when the change is not in it (another session wrote between the read and
   the write), the change is applied to the new value and written once more; still lost after that, the list says `Not saved: another
-  session changed the global prompts; try again`.
+  session changed the global prompts; try again`. **Limit:** `$.store` has no compare-and-set, so the read-back narrows a lost write and
+  cannot rule it out: when two sessions write `wake/global` within the same instant (B reads, A writes and reads back, B's write lands),
+  A's change can be lost and A has already seen its read-back succeed. The loss is one global prompt change, never a session's own prompts.
 - Moving a prompt between the keys never loses it: `global` writes `wake/global` first (the prompt added), then the session list (the
   prompt removed, its state put in the map); `make local` writes the session list first (the prompt added), then `wake/global` (removed).
   A failure between the two leaves the prompt in both places, never in none; a wake sends each distinct text once (the first
-  occurrence in the order below), and the list shows both rows until one is deleted.
+  occurrence in the order below), and the list shows both rows until one is deleted. `make local` keeps this session's state of the prompt
+  in its first write (the entry goes later, once the prompt is gone from `wake/global`), so a failed second write never turns a paused prompt on.
 - `make local` with 20 local prompts is refused before any write (`The list holds at most 20 prompts; delete one first.`); `global` with
   20 global prompts likewise (`The global list holds at most 20 prompts; delete one first.`).
 
 **The list (`wake ▾`).** Rows, top to bottom: the on/off row, the default, this session's local prompts, then the global prompts
 (marked `global`), then the add field.
 - A local prompt's row gets a `global` button (local by default). Its press moves the prompt to `wake/global` (a new global id,
-  `onForAllAt: 0`) and removes it from the session list; in THIS session the prompt keeps its state (its pause flag goes into the
+  `onRev: 0`) and removes it from the session list; in THIS session the prompt keeps its state (its pause flag goes into the
   session's `global` map), so pressing `global` never changes what this session's next wake sends. In every other session it appears
   paused (available, not active), until that session plays it or `on in all sessions` is pressed.
 - A global prompt's row shows `global ▾`; its press opens a small drop-down under the row with:
-  - `on in all sessions`: sets the prompt's `onForAllAt` to now (one write of `wake/global`), so it is active in every session now
+  - `on in all sessions`: raises the prompt's `onRev` by one (one write of `wake/global`), so it is active in every session now
     (each session's older pause no longer counts) and in every session started later.
   - `make local`: moves the prompt back into THIS session's list (its state here kept) and removes it from `wake/global`; other sessions
     lose it.
@@ -68,8 +78,12 @@ reads another OS user's prompts.
 
 **The wake.** At the send it reads the session list and `wake/global` and sends, in this order: the default (unless paused), the
 active local prompts, the active global prompts (active = the session's `global` map's state counts and says active, or it does not count and
-`onForAllAt > 0`). One message, joined by a blank line, as today. A refused read of `wake/global` sends the session's own active
+`onRev > 0`). One message, joined by a blank line, as today. A refused read of `wake/global` sends the session's own active
 texts (the global ones are skipped for this wake, never guessed).
+
+**The open list.** The list reads `wake/global` again when it opens (a refused read keeps the old rows and says `Global prompts could not be
+read again: <reason>; the global rows may be old`) and, while it is open, on the mod's 2 s tick at most once every 2 s, so another session's
+change (`on in all sessions`, an edit, an added prompt) shows without reopening.
 
 **Kept as is.** The default prompt stays per session (it cannot be made global). The on/off row and the timer are unchanged. The sent
 texts (`wake/sent/<session id>`) are unchanged.
@@ -96,9 +110,16 @@ texts (`wake/sent/<session id>`) are unchanged.
 - GW11: a write of `wake/global` that another session's write overtook (the read-back lacks the change) is redone once on the new value;
   both sessions' added prompts are then in the key.
 
+- GW10b: `on in all sessions`, paused in this session, `make local` with the `wake/global` write denied: the state is kept, the row still shows
+  it paused and the next wake does not send the text.
+- GW12: no clock in the rule: a pause and then `on in all sessions` in the same ms is active; `on in all sessions` and then a pause with the
+  clock moved back is paused.
+- GW13: a refused re-read of `wake/global` at the open keeps the rows and sets the dim note.
+- GW14: an open list shows another session's `on in all sessions` and added prompt after a tick, without reopening, with one read of the key per tick.
+
 ## Definition of done
 
-- GW1-GW9 green; the full mod suite, the tools tests (with the Windows job) and the type baseline green in CI. A test that fails only
+- GW1-GW14 green; the full mod suite, the tools tests (with the Windows job) and the type baseline green in CI. A test that fails only
   in the full local run on a loaded machine is in the L5 follow-up, not called a flake.
 - `MOD_VERSION`, `plugin.json` and the first `WHATS_NEW` entry say 1.20.0; the `plugin.json` description names global prompts.
 - README (the `wake ▾` section: global, `on in all sessions`, what survives a restart), `research/module_marketplace.md`,
