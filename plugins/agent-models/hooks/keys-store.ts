@@ -28,7 +28,7 @@ export const FOLDER_KEY = 'keys/folder'
 export const LEASE_MS = 3 * 60_000 // a session of another user or host is live while its `at` is this fresh; also a broken file
 const TEMP_MAX_MS = 10 * 60_000 // a temp file older than this is a crashed write: removed
 const CHECK_MS = 60_000 // the shared folder's usability is asked again after this
-const STORE = { session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/' } as const
+const STORE = { session: 'keys/session/', reading: 'keys/reading/', probing: 'keys/probing/', manual: 'keys/manual/' } as const
 
 /** A key label that may stand in a file name and that both starters read (1.16.1: `@` and `+` too, so an email can be a label).
  *  The same rule is written in bin/claude-run.sh and bin/claude-run.ps1. */
@@ -175,7 +175,7 @@ async function readJson($: EngineInterface, path: string): Promise<unknown> {
 }
 
 /** A state file's path for a label; never one outside state/ (a label that cannot stand in a file name rejects). */
-const labelPath = (f: Folder, kind: 'reading' | 'probing', label: string): string => {
+const labelPath = (f: Folder, kind: 'reading' | 'probing' | 'manual', label: string): string => {
   if (!isFileLabel(label)) throw new Error(`the label ${label} cannot stand in a file name`)
   return `${stateOf(f.dir)}/${kind}.${label}.json`
 }
@@ -207,6 +207,20 @@ export async function setProbing($: EngineInterface, f: Folder, label: string, n
 export async function clearProbing($: EngineInterface, f: Folder, label: string): Promise<void> {
   if (f.kind === 'personal') return $.store.delete(STORE.probing + label)
   await removeShared($, probingPath(f, label)).catch(() => undefined)
+}
+
+/** 1.17.0: whether the key is flagged `manual only` (no automatic choice takes it): the shared file `state/manual.<label>.json`, or this OS user's store key. A label unfit for a file name is never flagged. */
+export async function getManual($: EngineInterface, f: Folder, label: string): Promise<boolean> {
+  if (f.kind === 'personal') return (await $.store.get(STORE.manual + label)) === true
+  if (!isFileLabel(label)) return false
+  const v = await readJson($, labelPath(f, 'manual', label))
+  return typeof v === 'object' && v !== null && (v as { manual?: unknown }).manual === true
+}
+
+export async function setManual($: EngineInterface, f: Folder, label: string, isOn: boolean): Promise<void> {
+  if (f.kind === 'personal') return isOn ? $.store.set(STORE.manual + label, true) : $.store.delete(STORE.manual + label)
+  if (isOn) return writeShared($, labelPath(f, 'manual', label), JSON.stringify({ manual: true }))
+  await removeShared($, labelPath(f, 'manual', label))
 }
 
 export async function getSession($: EngineInterface, f: Folder, sid: string): Promise<unknown> {

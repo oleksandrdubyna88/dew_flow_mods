@@ -364,7 +364,7 @@ export async function reloginTo($: EngineInterface, run: NonNullable<RestartRun>
     const now = await $.clock.now()
     if (target === NORMAL_TARGET) prepared = await prepareRestart($, run.run, now)
     else {
-      const taken = await takeLoginPlace($, target)
+      const taken = await takeLoginPlace($, target, true) // 1.17.0: the button works with every place taken
       if ('reason' in taken) {
         say($, `relogin: ${taken.reason}`)
         return false
