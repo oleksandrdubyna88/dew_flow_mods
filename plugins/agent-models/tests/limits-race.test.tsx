@@ -6,6 +6,7 @@ import {
   BAND, closeButton, L1, lastView, limitsButton, measured, MEASURED, pressClose, pressLimits, RESETS_AT, rowOf, spin, SURFACES, text, WEEK_RESETS_AT, window, world,
 } from './limits-fixtures'
 import type { Answer } from './limits-fixtures'
+import { openFromStart } from './messages-fixtures'
 
 // The limits line and the account it was fetched for; the ceiling of the fetch; what the flight and the failure remember.
 
@@ -228,7 +229,7 @@ for (const [maxRows, header] of [[16, 'Message 1 / 1'], [15, 'Message 1 / 1 (scr
     await world($, on, () => ({ status: 200, text: MEASURED }))
     const ui = await $.ui.mount({ ...NARROW, props: { ...NARROW.props, maxRows } })
     await pressLimits(ui)
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.redraw()
     expect((await text(ui, /^Message /))?.text).toBe(header)
     expect(await text(ui, L1)).toBeDefined() // the line is still drawn above the open viewer

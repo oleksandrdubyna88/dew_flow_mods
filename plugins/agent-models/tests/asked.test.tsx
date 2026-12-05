@@ -10,6 +10,7 @@ import {
   band, endSession, gate, ids, labels, listKeys, opened, PATH, pendingOf, recentOf, script, settle, start, stored, tickOnce, turnComplete, turnStart, typedIn, world, writesOf,
 } from './asked-fixtures'
 import type { World } from './asked-fixtures'
+import { openFromEnd } from './messages-fixtures'
 import { A, pin, SCROLL_REJECTED, seededPins } from './pins-fixtures'
 
 // The last answer list of 1.9.0 (plan research/PLAN_agent_models_1_9_0.md, A5-A13, A15, A17, A20): the rows, the pending row of a question the
@@ -287,7 +288,7 @@ test('A9a the refresh points: the list open, turn.start and turn.complete of the
   f.typed('qA', 'alpha')
   const ui = await band($) // no session.start: nothing has read the file
   expect(w.reads).toHaveLength(0)
-  await ui.press({ key: 'last-answer' })
+  await openFromEnd(ui)
   await settle()
   expect(ids(w), 'the list open refreshes').toEqual(['qA'])
   expect(w.reads).toHaveLength(1)
@@ -329,7 +330,7 @@ test('A9b the tick refreshes only while the list is open or something is pending
   f.typed('qC', 'charlie')
   await tickOnce(w)
   expect(ids(w), 'it grew: a refresh').toEqual(['qC', 'qB', 'qA'])
-  await ui.press({ key: 'last-answer' }) // closed again
+  await ui.press({ key: 'my-messages' }) // closed again (`messages ▴`)
   await settle()
   await typedIn($, 'ghost') // pending: the tick looks again
   const pendingStats = w.stats
