@@ -167,6 +167,26 @@ test('WIN_WRITE: non-ASCII text on stdin round-trips with the UTF-8 console pref
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith('.')), [])
 })
 
+// 1.19.1 (todo/PLAN_agent_models_1_19_1.md): the file forms of `A@x.com` and `a@x.com` (fileLabelOf in keys-store.ts) on a real
+// Windows file system: `^` stands in a name, and the two files stay apart where the old names (`A@x.com`, `a@x.com`) were one file.
+test('WIN_WRITE and WIN_REMOVE: the file forms of two labels that differ only in case are two files', { skip: SKIP }, () => {
+  const write = snippet('keys-store.ts', 'WIN_WRITE')
+  const remove = snippet('keys-store.ts', 'WIN_REMOVE')
+  const dir = temp()
+  const upper = path.join(dir, 'reading.^a@x.com.json')
+  const lower = path.join(dir, 'reading.a@x.com.json')
+  for (const [target, text] of [[upper, '{"k":"upper"}'], [lower, '{"k":"lower"}']]) {
+    const r = run(write, { AM_PATH: target }, text)
+    assert.equal(r.status, 0, r.stderr)
+  }
+  assert.equal(fs.readFileSync(upper, 'utf8'), '{"k":"upper"}')
+  assert.equal(fs.readFileSync(lower, 'utf8'), '{"k":"lower"}')
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['reading.^a@x.com.json', 'reading.a@x.com.json'])
+  const r = run(remove, { AM_PATH: upper })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(fs.readdirSync(dir), ['reading.a@x.com.json'])
+})
+
 test('WIN_REMOVE: removes the file; a missing file is exit 0', { skip: SKIP }, () => {
   const code = snippet('keys-store.ts', 'WIN_REMOVE')
   const dir = temp()

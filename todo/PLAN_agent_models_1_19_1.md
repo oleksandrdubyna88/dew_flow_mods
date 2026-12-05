@@ -11,6 +11,10 @@
   (The follow-up "key labels that differ only in letter case on Windows" in `todo/README.md`, from the Opus code review of 1.16.1. The
   row gave two ways: refuse such a pair, or name the files by a hash of the label. consask 2026-12-05 (`32f09e7e`, codex; the second
   vendor was rate-limited): a reversible case-safe form is the least risky; a hash renames every file in use.)
+  (coai plan round 1, 2026-12-05, codex only: the manual flag of an upper-case label set by 1.17.0-1.19.0 would be lost, so 1.19.1 is
+  released in the same promotion as 1.17.0-1.19.0 (no released version ever writes a manual file under the old name); a real Windows
+  round trip of the two file forms added to `tools/win-snippets.test.mjs`; the copy-proof finding rejected, C1 checks the 1.6.0 tag
+  for versions above 1.6.0.)
 
 ## Symptom
 
@@ -36,8 +40,8 @@ named there; session files are named by user and session id, not by label, and t
   (every file in use would get a new name, so an old and a new version on the same folder would not see each other's state during an
   update).
 - Known edge: a label WITH an upper-case letter gets a new file name. Its old reading is a cache (read again at the next request) and its
-  old probe mark is short-lived; a `manual only` flag set on such a key by 1.17.0-1.19.0 is not seen (1.17.0 is not released yet when
-  this is written, so no such file exists). While one OS user runs 1.19.0 and another 1.19.1 on the same folder, they do not share the
+  old probe mark is short-lived. The `manual only` flag came in 1.17.0, which is not released; 1.19.1 goes out in the same promotion
+  as 1.17.0-1.19.0, so no released version writes a manual file under the old name. While one OS user runs 1.19.0 and another 1.19.1 on the same folder, they do not share the
   state of such a key. `^` stands in a file name on Linux and Windows; the writes pass the path as an argument (`sh` `$1`) or in an
   environment variable (PowerShell), never inside a command line.
 
@@ -48,10 +52,13 @@ named there; session files are named by user and session id, not by label, and t
 - CF2 — a lower-case label keeps its 1.19.0 file name (`reading.k1.json`, `manual.<email>.json` are read).
 - CF3 — the file form: `k1`, `200usd` unchanged; `K4` → `^k4`; distinct labels give forms that stay distinct when folded.
 - RED: with `fileLabelOf` as the identity (the 1.19.0 naming), CF1 and CF3 fail; CF2 passes.
+- `tools/win-snippets.test.mjs` (Windows CI job): `WIN_WRITE` writes `reading.^a@x.com.json` and `reading.a@x.com.json` into one folder
+  of a real Windows file system as two files with their own text, and `WIN_REMOVE` removes one and leaves the other.
 
 ## Definition of done
 
 - CF1-CF3 green, the full mod suite and the tools tests green (the known slow-machine flake L5 aside), the type baseline unchanged.
 - `MOD_VERSION`, `plugin.json` and the first `WHATS_NEW` entry say 1.19.1.
 - Docs updated: `README.md` (the manual flag's file), `research/module_marketplace.md` (the Shared keys row), `research/module_tests.md`.
-- Released after 1.19.0, with the owner's approval of the `release` environment, and installed where 1.19.0 is.
+- Released in one promotion with 1.17.0-1.19.0 (the tip of `main` after this merge), with the owner's approval of the `release`
+  environment, and installed on AI1, AI2, WSL and Windows.
