@@ -9,6 +9,8 @@
 > Epoch 1 · approved 2026-12-05 · by owner · state: open
 
   (The owner, 2026-12-05, ask 5 of five; merges allowed, questions to the consultants.)
+  (coai plan round 1, 2026-12-05: the close action on `messages ▴`, MM7 and the rebase run added; the copy-proof finding
+  rejected.)
 
 ## Owner's ask (2026-12-05)
 
@@ -29,7 +31,9 @@
 - Where the last-answer list cannot work today (`isAnswerShown(viewport)` false, the main screen), `from the end` is drawn dim with
   the reason `open the transcript view to jump to an answer` and does nothing; `from the start` works everywhere, as `messages`
   does.
-- A viewer or list opened from the menu closes as today (its own Close / press on the button again).
+- Closing: while the menu, the viewer or the answer list is open, the button reads `messages ▴`, and a press on it closes
+  whichever of them is open (the viewer also keeps its own Close). So the answer list keeps a close action after its own button
+  is gone.
 
 ### Version and docs
 
@@ -44,6 +48,9 @@
 - **MM4**: `from the end` opens the answer list (recent questions and pins) and closes the menu.
 - **MM5**: on the main screen `from the end` is dim with its reason and a press does nothing.
 - **MM6**: opening the menu closes the tasks, login, restart (and wake, if present) lists, and the other way round.
+- **MM7**: `from the end`, then a press on `messages ▴`: the answer list closes; the same for the viewer.
+- The RED run is against 1.16.2; before merge the branch is rebased on the merged 1.17.0 and 1.18.0 and the whole suite runs
+  there.
 - Existing viewer and answer-list tests keep passing, with their entry press changed to the menu.
 
 ## Definition of done
