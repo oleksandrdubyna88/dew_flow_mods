@@ -1,5 +1,5 @@
 import type { Engine, Mounted } from 'claude-code/testing'
-import type { On, PromptSubmitResult } from 'claude-code'
+import type { On, PromptSubmitResult, SessionMessage } from 'claude-code'
 
 import type { Wake } from '../types'
 import { WAKE_TEXT } from '../hooks/wake'
@@ -179,7 +179,7 @@ export const dueNow = async (w: WakeWorld) => {
   await spin()
 }
 /** A session with no transcript file: the `last answer` list reads these engine rows (a wake line and a question). */
-export const asRows = (rows: { text: string; uuid: string }[]) => rows.map(r => ({ role: 'user' as const, text: r.text, toolUses: [] as never[], uuid: r.uuid }))
+export const asRows = (rows: { text: string; uuid: string }[]): SessionMessage[] => rows.map(r => ({ role: 'user', text: r.text, toolUses: [], uuid: r.uuid }))
 export const shownQuestions = async (ui: Ui): Promise<string[]> => {
   await pressKey(ui, 'last-answer')
   const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => k.startsWith('answer-q-'))

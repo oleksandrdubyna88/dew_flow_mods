@@ -13,7 +13,7 @@ import { limitsClock, MINUTE_MS, minutesLeft, resetText } from './limits'
 import { LOGIN_COLOR, reasonLine } from './prompts'
 import { submitRefusal } from './tasks'
 import { note } from './notes'
-import { forgetSentTexts, joinedText, markWakeInFlight, readPrompts, settleWakeSent } from './wake-prompts'
+import { dropWakeInFlight, forgetSentTexts, joinedText, markWakeInFlight, readPrompts, settleWakeSent } from './wake-prompts'
 
 export const WAKE_MS = 60 * MINUTE_MS // 1.12.0: every hour, counted from the last activity
 export const WAKE_LOST_MS = 2 * WAKE_MS // a wake prompt that has not settled after two intervals counts as lost (the person may have removed it from the queue)
@@ -34,6 +34,7 @@ const wake = atom({ plugin: 'agent-models', key: 'wake' } as const, null as Wake
 // 1.12.0: the person turned the wake off in this session (it is on by default). Written before the wake goes off; a /clear keeps it.
 const wakeOff = atom({ plugin: 'agent-models', key: 'wakeOff' } as const, false)
 
+let activityGen = 0 // counts the person's prompts and the finished turns: a claimed wake that finds it moved is no longer quiet
 let isOnTold = false // 1.13.2: the "wake: on" message, once per process
 let isInteractive = true // a `-p` run (session.start with isInteractive false) never arms the wake by default
 let isBusy = false // a main-loop turn runs: a long turn is not an hour of quiet, so no wake is claimed meanwhile
@@ -174,6 +175,7 @@ async function sendingText($: EngineInterface): Promise<string | undefined> {
 
 /** A prompt of the person or a finished main-loop turn: an armed wake counts its hour from now. Never rejects. */
 export async function noteWakeActivity($: EngineInterface): Promise<void> {
+  activityGen += 1 // a wake that was claimed and is still reading its prompts sees it and sends nothing
   try {
     if ((await read($, wake)) === null) return
     const now = await limitsClock($)
@@ -200,14 +202,14 @@ export async function clearWake($: EngineInterface, reason = 'clear'): Promise<v
 let isTicking = false // this scope's one tick at the wake: a second tick that starts while one is claiming does nothing
 let blockedTicks = 0 // ticks turned away by the guard since it was taken; WAKE_GUARD_TICKS of them: the holder is lost
 let tickId = 0 // the newest tick that took the guard: an older, lost one does not release it
-let flight: { since: number } | undefined // the last wake prompt has not settled: the engine holds it until its turn starts
+let flight: { since: number; sid?: string; text?: string } | undefined // the last wake prompt has not settled: the engine holds it until its turn starts
 
 // One wake prompt. `$.prompt.submit` settles when its turn starts (the engine runs a plugin's prompt once the session is idle), so
 // the marker stays set while a long turn runs, and a due time in that time sends nothing new (it says so in a toast). A prompt the
 // person removed from the queue never settles: a marker older than WAKE_LOST_MS counts as lost. A drop or a rejection toasts the
 // reason; the wake stays on and the next due time sends again.
-function send($: EngineInterface, now: number, sid: string): void {
-  const mine = { since: now }
+function send($: EngineInterface, now: number, sid: string, gen: number): void {
+  const mine: { since: number; sid?: string; text?: string } = { since: now }
   flight = mine
   void (async () => {
     let text: string | undefined
@@ -216,11 +218,13 @@ function send($: EngineInterface, now: number, sid: string): void {
       text = joinedText(await readPrompts($, sid), WAKE_TEXT) // 1.18.0: every active prompt, ONE message; read from the store at the send
       if (text === undefined) return // every prompt is paused: a wake sends nothing (the list says so)
       // the read took time: a wake of an ended session, or one turned off meanwhile, sends nothing (the session id captured at the claim)
-      if ((await $.session.id()) !== sid || (await read($, wake)) === null) {
+      if ((await $.session.id()) !== sid || (await read($, wake)) === null || gen !== activityGen) {
         text = undefined
         return
       }
-      markWakeInFlight(text) // the transcript line may be there while the hook waits; stored only once the prompt is accepted
+      mine.sid = sid
+      mine.text = text
+      markWakeInFlight(sid, text) // the transcript line may be there while the hook waits; stored only once the prompt is accepted
       const refusal = submitRefusal(await $.prompt.submit({ text, asUser: true }))
       isAccepted = refusal === undefined
       say($, refusal === undefined ? wakeSentNote(text) : `wake: ${refusal}`)
@@ -261,6 +265,7 @@ export async function wakeTick($: EngineInterface): Promise<void> {
       if (left !== w.minute) await update($, wake, cur => (cur === null ? null : { ...cur, minute: left }))
       return
     }
+    const gen = activityGen // the quiet this claim is made in: activity before the submit ends it
     const claim = { isMine: false }
     await update($, wake, cur => {
       claim.isMine = cur !== null && now >= cur.nextAt // set again on a version miss
@@ -268,7 +273,10 @@ export async function wakeTick($: EngineInterface): Promise<void> {
     })
     if (!claim.isMine) return
     if (flight !== undefined && now - flight.since < WAKE_LOST_MS) say($, SKIP_TOAST)
-    else send($, now, await $.session.id()) // the session the wake was claimed in
+    else {
+      if (flight?.sid !== undefined && flight.text !== undefined) dropWakeInFlight(flight.sid, flight.text) // declared lost: the engine may never run it
+      send($, now, await $.session.id(), gen) // the session the wake was claimed in
+    }
   } catch {
     // a refused state call or clock: the next tick tries again
   } finally {

@@ -346,8 +346,12 @@ export function wakeListView($: EngineInterface, e: RenderEvent, t: WakeList, wa
       {isLoaded && t.isDefaultPaused && t.items.every(x => x.isPaused) && <Text dimColor>{ALL_PAUSED_NOTE}</Text>}
       {t.note !== undefined && <Text dimColor>{t.note}</Text>}
       <Box>
-        <Input key={`wake-add-${t.nextId}`} placeholder="a new wake prompt" submitLabel="add" value={t.draft} onInput={keepTyped} onSubmit={v => void addPrompt($, t.key, v)} />
-        <Button key="wake-add" label="add" onPress={() => void addPrompt($, t.key)} />
+        {isLoaded ? (
+          <Input key={`wake-add-${t.nextId}`} placeholder="a new wake prompt" submitLabel="add" value={t.draft} onInput={keepTyped} onSubmit={v => void addPrompt($, t.key, v)} />
+        ) : (
+          <Text dimColor>{t.note === undefined ? 'loading…' : 'not read'}</Text> // an add before the list is read could not be placed
+        )}
+        <Button key="wake-add" label="add" dimColor={!isLoaded} onPress={() => (isLoaded ? void addPrompt($, t.key) : undefined)} />
         <Button key="wake-close" label="Close" role="dismiss" onPress={() => void closeWakeList($)}>
           <Text color={CLOSE_COLOR}>Close</Text>
         </Button>

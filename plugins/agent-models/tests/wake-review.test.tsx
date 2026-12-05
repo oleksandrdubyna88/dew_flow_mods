@@ -1,7 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { WAKE_TEXT, wakeQuote } from '../hooks/wake'
+import { COMPOSER, submitOf } from './asked-fixtures'
+
+import { WAKE_LOST_MS, WAKE_TEXT, wakeQuote } from '../hooks/wake'
 import { NO_PROMPTS, promptsKey, promptsOf, sentKey, WAKE_PROMPT_CHARS, WAKE_PROMPT_LIMIT } from '../hooks/wake-prompts'
 import {
   addPrompt, advance, asRows, dueNow, gate, H, hasText, mountBand, openList, pressKey, pressWake, shownQuestions, spin, wakeToasts, wakeWorld,
@@ -212,5 +214,118 @@ test('R9 a store that cannot be read does not lose the sent text from memory', a
   expect(w.sent.map(s => s.text)).toEqual(['verify the deploy'])
   rows = asRows([{ text: 'an ordinary question', uuid: 'q1' }, { text: 'verify the deploy', uuid: 'wk1' }])
   expect(await shownQuestions(ui)).toEqual(['answer-q-q1'])
+  await ui.unmount()
+})
+
+// --- round 2 ---
+
+test('R10 the person\'s prompt while the send reads the list: the hour starts over and nothing is submitted', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  await advance(w, 2_000) // armed
+  const held = gate()
+  w.onGet = key => {
+    if (key !== LIST_KEY) return undefined
+    w.onGet = undefined
+    return held.wait
+  }
+  await advance(w, H) // due: claimed, the send waits for the list
+  await $.prompt.submit(submitOf('typed by the person', COMPOSER)) // activity while the list is read
+  await spin()
+  held.release()
+  await spin()
+  expect(w.sent.map(s => s.text), 'only the person\'s own prompt reached the engine').toEqual(['typed by the person'])
+})
+
+const rowsOf = (...rows: [string, string][]) => asRows(rows.map(([text, uuid]) => ({ text, uuid })))
+
+test('R11 a wake in flight is known only in the session that sent it', async ($, on) => {
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
+  let rows = rowsOf(['an ordinary question', 'q1'])
+  on('session.messages', () => ({ value: rows }))
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  await freshSession($)
+  const ui = await mountBand($)
+  await openList(ui)
+  await addPrompt(ui, 'scoped wake text')
+  await pressKey(ui, 'wake-pause-default')
+  await openList(ui)
+  w.holds[0] = gate().wait // never settles in this test
+  await dueNow(w)
+  rows = rowsOf(['an ordinary question', 'q1'], ['scoped wake text', 'wk1'])
+  expect(await shownQuestions(ui), 'in the sending session it is no question').toEqual(['answer-q-q1'])
+  w.sid = 'another-session' // the session moved
+  expect(await shownQuestions(ui), 'in another session the same words are a question').toEqual(['answer-q-wk1', 'answer-q-q1'])
+  await ui.unmount()
+})
+
+test('R11b a session end drops the markers of the wakes in flight', async ($, on) => {
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
+  let rows = rowsOf(['an ordinary question', 'q1'])
+  on('session.messages', () => ({ value: rows }))
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  await freshSession($)
+  const ui = await mountBand($)
+  await openList(ui)
+  await addPrompt(ui, 'ended wake text')
+  await pressKey(ui, 'wake-pause-default')
+  await openList(ui)
+  w.holds[0] = gate().wait
+  await dueNow(w)
+  await ui.unmount()
+  await freshSession($) // the session ends; the submit of the old one never settles
+  const again = await mountBand($)
+  rows = rowsOf(['an ordinary question', 'q1'], ['ended wake text', 'wk1'])
+  expect(await shownQuestions(again)).toEqual(['answer-q-wk1', 'answer-q-q1'])
+  await again.unmount()
+})
+
+test('R12 a wake submission declared lost loses its marker', async ($, on) => {
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
+  let rows = rowsOf(['an ordinary question', 'q1'])
+  on('session.messages', () => ({ value: rows }))
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  await freshSession($)
+  const ui = await mountBand($)
+  await openList(ui)
+  await addPrompt(ui, 'lost wake text')
+  await pressKey(ui, 'wake-pause-default')
+  w.holds[0] = gate().wait // the engine never answers: the prompt may have been removed from the queue
+  await dueNow(w)
+  expect(w.sent).toHaveLength(1)
+  await advance(w, H) // the next due time: skipped, the last wake still waits
+  await pressKey(ui, 'wake-edit-1')
+  await ui.input({ key: 'wake-editing', text: 'second wake text' })
+  await spin()
+  await openList(ui) // closed
+  await advance(w, H) // 2 x the interval since the first: it counts as lost, the next one is sent
+  expect(WAKE_LOST_MS).toBe(2 * H)
+  expect(w.sent.map(s => s.text)).toEqual(['lost wake text', 'second wake text'])
+  rows = rowsOf(['an ordinary question', 'q1'], ['lost wake text', 'wk1'], ['second wake text', 'wk2'])
+  expect(await shownQuestions(ui), 'the lost one is no longer known as a wake; the accepted one is').toEqual(['answer-q-wk1', 'answer-q-q1'])
+  await ui.unmount()
+})
+
+test('R13 the add field and button are dim with a reason until the list is loaded', async ($, on) => {
+  const w = await wakeWorld($, on, { isDefaultOn: true })
+  const held = gate()
+  w.onGet = key => {
+    if (key !== LIST_KEY) return undefined
+    w.onGet = undefined
+    return held.wait
+  }
+  const ui = await mountBand($)
+  await openList(ui) // the list is read from the store: it waits
+  const keys = async () => (await ui.findAll({ type: 'Input' })).map(x => x.key ?? '')
+  expect((await keys()).filter(k => k.startsWith('wake-add')), 'no add field before the list is loaded').toEqual([])
+  expect((await ui.find({ type: 'Button', key: 'wake-add' }))?.props.dimColor).toBe(true)
+  expect(await hasText(ui, 'loading…')).toBe(true)
+  await pressKey(ui, 'wake-add') // does nothing
+  expect(w.store.has(LIST_KEY)).toBe(false)
+  held.release()
+  await spin()
+  await ui.redraw()
+  expect((await keys()).filter(k => k.startsWith('wake-add'))).toHaveLength(1)
+  expect((await ui.find({ type: 'Button', key: 'wake-add' }))?.props.dimColor).not.toBe(true)
+  expect(await hasText(ui, 'loading…')).toBe(false)
   await ui.unmount()
 })

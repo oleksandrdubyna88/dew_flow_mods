@@ -16,7 +16,7 @@ export const PROMPT_FULL = `The list holds at most ${WAKE_PROMPT_LIMIT} prompts;
 export const promptTooLong = (n: number): string => `A wake prompt holds at most ${WAKE_PROMPT_CHARS} characters; this one has ${n}.`
 export const LIST_PREFIX = 'wake/prompts/'
 export const SENT_PREFIX = 'wake/sent/'
-export const SENT_KEEP = 5
+export const SENT_KEEP = 50
 export const NO_PROMPTS: StoredWakePrompts = { items: [], nextId: 1, isDefaultPaused: false }
 
 export const promptsKey = (sessionId: string): string => `${LIST_PREFIX}${sessionId}`
@@ -79,7 +79,8 @@ export async function readPrompts($: EngineInterface, sessionId: string): Promis
 // --- the texts a wake sent ---
 
 let sent: { sid: string; texts: string[] } | undefined // in memory for the questions' filter (which is synchronous); the store holds the last SENT_KEEP
-const inFlight: string[] = [] // the texts of wakes submitted and not yet settled: their transcript line may be there before the store knows them
+const inFlight: { sid: string; text: string }[] = [] // the wakes submitted and not yet settled, with their session: their transcript line may be there before the store knows them
+let activeSid: string | undefined // the session id last seen here: only its markers count
 
 const textsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string').slice(-SENT_KEEP) : [])
 const normal = (text: string): string => text.replace(/\r\n/g, '\n').trim()
@@ -88,6 +89,7 @@ const normal = (text: string): string => text.replace(/\r\n/g, '\n').trim()
 export async function loadSentTexts($: EngineInterface): Promise<void> {
   try {
     const sid = await bounded($, $.session.id(), 'the session id')
+    activeSid = sid
     if (sent?.sid === sid) return
     const texts = textsOf(await bounded($, $.store.get(sentKey(sid)), 'the store'))
     if (sent?.sid === sid) return // a send of this session came meanwhile
@@ -98,17 +100,23 @@ export async function loadSentTexts($: EngineInterface): Promise<void> {
 }
 
 /** A wake is about to submit `text`: its line may reach the transcript before the engine answers, so the question list knows it from now on (memory only). */
-export function markWakeInFlight(text: string): void {
-  inFlight.push(text)
+export function markWakeInFlight(sid: string, text: string): void {
+  activeSid = sid
+  inFlight.push({ sid, text })
+}
+
+/** The submission of `text` is declared lost (the engine never answered): its marker goes, as the marker of a refused one does. */
+export function dropWakeInFlight(sid: string, text: string): void {
+  const at = inFlight.findIndex(x => x.sid === sid && x.text === text)
+  if (at !== -1) inFlight.splice(at, 1)
 }
 
 /**
- * The submit of `text` settled: the marker goes. Only an ACCEPTED wake is kept (in memory first, then in the store, the last five); a
+ * The submit of `text` settled: the marker goes. Only an ACCEPTED wake is kept (in memory first, then in the store, the last fifty); a
  * refused one leaves no trace. A store that cannot be read or written never loses the text from memory. Never rejects.
  */
 export async function settleWakeSent($: EngineInterface, sid: string, text: string, isAccepted: boolean): Promise<void> {
-  const at = inFlight.indexOf(text)
-  if (at !== -1) inFlight.splice(at, 1)
+  dropWakeInFlight(sid, text)
   if (!isAccepted) return
   let before: string[] = sent?.sid === sid ? sent.texts : []
   if (sent?.sid !== sid) {
@@ -127,13 +135,15 @@ export async function settleWakeSent($: EngineInterface, sid: string, text: stri
   }
 }
 
-/** At a session end: the memory is dropped (the next session id reads its own). */
+/** At a session end: the memory and the markers are dropped (the next session id reads its own). */
 export function forgetSentTexts(): void {
   sent = undefined
+  inFlight.length = 0 // the submits of the ended session never count again
+  activeSid = undefined
 }
 
 /** Whether a prompt row of the transcript (clean text) is the whole text a wake sent, or is sending. */
 export const isSentWakeText = (clean: string): boolean => {
   const text = normal(clean)
-  return text !== '' && (inFlight.some(x => normal(x) === text) || (sent?.texts.some(x => normal(x) === text) ?? false))
+  return text !== '' && (inFlight.some(x => x.sid === activeSid && normal(x.text) === text) || (sent?.texts.some(x => normal(x) === text) ?? false))
 }

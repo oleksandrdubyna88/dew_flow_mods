@@ -248,21 +248,26 @@ test('WP7c a wake sent, the mod started over and the list edited: the transcript
   await again.unmount()
 })
 
-test('WP7d the sent texts kept in the store are the last five', async ($, on) => {
+test('WP7d the sent texts kept in the store are the last fifty', async ($, on) => {
   const w = await wakeWorld($, on, { isDefaultOn: true })
+  const seeded = Array.from({ length: 49 }, (_, i) => `s${i}`)
+  w.store.set(SENT_KEY, seeded)
+  await $.session.end({ reason: 'clear', sessionId: 'sess-w', resume: { id: 'sess-w' } }) // the memory of the sent texts starts over and reads the store
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await spin()
   const ui = await mountBand($)
   await open(ui)
   await add(ui, 'n')
   await press(ui, 'wake-pause-default')
   await dueNow(w)
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 2; i += 1) {
     await press(ui, 'wake-edit-1')
     await ui.input({ key: 'wake-editing', text: `v${i}` })
     await spin()
     await advance(w, H)
   }
-  expect(w.sent.map(s => s.text)).toEqual(['n', 'v0', 'v1', 'v2', 'v3', 'v4', 'v5'])
-  expect(w.store.get(SENT_KEY)).toEqual(['v1', 'v2', 'v3', 'v4', 'v5'])
+  expect(w.sent.map(s => s.text)).toEqual(['n', 'v0', 'v1'])
+  expect(w.store.get(SENT_KEY), '49 kept and 3 sent: the oldest of the 52 goes').toEqual([...seeded.slice(2), 'n', 'v0', 'v1'])
   await ui.unmount()
 })
 

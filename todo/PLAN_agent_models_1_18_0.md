@@ -11,7 +11,7 @@
 
   (The owner, 2026-12-05, ask 4 of five; merges allowed, questions to the consultants.)
   (coai plan round 1, 2026-12-05: the sent wake texts kept in the store, WP7b and WP7c added; the copy-proof finding rejected.)
-  (Review fixes, 2026-12-05, coai code round and Opus review: the stored list is validated as a whole at the boundary; a send checks the session and the wake again before it submits; a timed-out store write holds the change queue; a text is stored as sent only after acceptance (one in flight is known in memory); an unfinished edit survives a close; the "wake: on" message tells what the stored list sends; tests R3-R9 in `tests/wake-review.test.tsx`; the docs in `research/module_marketplace.md`. Implementation details, no design change.)
+  (Review fixes, round 1 and round 2, 2026-12-05, coai code round and Opus review: the stored list is validated as a whole at the boundary; a send checks the session and the wake again before it submits; a timed-out store write holds the change queue; a text is stored as sent only after acceptance (one in flight is known in memory); an unfinished edit survives a close; the "wake: on" message tells what the stored list sends; a claimed wake that meets the person's activity before its submit sends nothing; in-flight markers are scoped to their session and dropped when the submission is lost or the session ends; the last 50 sent texts are kept; the add field waits for the loaded list; tests R3-R13 in `tests/wake-review.test.tsx`; the docs in `research/module_marketplace.md`. Implementation details, no design change.)
 
 ## Owner's ask (2026-12-05)
 
@@ -38,7 +38,7 @@ paused."
   turns, and a rotation hides an active prompt for hours. When every prompt is paused, the wake sends nothing and the list says
   `all prompts paused: a wake sends nothing`; the timer still runs.
 - The old transcript texts (`WAKE_TEXTS`) still count as wake prompts for the activity check. Each joined text that a wake sends
-  is also kept in the store (`wake/sent/<sid>`, the last 5 texts), so after a restart of the mod or an edit of the list the
+  is also kept in the store (`wake/sent/<sid>`, the last 50 texts since round 2 of the review), so after a restart of the mod or an edit of the list the
   activity check still knows that transcript prompt was a wake, not the user.
 
 ### Version and docs
