@@ -1,4 +1,5 @@
-// The `last answer` button (1.5.0) and its list (1.6.0): the button opens a list under the account row. Since 1.9.0 its rows are the last three
+// The `last answer` list (1.5.0, 1.6.0): since 1.19.0 it opens from the `messages ▾` menu (`from the end`, hooks/messages-menu.tsx) and closes by
+// the `messages ▴` button; it has no button of its own. It is drawn under the account row. Since 1.9.0 its rows are the last three
 // questions of the session (hooks/asked.ts reads them from the transcript file, also those typed while Claude worked, and none from before a
 // compaction), newest first, a submitted question the file does not hold yet (dim, `sending…`) before them; then a separator (only with pins)
 // and the pins (hooks/pins.tsx). A press on a question scrolls to the uuid of its line, and must call `$.ui.scroll` at once (an `await` before
@@ -9,12 +10,10 @@ import type { EngineInterface } from 'claude-code'
 
 import type { AskedQuestion, Pin, PendingQuestion } from '../types'
 import { refreshRecent, RECENT_MAX, tickAsked } from './asked'
-import { BUTTON_COLOR, CLOSE_COLOR } from './prompts'
+import { BUTTON_COLOR, CLOSE_COLOR, messagesLabel } from './prompts'
 import type { ScrollPress } from './pins'
 import { PIN_COLOR, PIN_ICON, pinPress, runPress, unpin } from './pins'
 
-export const ANSWER_LABEL = 'last answer'
-export const ANSWER_KEY = 'last-answer'
 export const QUESTION_KEY = 'answer-q-' // plus the question line's uuid
 export const PENDING_KEY = 'answer-pending-' // plus the file length at the submit and the entry's place
 export const NO_QUESTION_ROW = '› no question yet'
@@ -36,17 +35,14 @@ export async function currentAnswerListOpen($: EngineInterface): Promise<boolean
 /** Whether the button is drawn: not on the terminal's main screen, where the transcript is its own scrollback and no scroll works. */
 export const isAnswerShown = (viewport: { isFullscreen?: boolean } | undefined): boolean => viewport?.isFullscreen !== false
 
-/** The button's label: an arrow says the list is closed (down) or open (up). */
-export const answerLabel = (isOpen: boolean): string => `${ANSWER_LABEL} ${isOpen ? '▴' : '▾'}`
-
-/** The cells the account row takes when it is drawn without the messages button (the open viewer): what wraps at the band's width. */
-export function accountRowCells(row: { account: string; isKnown: boolean; isLoginPending: boolean; tasks: string; wake: string; isAnswerShown: boolean; restart?: string; auto?: string }): number {
+/** The cells the account row takes (the `messages ▴` button first, as the open viewer draws it): what wraps at the band's width. */
+export function accountRowCells(row: { account: string; isKnown: boolean; isLoginPending: boolean; tasks: string; wake: string; restart?: string; auto?: string }): number {
   const framed = (label: string): number => label.length + BUTTON_FRAME
   return (
+    framed(messagesLabel(true)) + GAP +
     (row.isKnown ? framed(row.account) : row.account.length) +
     GAP + framed('login ▾') + (row.isLoginPending ? ' logging in…'.length : 0) +
     GAP + framed(row.tasks) +
-    (row.isAnswerShown ? GAP + framed(answerLabel(false)) : 0) +
     GAP + framed(row.wake) +
     (row.restart === undefined ? 0 : GAP + framed(row.restart)) + // 1.13.0: the restart button after the wake
     (row.auto === undefined ? 0 : GAP + framed(row.auto)) // 1.13.3: the auto button after it (with the starter)
@@ -58,7 +54,7 @@ export function accountRowCells(row: { account: string; isKnown: boolean; isLogi
 /** The press on a question row: the uuid of its line, never its text; the newest question's heading is `last answer`, the others' `earlier question`. */
 export const questionPress = (id: string, isNewest: boolean): ScrollPress => ({ label: isNewest ? 'last answer' : 'earlier question', id })
 
-// The button opens or closes the list. Opening closes the tasks view and the message viewer (`closeOthers`): the three are never open
+// `from the end` opens the list (a press when it is open closes it). Opening closes the tasks view and the other lists (`closeOthers`): they are never open
 // together, so the viewer's row count stays what it was. Opening also reads the file again, after the flag is written (the press showed at once).
 export async function toggleAnswerList($: EngineInterface, closeOthers: () => Promise<unknown>): Promise<void> {
   try {
@@ -95,16 +91,6 @@ export async function clearAnswerList($: EngineInterface): Promise<void> {
 }
 
 type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
-
-export function answerButton($: EngineInterface, e: RenderEvent, isOpen: boolean, closeOthers: () => Promise<unknown>) {
-  const { Button, Text } = $.ui.resolve(e)
-  const label = answerLabel(isOpen)
-  return (
-    <Button key={ANSWER_KEY} label={label} onPress={() => void toggleAnswerList($, closeOthers)}>
-      <Text color={BUTTON_COLOR}>{label}</Text>
-    </Button>
-  )
-}
 
 function pinRow($: EngineInterface, e: RenderEvent, pin: Pin) {
   const { Box, Button, Text } = $.ui.resolve(e)

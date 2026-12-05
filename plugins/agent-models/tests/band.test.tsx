@@ -206,7 +206,7 @@ test('the band composes the rest of the chain below it', async ($, on) => {
 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.props.label).toBe('messages')
+    expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.props.label).toBe('messages ▾')
     expect((await ui.find({ type: 'Text', text: 'task a1' }))?.text).toBe('task a1')
     expect((await ui.find({ type: 'Text', text: 'other band' }))?.text).toBe('other band')
     await ui.unmount()

@@ -3,6 +3,7 @@ import type { Engine, Mounted } from 'claude-code/testing'
 import type { On, ProcessRunResult } from 'claude-code'
 
 import { ok, SID } from './transcript-fixtures'
+import { openFromStart, pressMessages } from './messages-fixtures'
 import { add, addField, draw, type, kept } from './tasks-fixtures'
 
 import { NOTE_EMPTY, NOTE_FULL, noteTooLong, SENDING, TASK_CHARS, TASK_LIMIT } from '../hooks/tasks'
@@ -160,14 +161,14 @@ test('R5 a tasks press while the messages load ends with exactly one view open',
     return { value: [{ role: 'user', text: 'hello', toolUses: [] }] }
   })
   const ui = await $.ui.mount(BAND)
-  await ui.press({ key: 'my-messages' })
+  await openFromStart(ui)
   await ui.press({ key: 'my-tasks' })
   release()
   await spin()
   await ui.redraw()
   expect(await addField(ui)).toBeDefined()
   expect(await text(ui, /^Message /)).toBeUndefined()
-  await ui.press({ key: 'my-messages' }) // the messages button is not stuck on Loading
+  await openFromStart(ui) // the messages button is not stuck on Loading
   expect(await text(ui, 'Message 1 / 1')).toBeDefined()
   expect(await addField(ui)).toBeUndefined()
   await ui.unmount()
@@ -300,8 +301,10 @@ const heldLog = (on: On, late: () => ProcessRunResult | { deny: string }) => {
 test('R6 a log read that lands after the tasks view opened changes nothing', async ($, on) => {
   const seen = heldLog(on, () => ok('["late"]'))
   const ui = await $.ui.mount(BAND)
-  await ui.press({ key: 'my-messages' })
-  await ui.press({ key: 'my-messages' }) // a press while the log is read is ignored
+  await pressMessages(ui)
+  const first = ui.press({ key: 'messages-from-start' })
+  await ui.press({ key: 'messages-from-start' }) // a second press that begins together: the log is read once
+  await first
   await ui.press({ key: 'my-tasks' })
   seen.release()
   await spin()
@@ -312,7 +315,7 @@ test('R6 a log read that lands after the tasks view opened changes nothing', asy
   expect(await text(ui, 'late')).toBeUndefined()
   expect(await text(ui, /Loading messages/)).toBeUndefined()
   expect(seen.messages).toBe(0)
-  await ui.press({ key: 'my-messages' }) // not stuck on Loading: the next press reads again
+  await openFromStart(ui) // not stuck on Loading: the next press reads again
   expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
   expect(await text(ui, 'again')).toBeDefined()
   expect(await addField(ui)).toBeUndefined()
@@ -322,7 +325,7 @@ test('R6 a log read that lands after the tasks view opened changes nothing', asy
 test('R7 a log read that FAILS after the tasks view opened starts no transcript read', async ($, on) => {
   const seen = heldLog(on, () => ({ deny: 'timed out' }))
   const ui = await $.ui.mount(BAND)
-  await ui.press({ key: 'my-messages' })
+  await openFromStart(ui)
   await ui.press({ key: 'my-tasks' })
   seen.release()
   await spin()

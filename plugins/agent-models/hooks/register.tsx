@@ -9,7 +9,8 @@ import {
 } from './prompts'
 import { accountButton, currentLimits, emailOf, isLimitsShown, limitsClock, limitsRow, limitsText, tickLimits, watchLimitsMinute } from './limits'
 import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settleTasks, taskButtonLabel, tasksButton, tasksView } from './tasks'
-import { accountRowCells, answerButton, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer } from './answer'
+import { accountRowCells, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer, toggleAnswerList } from './answer'
+import { clearMessagesMenu, closeMessagesMenu, currentMenuOpen, messagesButton, messagesMenu } from './messages-menu'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
 import { clearPins, currentPins, pinnedRow } from './pins'
 import { tellUpdate } from './notes'
@@ -147,27 +148,40 @@ const agentRows = ($: EngineInterface, list: readonly AgentRow[], e: RenderEvent
   ))
 }
 
-// The six openers (the message viewer, the tasks view, the `last answer` list, the `login ▾` list, 1.13.1 the `restart ▾` list, 1.18.0 the `wake ▾` list) close
+// The openers (the message viewer, the tasks view, the answer list, the `login ▾` list, 1.13.1 the `restart ▾` list, 1.18.0 the `wake ▾` list, 1.19.0 the `messages ▾` menu) close
 // the others: never open together. Each closer runs ALL its closes, whatever one of them does (a refused write of one view's state must not leave the other
 // open); none rejects.
 const settled = (closes: readonly Promise<unknown>[]): Promise<void> => Promise.allSettled(closes).then(() => undefined)
 async function closeForViewer($: EngineInterface): Promise<void> {
-  await settled([closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($), closeWakeList($)])
+  await settled([closeMessagesMenu($), closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($), closeWakeList($)])
 }
 async function closeForTasks($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeAnswerList($), closeKeysList($), closeRestartList($), closeWakeList($)])
+  await settled([closeMessagesMenu($), closeViewer($), closeAnswerList($), closeKeysList($), closeRestartList($), closeWakeList($)])
 }
 async function closeForList($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($), closeKeysList($), closeRestartList($), closeWakeList($)])
+  await settled([closeMessagesMenu($), closeViewer($), closeTasks($), closeKeysList($), closeRestartList($), closeWakeList($)])
 }
 async function closeForKeys($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($), closeAnswerList($), closeRestartList($), closeWakeList($)])
+  await settled([closeMessagesMenu($), closeViewer($), closeTasks($), closeAnswerList($), closeRestartList($), closeWakeList($)])
 }
 async function closeForRestart($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($), closeWakeList($)])
+  await settled([closeMessagesMenu($), closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($), closeWakeList($)])
 }
 async function closeForWake($: EngineInterface): Promise<void> {
-  await settled([closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($)])
+  await settled([closeMessagesMenu($), closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($)])
+}
+// 1.19.0: the `messages ▾` menu opens: every other view is closed (the viewer and the answer list open only from the menu's items).
+async function closeForMenu($: EngineInterface): Promise<void> {
+  await settled([closeViewer($), closeTasks($), closeAnswerList($), closeKeysList($), closeRestartList($), closeWakeList($)])
+}
+// The menu's items: the menu closes at once (also when the viewer's read is still running), then the view opens as its own button did.
+async function pressFromStart($: EngineInterface): Promise<void> {
+  await closeMessagesMenu($)
+  await openViewer($, () => closeForViewer($))
+}
+async function pressFromEnd($: EngineInterface): Promise<void> {
+  await closeMessagesMenu($)
+  await toggleAnswerList($, () => closeForList($))
 }
 
 // /keys-sync: the vault's keys into ~/.config/claude-tokens/keys.json (bin/claude-keys-sync.sh). Its output names labels only.
@@ -189,21 +203,14 @@ async function runKeysSync($: EngineInterface): Promise<string> {
   }
 }
 
-const openButton = ($: EngineInterface, e: RenderEvent, isLoading = false) => {
-  const { Button, Text } = $.ui.resolve(e)
-  return (
-    <Button key="my-messages" label="messages" dimColor={isLoading} onPress={() => void openViewer($, () => closeForViewer($))}>
-      <Text color={BUTTON_COLOR}>messages</Text>
-    </Button>
-  )
-}
+// 1.19.0: the one `messages ▾` button; `isOpen`: the menu, the viewer or the answer list is open (then `▴`, and a press closes them).
+const openButton = ($: EngineInterface, e: RenderEvent, isOpen: boolean, isListShown: boolean) => messagesButton($, e, isOpen, isListShown, () => closeForMenu($))
 
-// The viewer's line under the agent rows when there is nothing to page through.
+// The viewer's line under the agent rows when there is nothing to page through (the `messages ▴` button of the account row closes it).
 const statusRow = ($: EngineInterface, e: RenderEvent, view: Viewer) => {
   const { Box, Text } = $.ui.resolve(e)
   return (
     <Box>
-      {openButton($, e, view.isLoading)}
       {view.isLoading ? (
         <Text dimColor> Loading messages…</Text>
       ) : view.isFailed ? (
@@ -248,6 +255,7 @@ type Page = {
   pendingQuestions: readonly PendingQuestion[] // the questions the file does not hold yet: drawn before them
   pins: readonly Pin[] // the rows after them
   isAnswerListOpen: boolean
+  isMenuOpen: boolean // 1.19.0: the `messages ▾` menu
   hasAnswerButton: boolean // false on the terminal's main screen, where no transcript scroll works
   wakeLabel: string // the wake button's label of this draw (the viewer counts what is drawn)
   isWakeOn: boolean
@@ -269,7 +277,7 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   const note = view.isFromLog ? LOG_NOTE : VIEWER_NOTE
   const { text, isKnown } = accountLabel(page.account)
   const keyText = keyAccountText(page.keys)
-  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, isAnswerShown: page.hasAnswerButton, restart: restartLabel(page.restart.view, page.restart.run) }) // 1.15.0: auto is a row of the restart ▾ list
+  const accountCells = accountRowCells({ account: keyText ?? text, isKnown: keyText === undefined && isKnown, isLoginPending: page.isLoginPending, tasks: taskButtonLabel(page.tasks), wake: page.wakeLabel, restart: restartLabel(page.restart.view, page.restart.run) }) // 1.15.0: auto is a row of the restart ▾ list
   // the key line as drawn (1.11.1: the limits line's parts), so the viewer counts the rows it wraps to
   const limitsLine = keyText === undefined ? limitsText(page.limits, emailOf(page.account), page.limitsNow) : readingParts(shownReading(page.keys), page.keysNow).map(p => p.text).join('')
   const fixed = viewerFixedRows(props.bodyColumns, view.isCapped, page.login.reason, limitsLine, note, accountCells)
@@ -286,30 +294,27 @@ const pageRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
   )
 }
 
-// The account row: [ messages ]  <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 1h ] while the viewer is closed (`lead` is the
-// messages button), <account>  [ login ]  [ tasks (n) ]  [ last answer ▾ ]  [ wake 1h ] above an open viewer.
-// The wake button (hooks/wake.tsx) arms a send of `продолжай автономно` every 2 hours; its label counts down. `last answer` (hooks/answer.tsx) is
-// left out on the terminal's main screen, where no transcript scroll works; its list (the last three questions, then the pins) opens under
-// the row. The signed-in <account> is a button: a press opens the limits line under the row (its numbers coloured by what is left,
+// The account row: [ messages ▾ ]  <account>  [ login ]  [ tasks (n) ]  [ wake 1h ]  [ restart ▾ ] (`lead` is the messages button: ▴ while its
+// menu, the viewer or the answer list is open). 1.19.0: its menu (hooks/messages-menu.tsx) opens under the row with `from the start` (the viewer) and
+// `from the end` (hooks/answer.tsx: the last three questions, then the pins, under the row); `from the end` is dim with its reason on the terminal's
+// main screen, where no transcript scroll works. The signed-in <account> is a button: a press opens the limits line under the row (its numbers coloured by what is left,
 // with a red Close beside it). Then the last login refusal, and the tasks view or the list (never drawn beside the viewer: each
 // opener closes the other two).
-const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: ReturnType<typeof openButton>) => {
+const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead: ReturnType<typeof openButton>) => {
   const { Box, Button, Text } = $.ui.resolve(e)
   const { text, isKnown } = accountLabel(page.account) // the whole email: the band wraps, it never cuts
   const keyText = keyAccountText(page.keys) // a session on a long-lived key shows the key and its account, not the base login's email
   return (
     <Box flexDirection="column">
       <Box>
-        {lead ?? null}
-        {lead ? <Text>{'  '}</Text> : null}
+        {lead}
+        <Text>{'  '}</Text>
         {keyText !== undefined ? <Text color={LOGIN_COLOR}>{keyText}</Text> : isKnown ? accountButton($, e, text) : <Text dimColor>{text}</Text>}
         <Text>{'  '}</Text>
         {keysButton($, e, page.isLoginPending, () => closeForKeys($))}
         {page.isLoginPending && <Text dimColor>{' logging in…'}</Text>}
         <Text>{'  '}</Text>
         {tasksButton($, e, page.tasks, () => closeForTasks($))}
-        {page.hasAnswerButton ? <Text>{'  '}</Text> : null}
-        {page.hasAnswerButton ? answerButton($, e, page.isAnswerListOpen, () => closeForList($)) : null}
         <Text>{'  '}</Text>
         {wakeButton($, e, page.wakeLabel, page.isWakeOn, () => closeForWake($))}
         <Text>{'  '}</Text>
@@ -317,6 +322,7 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
       </Box>
       {keyText === undefined ? limitsRow($, e, page.limits, emailOf(page.account), page.limitsNow) : coloredReading($, e, shownReading(page.keys), page.keysNow)}
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
+      {page.isMenuOpen && !page.view.isOpen ? messagesMenu($, e, page.hasAnswerButton, () => void pressFromStart($), () => void pressFromEnd($)) : null}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
       {page.wakeList.isOpen && !page.view.isOpen ? wakeListView($, e, page.wakeList, page.wake, page.wakeNow) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
@@ -327,14 +333,15 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead?: Retur
 }
 
 const viewerRows = ($: EngineInterface, e: RenderEvent, page: Page) => {
+  const lead = openButton($, e, page.isMenuOpen || page.view.isOpen || (page.hasAnswerButton && page.isAnswerListOpen), page.hasAnswerButton)
   if (!page.view.isOpen) {
-    return accountRow($, e, page, openButton($, e))
+    return accountRow($, e, page, lead)
   }
   const { Box, Text } = $.ui.resolve(e)
   const isStatus = page.view.isLoading || page.view.isFailed || page.texts.length === 0
   return (
     <Box flexDirection="column">
-      {accountRow($, e, page)}
+      {accountRow($, e, page, lead)}
       {isStatus ? statusRow($, e, page.view) : pageRows($, e, page)}
       {isStatus && page.view.isFromLog && !page.view.isLoading ? <Text dimColor>{LOG_NOTE}</Text> : null}
     </Box>
@@ -457,7 +464,7 @@ export const register: Register = on => {
     await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
     const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
     await clearWakeList($) // 1.18.0: the wake list's copy goes with the tasks'
-    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearWake($, e.reason), settleTasks($, wait), settleWakeList($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
+    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearMessagesMenu($), clearWake($, e.reason), settleTasks($, wait), settleWakeList($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
     return next(e)
   })
 
@@ -500,7 +507,7 @@ export const register: Register = on => {
       return next(e)
     }
     const below = await next(e) // the rest of the chain draws under our band, never instead of it
-    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, wake, keysNow, restart, restartRcName, wakeListNow] = await Promise.all([
+    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, isMenuOpen, wake, keysNow, restart, restartRcName, wakeListNow] = await Promise.all([
       read($, rows),
       currentViewer($),
       currentAccount($),
@@ -511,6 +518,7 @@ export const register: Register = on => {
       currentPending($),
       currentPins($),
       currentAnswerListOpen($),
+      currentMenuOpen($),
       currentWake($),
       currentKeys($),
       currentRestart($),
@@ -545,6 +553,7 @@ export const register: Register = on => {
       pendingQuestions,
       pins: pinList,
       isAnswerListOpen,
+      isMenuOpen,
       hasAnswerButton: isAnswerShown(e.viewport),
       wakeLabel: wakeLabel(wake, clock, wakeListNow.isOpen), // the wake's own time runs down through its minute in state, which the tick writes
       isWakeOn: wake !== null,

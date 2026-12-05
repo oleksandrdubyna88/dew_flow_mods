@@ -36,11 +36,11 @@ for (const surface of SURFACES) {
   })
 }
 
-test('W1b the wake button follows the last answer button in the row', async ($, on) => {
+test('W1b the wake button follows the tasks button in the row', async ($, on) => {
   await wakeWorld($, on)
   const ui = await mountBand($)
   const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key)
-  expect(keys.slice(-3)).toEqual(['last-answer', 'wake', 'restart']) // 1.13.0: the restart button follows the wake
+  expect(keys.slice(-3)).toEqual(['my-tasks', 'wake', 'restart']) // 1.13.0: the restart button follows the wake
   await ui.unmount()
 })
 

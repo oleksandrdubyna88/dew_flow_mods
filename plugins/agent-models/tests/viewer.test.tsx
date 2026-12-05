@@ -7,6 +7,7 @@ import {
   VIEWER_NOTE, viewerFixedRows, viewerPrompts, WRAPPER_TAGS,
 } from '../hooks/prompts'
 import { CLEAN, DIRTY, FAILURES, logRoad, ok, SID, two } from './transcript-fixtures'
+import { openFromStart, pressMessages } from './messages-fixtures'
 import { answerWith, MEASURED, world } from './limits-fixtures'
 import type { Answer } from './transcript-fixtures'
 
@@ -105,8 +106,8 @@ test('the band always offers messages, in purple', async ($, on) => {
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
     const button = await ui.find({ type: 'Button', key: 'my-messages' })
-    expect(button?.props.label).toBe('messages')
-    expect(button?.children).toMatchObject([{ type: 'Text', props: { color: '#a855f7' }, children: ['messages'] }])
+    expect(button?.props.label).toBe('messages ▾')
+    expect(button?.children).toMatchObject([{ type: 'Text', props: { color: '#a855f7' }, children: ['messages ▾'] }])
     expect(await ui.find({ type: 'Button', key: 'next' })).toBeUndefined()
     await ui.unmount()
   }
@@ -116,7 +117,7 @@ test('the viewer header is bold and the same purple as the messages button', asy
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     const header = await text(ui, 'Message 1 / 3')
     expect(header?.props.color).toBe('#a855f7')
     expect(header?.props.bold).toBe(true)
@@ -128,7 +129,7 @@ test('the Close button is red', async ($, on) => {
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     const close = await ui.find({ type: 'Button', key: 'close' })
     expect(close?.props.label).toBe('Close')
     expect(close?.children).toMatchObject([{ type: 'Text', props: { color: '#ef4444' }, children: ['Close'] }])
@@ -140,7 +141,7 @@ test('the viewer opens at the first message', async ($, on) => {
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'Message 1 / 3'))?.text).toBe('Message 1 / 3')
     expect((await text(ui, 'first'))?.text).toBe('first')
     await leave(ui)
@@ -151,7 +152,7 @@ test('Prev at the first message stays', async ($, on) => {
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.press({ key: 'prev' })
     expect((await text(ui, 'Message 1 / 3'))?.text).toBe('Message 1 / 3')
     await leave(ui)
@@ -162,7 +163,7 @@ test('Next at the last message stays', async ($, on) => {
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     for (let i = 0; i < 3; i += 1) await ui.press({ key: 'next' })
     expect((await text(ui, 'Message 3 / 3'))?.text).toBe('Message 3 / 3')
     expect((await text(ui, 'third'))?.text).toBe('third')
@@ -174,7 +175,7 @@ test('First and Last jump', async ($, on) => {
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.press({ key: 'last' })
     expect((await text(ui, 'Message 3 / 3'))?.text).toBe('Message 3 / 3')
     await ui.press({ key: 'first' })
@@ -187,7 +188,7 @@ test('Close returns to the one-row band', async ($, on) => {
   withSession(on, () => three)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.press({ key: 'close' })
     expect(await ui.find({ type: 'Button', key: 'my-messages' })).toBeDefined()
     expect(await text(ui, /^Message /)).toBeUndefined()
@@ -199,7 +200,7 @@ test('with no prompts the viewer says so', async ($, on) => {
   withSession(on, () => [])
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'No messages yet'))?.text).toBe(' No messages yet')
     expect(await ui.find({ type: 'Button', key: 'my-messages' })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'next' })).toBeUndefined()
@@ -211,7 +212,7 @@ test('a transcript of only engine rows says No messages yet', async ($, on) => {
   withSession(on, () => [u('<task-notification>done</task-notification>')])
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect(await text(ui, /No messages yet/)).toBeDefined()
     await leave(ui)
   }
@@ -223,7 +224,7 @@ test('a long prompt is drawn whole and says it scrolls', async ($, on) => {
   withSession(on, () => [u(longPrompt)])
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'Message 1 / 1 (scroll for more)'))?.text).toBe('Message 1 / 1 (scroll for more)')
     expect(await text(ui, /line 40/)).toBeDefined()
     await leave(ui)
@@ -234,7 +235,7 @@ test('a short prompt has no scroll note', async ($, on) => {
   withSession(on, () => [u('short')])
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
     await leave(ui)
   }
@@ -246,11 +247,11 @@ test('a new prompt appears on the next press', async ($, on) => {
   for (const surface of SURFACES) {
     rows = [u('a'), u('b')]
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'Message 1 / 2'))?.text).toBe('Message 1 / 2')
     await ui.press({ key: 'close' })
     rows = [u('a'), u('b'), u('c')]
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'Message 1 / 3'))?.text).toBe('Message 1 / 3')
     await leave(ui)
   }
@@ -260,7 +261,7 @@ test('a transcript that cannot be read says so', async ($, on) => {
   withSession(on, () => new Error('no session'))
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect(await text(ui, /Could not read this session's messages\./)).toBeDefined()
     await leave(ui)
   }
@@ -271,7 +272,7 @@ test('the cap is named', async ($, on) => {
   withSession(on, () => rows)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect(await text(ui, /Only the newest 4096/)).toBeDefined()
     await leave(ui)
   }
@@ -283,7 +284,7 @@ test('agent rows and the viewer share the band', async ($, on) => {
   await $.agent.spawn(SPAWN)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, 'task a1'))?.text).toBe('task a1')
     expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
     await leave(ui)
@@ -314,17 +315,60 @@ test('a press while the messages load is ignored and the band says Loading', asy
       release = resolve
     })
     const ui = await $.ui.mount({ ...BAND, surface })
-    const pressing = ui.press({ key: 'my-messages' })
+    await pressMessages(ui)
+    const pressing = ui.press({ key: 'messages-from-start' }) // 1.19.0: the menu's item opens the viewer
+    const second = ui.press({ key: 'messages-from-start' }) // a second press that begins together: one read, the other ignored
     for (let i = 0; i < 50; i += 1) await Promise.resolve() // let the press reach the held read
+    await second
     await ui.redraw() // the mounted handle keeps its old tree until it is drawn again
     expect(await text(ui, /Loading messages/)).toBeDefined()
-    expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.props.dimColor).toBe(true)
-    await ui.press({ key: 'my-messages' })
+    expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.props.label).toBe('messages ▴') // a press on it now closes the viewer (and ends the read)
     expect(calls).toBe(1)
     release(three)
     await pressing
     expect((await text(ui, 'Message 1 / 3'))?.text).toBe('Message 1 / 3')
     expect(await text(ui, /Loading messages/)).toBeUndefined()
+    await leave(ui)
+  }
+})
+
+// 1.19.0: the press that reaches a Loading band is `messages ▴`: it closes the viewer and ends the read, whose late answer changes nothing.
+test('a press on messages ▴ while the messages load closes the viewer; the next open reads again and the late first read changes nothing', async ($, on) => {
+  let calls = 0
+  let held = Promise.resolve()
+  on('session.messages', async () => {
+    calls += 1
+    if (calls === 1) {
+      await held
+      return { value: three }
+    }
+    return { value: [u('second read')] }
+  })
+  on('agent.list', () => ({ value: [] }))
+  for (const surface of SURFACES) {
+    calls = 0
+    let release: () => void = () => undefined
+    held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isCollapsed: false }, surface })
+    await pressMessages(ui)
+    const pressing = ui.press({ key: 'messages-from-start' })
+    for (let i = 0; i < 50; i += 1) await Promise.resolve() // let the press reach the held read
+    await ui.redraw()
+    expect(await text(ui, /Loading messages/)).toBeDefined()
+    await pressMessages(ui) // messages ▴ while Loading
+    expect(await text(ui, /Loading messages/), 'the viewer is closed').toBeUndefined()
+    expect((await ui.find({ type: 'Button', key: 'my-messages' }))?.props.label).toBe('messages ▾')
+    await openFromStart(ui)
+    await ui.redraw()
+    expect(calls, 'the new open read again').toBe(2)
+    expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
+    release() // the first read ends late
+    await pressing
+    await ui.redraw()
+    expect(await text(ui, 'Message 1 / 3'), 'the late read wrote nothing').toBeUndefined()
+    expect((await text(ui, 'Message 1 / 1'))?.text).toBe('Message 1 / 1')
     await leave(ui)
   }
 })
@@ -342,11 +386,12 @@ test('a failed read ends the loading state and a later press reads again', async
     calls = 0
     fail = true
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect(await text(ui, /Could not read this session's messages\./)).toBeDefined()
     expect(await text(ui, /Loading messages/)).toBeUndefined()
     fail = false
-    await ui.press({ key: 'my-messages' })
+    await pressMessages(ui) // 1.19.0: messages ▴ closes the failed viewer
+    await openFromStart(ui)
     expect(calls).toBe(2)
     expect((await text(ui, 'Message 1 / 3'))?.text).toBe('Message 1 / 3')
     await leave(ui)
@@ -366,7 +411,7 @@ test('the page buttons dim at the edges', async ($, on) => {
   for (const surface of SURFACES) {
     rows = three
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.press({ key: 'next' })
     expect(await dim(ui)).toEqual({ first: false, prev: false, next: false, last: false })
     await ui.press({ key: 'first' })
@@ -375,7 +420,7 @@ test('the page buttons dim at the edges', async ($, on) => {
     expect(await dim(ui)).toEqual({ first: false, prev: false, next: true, last: true })
     await ui.press({ key: 'close' })
     rows = [u('only')]
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect(await dim(ui)).toEqual({ first: true, prev: true, next: true, last: true })
     await leave(ui)
   }
@@ -418,7 +463,7 @@ test('H0 after a compaction the viewer still opens at the first prompt the perso
   on('session.messages', () => ({ value: [u('This session is being continued from a previous conversation.'), u('typed after it')] }))
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     expect((await text(ui, /^Message /))?.text).toBe('Message 1 / 2')
     expect((await ui.findAll({ type: 'Text' })).at(-1)?.text).toBe('typed before the compaction')
     expect((await text(ui, /^From the /))?.text).toBe('From the session log: every prompt you typed, from the first.')
@@ -429,7 +474,7 @@ test('H0 after a compaction the viewer still opens at the first prompt the perso
 
 const open = async ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => {
   const ui = await $.ui.mount({ ...BAND, surface })
-  await ui.press({ key: 'my-messages' })
+  await openFromStart(ui)
   return ui
 }
 
@@ -527,8 +572,9 @@ test('H11 a log with no prompt and a transcript with none is a result: the empty
       expect(await text(ui, VIEWER_NOTE)).toBeUndefined()
       expect(await text(ui, /Could not read/)).toBeUndefined()
       expect(await text(ui, /^Message /)).toBeUndefined()
-      await ui.press({ key: 'my-messages' }) // the empty state can be read again
-      await ui.unmount()
+      await pressMessages(ui) // 1.19.0: messages ▴ closes the empty state; the menu opens it again
+      await openFromStart(ui)
+      await leave(ui)
     }
   }
   expect(seen.messages).toBe(8) // an empty log asks the transcript once (F4), and nothing in it changes the list
@@ -577,7 +623,7 @@ test('H14 the log is read again on every press', async ($, on) => {
   expect((await text(ui, 'Message 1 / 2'))?.text).toBe('Message 1 / 2')
   await ui.press({ key: 'close' })
   list = ['a', 'b', 'c']
-  await ui.press({ key: 'my-messages' })
+  await openFromStart(ui)
   expect((await text(ui, 'Message 1 / 3'))?.text).toBe('Message 1 / 3')
   expect(seen.argvs).toHaveLength(2)
   await leave(ui)
@@ -622,7 +668,8 @@ test('F1 a persisted Loading with no read in progress does not block the next pr
   const seen = logRoad(on, two)
   const ui = await mountBand($)
   expect(await text(ui, /Loading messages/)).toBeDefined()
-  await ui.press({ key: 'my-messages' })
+  await pressMessages(ui) // 1.19.0: messages ▴ closes the viewer the stored state says is loading
+  await openFromStart(ui)
   expect(seen.argvs).toHaveLength(1)
   expect((await text(ui, 'Message 1 / 2'))?.text).toBe('Message 1 / 2')
   expect(await text(ui, /Loading messages/)).toBeUndefined()
@@ -640,7 +687,7 @@ test('F2 the prompts atom is read only while the viewer is open', async ($, on) 
   await ui.redraw()
   await ui.redraw()
   expect(reads).toBe(0)
-  await ui.press({ key: 'my-messages' })
+  await openFromStart(ui)
   expect(reads).toBeGreaterThan(0)
   expect((await text(ui, 'Message 1 / 2'))?.text).toBe('Message 1 / 2')
   await leave(ui)
@@ -675,10 +722,11 @@ test('F3 the rows of the mod\'s own /login are dropped, a note sent with Apply i
 
 // --- the wake button in the account row (1.7.0) ---
 
-// The signed-in account row is [ dev@example.com ]  [ login ]  [ tasks (0) ]  [ last answer ▾ ] = 64 cells; the armed wake adds
-// the gap and `[ wake in 1h 59m ]` (14 + 4): 84, which wraps in 80 columns, where the off label (`[ wake 2h ]`, 77) would still fit. agents 0 + the fixed rows + `hello` 1 = `used`.
-const WAKE_COLUMNS = 80
-const ROW_CELLS = 19 + 2 + 9 + 2 + 13 + 2 + 17
+// The open viewer's account row (1.19.0) is [ messages ▴ ]  [ dev@example.com ]  [ login ▾ ]  [ tasks (0) ]  [ wake ]  [ restart ▾ ]: without the wake
+// 14 + 2 + 19 + 2 + 11 + 2 + 13 + 2 + 13 = 78 cells (no `last answer` button); the off label (`[ wake 2h ]`, 11) adds the gap and 11: 91, which still fits in 95
+// columns, where the armed wake (`[ wake in 1h 59m ]`, 14 + 4) makes 98 and wraps. agents 0 + the fixed rows + `hello` 1 = `used`.
+const WAKE_COLUMNS = 95
+const ROW_CELLS = 14 + 2 + 19 + 2 + 11 + 2 + 13 + 2 + 13
 const WAKE_CELLS = 2 + 14 + 4
 const wakeUsed = viewerFixedRows(WAKE_COLUMNS, false, undefined, undefined, VIEWER_NOTE, ROW_CELLS + WAKE_CELLS) + 1
 for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Message 1 / 1 (scroll for more)']] as const) {
@@ -688,7 +736,7 @@ for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Me
     on('state.get', { plugin: 'agent-models', key: 'wake' }, () => ({ value: { value: { nextAt: now + 119 * 60_000, minute: Math.floor(now / 60_000) }, version: 0 } }))
     await world($, on, answerWith(200, MEASURED), undefined, { now })
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: WAKE_COLUMNS, maxRows, isCollapsed: false }, surface: 'terminal' })
-    await ui.press({ key: 'my-messages' })
+    await openFromStart(ui)
     await ui.redraw()
     expect((await ui.find({ type: 'Button', key: 'wake' }))?.props.label).toBe('wake in 1h 59m ▾')
     expect((await ui.find({ type: 'Text', text: /^Message / }))?.text).toBe(header)

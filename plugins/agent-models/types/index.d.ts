@@ -238,8 +238,10 @@ declare module 'claude-code' {
       pending: readonly PendingQuestion[]
       /** The pins (1.6.0), oldest first, at most 50. Absent in a state stored before 1.6.0: read it as []. */
       pins: readonly Pin[]
-      /** Whether the list under the `last answer` button is open (1.6.0). Absent in a state stored before 1.6.0: read it as false. */
+      /** Whether the last-answer list is open (1.6.0; opened from the `messages ▾` menu since 1.19.0). Absent in a state stored before 1.6.0: read it as false. */
       answerListOpen: boolean
+      /** Whether the `messages ▾` menu is open (1.19.0). Absent in a state stored before 1.19.0: read it as false. */
+      messagesMenuOpen: boolean
       /** The wake (1.7.0): null is off. Absent in a state stored before 1.7.0: read it as null. */
       wake: Wake
       /** 1.18.0: the `wake ▾` list and the band's copy of the session's wake prompts. Absent before 1.18.0: read it as closed and not loaded. */

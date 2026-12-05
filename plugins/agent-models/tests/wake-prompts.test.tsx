@@ -3,6 +3,7 @@ import { OFF_MARK } from '../hooks/wake'
 import { ALL_PAUSED_NOTE, promptsKey, sentKey, WAKE_PROMPT_CHARS, WAKE_PROMPT_LIMIT } from '../hooks/wake-prompts'
 import { advance, dueNow, H, hasButton, hasText, labelOf, lastWake, mountBand, openList, addPrompt, pressKey, spin, TEXT, wakeWorld } from './wake-fixtures'
 import type { Ui, WakeWorld } from './wake-fixtures'
+import { openFromEnd, openFromStart, pressMessages } from './messages-fixtures'
 
 // 1.18.0 (research/PLAN_agent_models_1_18_0.md, WP1-WP8, WP7b, WP7c): `wake ▾` opens a per-session list of the wake prompts: the fixed
 // default (it can only be paused) and the person's own prompts (add, edit, up, down, delete, pause/play); a wake sends every active prompt,
@@ -240,7 +241,7 @@ test('WP7c a wake sent, the mod started over and the list edited: the transcript
     { role: 'user' as const, text: 'check the build', toolUses: [], uuid: 'wk1' }, // the wake's line in the transcript
     { role: 'user' as const, text: 'something quite different', toolUses: [], uuid: 'q2' }, // the same words typed later are a question
   ]
-  await press(again, 'last-answer')
+  await openFromEnd(again)
   await spin()
   await again.redraw()
   const shown = (await again.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('answer-q-')).map(b => b.key)
@@ -271,29 +272,33 @@ test('WP7d the sent texts kept in the store are the last fifty', async ($, on) =
   await ui.unmount()
 })
 
-test('WP8 opening the wake list closes the tasks, messages, login, restart and last answer views, and each of them closes it', async ($, on) => {
+test('WP8 opening the wake list closes the tasks, messages menu, messages viewer, answer list, login and restart views, and each of them closes it', async ($, on) => {
   await wakeWorld($, on, { isDefaultOn: true })
   const ui = await mountBand($)
   const isWakeOpen = async () => (await labelOf(ui))?.endsWith('▴') === true
   const labelEnds = async (key: string) => ((await ui.find({ type: 'Button', key }))?.props.label as string | undefined)?.endsWith('▴') === true
-  // [opener key, is its view open, the key that closes it (none: the viewer has no closing button of its own here)]
-  const others: [string, () => Promise<boolean>, string | undefined][] = [
-    ['my-tasks', () => hasButton(ui, 'tasks-close'), 'tasks-close'],
-    ['last-answer', () => labelEnds('last-answer'), 'last-answer'],
-    ['login', () => hasButton(ui, 'keys-normal'), 'login'],
-    ['restart', () => labelEnds('restart'), 'restart'],
-    ['my-messages', () => hasText(ui, /^Message \d|Could not read this session/), undefined], // this world has no transcript: the viewer draws its failure line
+  const hasQuestionRows = async () => (await ui.findAll({ type: 'Button' })).some(b => b.key?.startsWith('answer-q-')) || (await hasText(ui, '› no question yet'))
+  // [name, the press that opens it, is it open, the press that closes it]; 1.19.0: the viewer and the answer list open from the messages menu
+  const others: [string, () => Promise<unknown>, () => Promise<boolean>, () => Promise<unknown>][] = [
+    ['tasks', () => press(ui, 'my-tasks'), () => hasButton(ui, 'tasks-close'), () => press(ui, 'tasks-close')],
+    ['messages menu', () => press(ui, 'my-messages'), () => hasButton(ui, 'messages-from-start'), () => pressMessages(ui)],
+    ['answer list', () => openFromEnd(ui), hasQuestionRows, () => pressMessages(ui)],
+    ['login', () => press(ui, 'login'), () => hasButton(ui, 'keys-normal'), () => press(ui, 'login')],
+    ['restart', () => press(ui, 'restart'), () => labelEnds('restart'), () => press(ui, 'restart')],
+    ['messages viewer', () => openFromStart(ui), () => hasText(ui, /^Message \d|Could not read this session/), () => pressMessages(ui)], // this world has no transcript: the viewer draws its failure line
   ]
-  for (const [key, isOpen, closeKey] of others) {
-    await press(ui, key)
-    expect(await isOpen(), `${key} opened`).toBe(true)
+  for (const [name, opener, isOpen, closer] of others) {
+    await opener()
+    await ui.redraw()
+    expect(await isOpen(), `${name} opened`).toBe(true)
     await open(ui)
-    expect(await isWakeOpen(), `wake opened over ${key}`).toBe(true)
-    expect(await isOpen(), `${key} closed by the wake list`).toBe(false)
-    await press(ui, key)
-    expect(await isOpen(), `${key} opened again`).toBe(true)
-    expect(await isWakeOpen(), `the wake list closed by ${key}`).toBe(false)
-    if (closeKey !== undefined) await press(ui, closeKey)
+    expect(await isWakeOpen(), `wake opened over ${name}`).toBe(true)
+    expect(await isOpen(), `${name} closed by the wake list`).toBe(false)
+    await opener()
+    await ui.redraw()
+    expect(await isOpen(), `${name} opened again`).toBe(true)
+    expect(await isWakeOpen(), `the wake list closed by ${name}`).toBe(false)
+    await closer()
   }
   await ui.unmount()
 })

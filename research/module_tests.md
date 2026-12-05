@@ -42,7 +42,7 @@ The release tests use an `update` hook on the bare remote for the refused tag, b
 
 ## Mod cases (`claude plugin test`)
 
-The 727 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
+The 742 cases (as `claude plugin test` reports them) are the mod's own; they cover the band of subagent rows, the account
 and limits line (with its ceilings, retries, 5-hour and weekly reset times), tasks, messages, answer pins, the answer
 list, the wake and the questions read from the transcript file, and the races between them. The first 391 were copied
 byte for byte with the mod; in 1.9.0 the question cases among them were replaced (below).
@@ -178,6 +178,17 @@ of the wake is still no question of the `last answer` list; opening `wake ▾` c
 answer views and each of them closes it. The 1.7.0 and 1.12.0 wake tests (`tests/wake.test.tsx`, `tests/wake-default.test.tsx`) turn
 the wake off and on through the list's row (`pressWake` in `tests/wake-fixtures.tsx` opens the list, presses the row and closes it)
 and expect the labels with the arrow. The review fixes R3-R9 (`tests/wake-review.test.tsx`): a stored list that breaks a rule reads as the default as a whole; a send is dropped when the session id changed or the wake went off while the list was read; a store write that timed out cannot land after a newer change; a wake in flight is known to the question list but stored as sent only once accepted, a refused one never; an unfinished edit survives a close; the "wake: on" message quotes what the stored list sends; the sent text stays in memory when the store cannot be read. Round 2: R10 a person's prompt while the send reads the list sends nothing; R11, R11b a wake in flight is known only in its session and a session end drops the marker; R12 a submission declared lost loses its marker; R13 the add field and button are dim (`loading…`) until the list is loaded. Not covered: the real engine's draw of the list on the desktop surface (the owner's check).
+
+1.19.0 (one `messages ▾` button; plan `research/PLAN_agent_models_1_19_0.md` once promoted, now `todo/PLAN_agent_models_1_19_0.md`): MM1-MM8
+(`tests/messages-menu.test.tsx`): the account row has `messages ▾` first and no `last answer ▾`; a press opens the menu (`from the start`,
+`from the end`) and a second press closes it; `from the start` opens the viewer and closes the menu; `from the end` opens the answer list (the
+question and the pins) and closes the menu; when Claude Code is not in fullscreen mode `from the end` is dim with its reason (`jumps to an answer need the fullscreen view`), does nothing, and the other
+item works; the menu closes the tasks, login and restart lists and each of them closes it; a press on `messages ▴` closes the answer list, and the
+viewer; MM8: a refused read of the menu's flag draws the band with the menu closed; L8c (`tests/answer-list.test.tsx`): a list stored open and hidden when not fullscreen is still closed by the next `messages` press with a refused tasks write. The existing viewer, answer-list, tasks, account and wake cases keep what they checked, with their entry press changed to the menu
+(`tests/messages-fixtures.tsx`: `openFromStart`, `openFromEnd`, `pressMessages`); the cells of the open viewer's account row now count `messages ▴`
+and not `last answer ▾` (T14, A9). A press on `messages ▴` while the viewer loads closes it (the button is no longer dim while loading), so the
+two-presses-in-a-row case (the read runs once) is a second press on the menu's item that begins together with the first. Not covered: that the real
+engine draws the menu under the row on the desktop surface (the owner's check).
 
 What the mod cases do not prove: that the engine of a later Claude Code version still accepts the mod. The type check is
 the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json` holds the 148 findings of the pinned

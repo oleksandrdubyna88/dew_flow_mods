@@ -127,6 +127,9 @@ export const ACCOUNT_COLOR = '#f97316' // the email
 export const LOGIN_COLOR = '#22c55e' // the login button's text
 export const FULL_COLOR = '#7f9cb8' // 1.17.0: a key row whose places are all taken (grey-blue; grey is for a used-up or unusable key)
 export const BUTTON_COLOR = '#a855f7' // the messages button's text
+export const MESSAGES_LABEL = 'messages'
+/** 1.19.0: the one messages button's label: an arrow says everything is closed (down) or the menu, the viewer or the answer list is open (up). */
+export const messagesLabel = (isOpen: boolean): string => `${MESSAGES_LABEL} ${isOpen ? '▴' : '▾'}`
 export const CLOSE_COLOR = '#ef4444' // the Close button's text
 export const TASKS_COLOR = '#3b82f6' // the tasks button's text and the tasks header (blue)
 export const STATUS_ARGV = ['claude', 'auth', 'status', '--json'] as const
