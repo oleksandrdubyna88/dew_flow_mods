@@ -234,7 +234,7 @@ test('MM7 a press on messages ▴ closes the answer list; the same for the viewe
 test('MM11 a refused read of the list flag on from the end changes nothing: the menu stays open, no list opens; the next press opens it', async ($, on) => {
   setup(on)
   let isRefused = false
-  on('state.get', { plugin: 'agent-models', key: 'answerListOpen' }, () => (isRefused ? { deny: 'refused' } : undefined))
+  on('state.get', { plugin: 'agent-models', key: 'answerListOpen' }, (_, e, next) => (isRefused ? { deny: 'refused' } : next(e)))
   await start($)
   const ui = await band($)
   await press(ui, 'my-messages')
