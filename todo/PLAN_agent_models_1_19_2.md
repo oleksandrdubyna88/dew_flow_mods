@@ -12,6 +12,9 @@
   disappears. I must be able to go from from-start to from-end and back. Do not hide them when I choose; they must be visible, only
   marked somehow (underlined or else) so I see what is chosen." And on the wake list: "[ ⏸ ]123 — put a couple of spaces here, so the
   added prompt is not written right against the bracket.")
+  (coai plan round 1, 2026-12-05, codex only: MM9's surfaces stated (fullscreen on both); the copy-proof finding rejected (C1 checks
+  the 1.6.0 tag above 1.6.0); the L5/A7/A11b finding rejected here: they fail the same way on the 1.19.1 code, so this change does
+  not cause them, and they are a tracked defect in the L5 follow-up, not excused.)
 
 ## Symptom
 
@@ -38,7 +41,9 @@
 - MM3, MM4 (changed): after `from the start` / `from the end` both items are drawn and the open one is labelled `● from the start` /
   `● from the end`, the other unmarked.
 - MM9 (new): viewer → `from the end` (the viewer closes, the list opens, marked) → `from the end` again (the list stays) →
-  `from the start` (the list closes, the viewer opens, marked) → `messages ▴` (the view and the items close). On both surfaces.
+  `from the start` (the list closes, the viewer opens, marked) → `messages ▴` (the view and the items close). On both surfaces
+  (terminal and desktop), each in the fullscreen view, where the list works; on the main screen `from the end` stays dim with its
+  reason and does nothing (MM5, unchanged), so there the items row only ever marks `from the start`.
 - WP-GAP (new): in the drawn tree the node after `wake-pause-default` and after `wake-pause-1` is a `Text` of two spaces.
 - RED: with the 1.19.1 hooks, MM3, MM4, MM9 (both surfaces) and WP-GAP fail.
 
