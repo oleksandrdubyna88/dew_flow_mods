@@ -5,7 +5,7 @@
 // after a restart of the mod or an edit of the list. Every function that takes `$` is a function declaration.
 import type { EngineInterface } from 'claude-code'
 
-import type { StoredWakePrompts, WakePrompt } from '../types'
+import type { GlobalPrompt, GlobalState, StoredWakePrompts, WakePrompt } from '../types'
 import { bounded } from './tasks'
 
 export const WAKE_PROMPT_LIMIT = 20
@@ -30,6 +30,19 @@ const isPrompt = (x: unknown): x is WakePrompt => {
   return Number.isSafeInteger(id) && typeof text === 'string' && typeof isPaused === 'boolean'
 }
 
+const isState = (x: unknown): x is GlobalState => {
+  if (typeof x !== 'object' || x === null) return false
+  const { isPaused, rev } = x as { isPaused?: unknown; rev?: unknown }
+  return typeof isPaused === 'boolean' && Number.isSafeInteger(rev) && (rev as number) >= 0
+}
+
+/** The session's own states of global prompts (1.20.0), validated: a missing or broken value is an empty map; an entry that is no `{ isPaused, rev }` under a positive integer id is dropped. */
+export const statesOf = (value: unknown): Record<string, GlobalState> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const kept = Object.entries(value).filter(([id, x]) => /^[1-9]\d{0,14}$/.test(id) && isState(x))
+  return Object.fromEntries(kept.map(([id, x]) => [id, { isPaused: (x as GlobalState).isPaused, rev: (x as GlobalState).rev }]))
+}
+
 /**
  * A stored value as the list, validated at the boundary: a missing or broken value is the default (the default prompt active, no prompts of
  * the person), and so is a list that breaks any rule of the list, as a whole: an empty or too long text, more than the limit of prompts, a
@@ -42,7 +55,9 @@ export const promptsOf = (value: unknown): StoredWakePrompts => {
   if (!isPositive(nextId) || new Set(items.map(x => x.id)).size !== items.length) return NO_PROMPTS
   if (!items.every(x => isPositive(x.id) && x.text.trim() !== '' && x.text.length <= WAKE_PROMPT_CHARS)) return NO_PROMPTS
   const kept = items.map(x => ({ id: x.id, text: x.text, isPaused: x.isPaused }))
-  return { items: kept, nextId: Math.max(nextId, ...kept.map(x => x.id + 1)), isDefaultPaused }
+  const states = statesOf((value as { global?: unknown }).global) // 1.20.0: an old (1.19) value has none; an empty map is not kept in the value
+  const base = { items: kept, nextId: Math.max(nextId, ...kept.map(x => x.id + 1)), isDefaultPaused }
+  return Object.keys(states).length === 0 ? base : { ...base, global: states }
 }
 
 /** Why a prompt may not be stored (the first match wins); the text is stored AS TYPED, never trimmed. */
@@ -53,7 +68,7 @@ export const promptRefusal = (text: string, count: number, isAdd: boolean): stri
 }
 
 /** A new array with the prompt one place up or down; an unknown id or an edge gives the same order (no wrap). */
-export const movePrompt = (items: readonly WakePrompt[], id: number, by: -1 | 1): WakePrompt[] => {
+export const movePrompt = <T extends { id: number }>(items: readonly T[], id: number, by: -1 | 1): T[] => {
   const from = items.findIndex(x => x.id === id)
   const to = from + by
   if (from === -1 || to < 0 || to >= items.length) return [...items]
@@ -62,12 +77,28 @@ export const movePrompt = (items: readonly WakePrompt[], id: number, by: -1 | 1)
   return next
 }
 
-/** The texts a wake sends now, in list order: the default first (unless paused), then every prompt of the person that is not paused. */
-export const activeTexts = (s: StoredWakePrompts, defaultText: string): string[] => [...(s.isDefaultPaused ? [] : [defaultText]), ...s.items.filter(x => !x.isPaused).map(x => x.text)]
+/**
+ * Whether a global prompt is active in the session whose own states are `states` (1.20.0): its state counts only while its `rev` is not below the
+ * prompt's `onRev`, and then says it; otherwise (no state, or one older than the last `on in all sessions`) the prompt is active when `onRev` is above 0.
+ * No clock is in this rule.
+ */
+export const isGlobalActive = (g: GlobalPrompt, states: Record<string, GlobalState> | undefined): boolean => {
+  const own = states?.[String(g.id)]
+  return own !== undefined && own.rev >= g.onRev ? !own.isPaused : g.onRev > 0
+}
+
+/** The texts a wake sends now, in order: the default (unless paused), the active prompts of the person, then the active global ones; each distinct text once, at its first place. */
+export const activeTexts = (s: StoredWakePrompts, defaultText: string, globals: readonly GlobalPrompt[] = []): string[] => [
+  ...new Set([
+    ...(s.isDefaultPaused ? [] : [defaultText]),
+    ...s.items.filter(x => !x.isPaused).map(x => x.text),
+    ...globals.filter(x => isGlobalActive(x, s.global)).map(x => x.text),
+  ]),
+]
 
 /** One message: the active texts joined with a blank line; undefined when every prompt is paused (a wake sends nothing). */
-export const joinedText = (s: StoredWakePrompts, defaultText: string): string | undefined => {
-  const texts = activeTexts(s, defaultText)
+export const joinedText = (s: StoredWakePrompts, defaultText: string, globals: readonly GlobalPrompt[] = []): string | undefined => {
+  const texts = activeTexts(s, defaultText, globals)
   return texts.length === 0 ? undefined : texts.join('\n\n')
 }
 

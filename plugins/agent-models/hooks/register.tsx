@@ -20,7 +20,7 @@ import { forgetSharedCheck, syncFolder } from './keys-store'
 import { isWindows, powershellPath, ps51Env } from './platform'
 import { closeRestartList, currentRestart, detectStarter, restartButton, restartLabel, restartList, restartRc, restartTick, setRestartBusy, setRestartInteractive, toggleRestartList } from './restart'
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeLabel, wakeTick } from './wake'
-import { clearWakeList, closeWakeList, currentWakeList, loadWakeListOnDraw, settleWakeList, wakeButton, wakeListView } from './wake-list'
+import { clearWakeList, closeWakeList, currentWakeList, loadWakeListOnDraw, settleWakeList, tickWakeList, wakeButton, wakeListView } from './wake-list'
 import { isModelRequest } from './keys-rules'
 import { currentKeys, endKeysSession, GUARD, isGuardedCall, keysFetch, noteKeysTurn, keysTick, sawEngineRequest, setKeysInteractive, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
 import { closeKeysList, coloredReading, isKeyClockShown, keyAccountText, keysButton, keysList, readingParts, refreshKeys, shownReading } from './keys-list'
@@ -53,7 +53,7 @@ const refresh = async ($: EngineInterface): Promise<void> => {
 // and the tasks list's session (hooks/tasks.tsx: the store is read only when the session id is not the loaded one). Each never rejects.
 const tick = async ($: EngineInterface): Promise<void> => {
   const isKeyClock = await isKeyClockShown($)
-  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickAnswer($), loadTasks($), restartTick($).then(check => autoTick($, check)), keysTick($)]) // 1.14.0: the shared key lease // 1.13.3: the auto restart after the minute check
+  await Promise.all([refresh($), tickLimits($, isKeyClock), retryAccount($), wakeTick($), tickWakeList($), tickAnswer($), loadTasks($), restartTick($).then(check => autoTick($, check)), keysTick($)]) // 1.14.0: the shared key lease // 1.13.3: the auto restart after the minute check
 }
 
 // Reads when the last read is 60 s old; also repairs a login left pending past its ceiling.

@@ -27,9 +27,26 @@ The wake (1.12.0) is on when a session starts. After one hour with no turn and n
 - `● wake: on` / `wake: off`: the toggle that the button's press was before, with the time to the next wake;
 - the default prompt (the text above): `⏸`/`▶` pauses and plays it; it cannot be edited, moved or deleted;
 - your own prompts (up to 20, 4000 characters each): `⏸`/`▶` pause and play, `edit`, `↑`, `↓`, `delete`, and an add field.
-A wake sends all active prompts in list order, the default first, joined with a blank line, as ONE message (one turn). With every
-prompt paused it sends nothing (the list says so) and the timer goes on. The wake's texts are not listed as your questions in the
-`last answer` list.
+- global prompts (1.20.0), below your own: a `global` button on each of your own prompts makes it global, shared by every session of this
+  OS user (its own `$.store`; on AI1 and AI2 each user has its own list; another machine or another OS user has none). A global row shows
+  `global · ` before its text and a `global ▾` button that opens a small list under the row: `on in all sessions` (the prompt is then active
+  in every session now and in every session started later) and `make local` (it comes back into this session's list, its state kept, and
+  the other sessions lose it). Until `on in all sessions` is pressed, a global prompt shows in the other sessions as paused: `▶` there plays it
+  in that session only, and `⏸` pauses it there only. A global row also has `edit` (the new text is everyone's), `↑`, `↓` (the order among the
+  global prompts) and `delete` (gone from every session). Up to 20 global prompts, beside your 20 per session.
+A global prompt lives in one shared store key, and `$.store` has no compare-and-set: the mod reads the key back after a write and redoes the
+change once, which narrows a lost write but cannot rule it out. When two sessions change the global prompts within the same instant (B reads,
+A writes and reads back, B's write lands), A's change can be lost; then change it again. An open list reads the global prompts again every
+2 s, so another session's change (`on in all sessions`, an edit, a new prompt) shows without reopening it.
+Pressing `global` on a prompt whose exact text is already a global prompt reuses that one (no second copy). If the global prompts cannot be read
+at a wake, it sends your own prompts only and says so in a message. If another session deletes a global prompt while you edit it, your text goes
+to the add field.
+A wake sends all active prompts in list order, the default first, then your own, then the global ones, joined with a blank line, as ONE
+message (one turn); a text that two prompts share is sent once. With every prompt paused it sends nothing (the list says so) and the timer goes on. The wake's texts
+are not listed as your questions in the `last answer` list.
+
+Your own prompts are kept on disk per session: after a restart of the PC they are back when you resume that session (`claude --resume`); a
+NEW session starts with the default prompt only. A global prompt is also in new sessions (paused there until `on in all sessions` or a `▶`).
 
 ### Messages at the top right (1.13.2)
 

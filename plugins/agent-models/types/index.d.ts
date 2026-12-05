@@ -151,7 +151,19 @@ export type WakePrompt = { id: number; text: string; isPaused: boolean }
  * the order a wake sends them, the id the next one gets, and whether the fixed default prompt is paused. A missing or broken value
  * is the default: the default active, no prompts.
  */
-export type StoredWakePrompts = { items: WakePrompt[]; nextId: number; isDefaultPaused: boolean }
+export type StoredWakePrompts = { items: WakePrompt[]; nextId: number; isDefaultPaused: boolean; global?: Record<string, GlobalState> }
+
+/** This session's own pause state of a global prompt (1.20.0): `rev` is the prompt's `onRev` when it was set; it counts only while `rev >= onRev` (no clock). */
+export type GlobalState = { isPaused: boolean; rev: number }
+
+/**
+ * One global wake prompt (1.20.0): shared by every session of this OS user. `onRev` is a revision counter: 0 until `on in all sessions` is pressed,
+ * then it goes up by one at each press. A session's own state (`GlobalState.rev`) counts only while `rev >= onRev`.
+ */
+export type GlobalPrompt = { id: number; text: string; onRev: number }
+
+/** What `$.store` keeps under `wake/global` (1.20.0): the global prompts in the order a wake sends them and the id the next one gets. */
+export type StoredGlobalPrompts = { items: GlobalPrompt[]; nextId: number }
 
 /**
  * The band's copy of the session's wake prompts and the open `wake ▾` list (1.18.0). `key`: the store key the copy was loaded from
@@ -167,6 +179,11 @@ export type WakeList = {
   draft: string
   editing?: { id: number; draft: string }
   note?: string
+  /** 1.20.0: the global prompts as last read, this session's own states of them, the global prompt whose drop-down is open, and the one being edited. */
+  globals: GlobalPrompt[]
+  globalStates: Record<string, GlobalState>
+  menu?: number
+  gediting?: { id: number; draft: string }
 }
 
 /** One row of the `login ▾` list (1.11.0): a key with its reading and live session count; never its token. */
