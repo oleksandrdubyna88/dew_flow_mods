@@ -176,7 +176,7 @@ const lineFunction = (file, name) => {
   return new Function(m[1], `return ${m[2]}`)
 }
 
-// 1.19.1 (todo/PLAN_agent_models_1_19_1.md): the file forms of `A@x.com` and `a@x.com` (fileLabelOf in keys-store.ts) on a real
+// 1.19.1 (research/PLAN_agent_models_1_19_1.md): the file forms of `A@x.com` and `a@x.com` (fileLabelOf in keys-store.ts) on a real
 // Windows file system: `^` stands in a name, and the two files stay apart where the old names (`A@x.com`, `a@x.com`) were one file.
 test('WIN_WRITE and WIN_REMOVE: the file forms of two labels that differ only in case are two files', { skip: SKIP }, () => {
   const write = snippet('keys-store.ts', 'WIN_WRITE')

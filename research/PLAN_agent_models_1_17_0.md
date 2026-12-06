@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.17.0: the key list — relogin over the cap, `manual only` keys, grey-blue full rows
 
-> Status: **plan only**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/keys.tsx`, `hooks/keys-list.tsx`, `hooks/keys-rules.ts`,
+> Status: **IMPLEMENTED, 2026-12-05.** Merged as PR #42 (`a507366`); released in the 1.19.1 promotion on 2026-12-05 (tag `agent-models--v1.19.1`, `0be0b33`). Installed on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-05. Deviations: the review fixes in Plan changes; the release dispatch by the agent was refused by the safety check, the owner started the first promotion. Owner check (2026-12-06): "всё работает" (everything works). Scope: `plugins/agent-models/` (`hooks/keys.tsx`, `hooks/keys-list.tsx`, `hooks/keys-rules.ts`,
 > `hooks/keys-store.ts`, `hooks/relogin.tsx`, `hooks/restart.tsx`, `hooks/auto-restart.tsx`, the row type in `types/`,
 > `hooks/notes.ts`, `plugin.json` version 1.17.0, tests), `README.md`, `research/module_tests.md`. Parent: the mod at `b3b3039`
 > (1.16.2).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-05 · by owner · state: open
+> Epoch 1 · approved 2026-12-05 · by owner · state: closed
 
   (The owner, 2026-12-05, asks 1-3 of five; merges allowed, questions to the consultants.)
   (coai plan round 1, 2026-12-05: the no-target outcome and the MO6b tests added; the copy-proof finding rejected, C1 checks the

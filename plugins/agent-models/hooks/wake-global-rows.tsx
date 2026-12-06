@@ -1,4 +1,4 @@
-// The rows of the global wake prompts in the `wake ▾` list (1.20.0, todo/PLAN_agent_models_1_20_0.md): a global row has the pause/play button (this
+// The rows of the global wake prompts in the `wake ▾` list (1.20.0, research/PLAN_agent_models_1_20_0.md): a global row has the pause/play button (this
 // session only), the text marked `global · `, and under it the `global ▾` button (it opens a drop-down under the row: `on in all sessions` and
 // `make local`), edit, up, down and delete. Drawing only: the presses are handed in (hooks/wake-list.tsx owns the atom and the queue).
 import type { EngineInterface } from 'claude-code'

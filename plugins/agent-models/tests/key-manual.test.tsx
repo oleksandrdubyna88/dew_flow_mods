@@ -1,4 +1,4 @@
-// MO1-MO8, MO6b (1.17.0, todo/PLAN_agent_models_1_17_0.md): relogin over the cap, the per-key `manual only` flag that no automatic choice
+// MO1-MO8, MO6b (1.17.0, research/PLAN_agent_models_1_17_0.md): relogin over the cap, the per-key `manual only` flag that no automatic choice
 // passes, and the row colours (out grey, full grey-blue). Two worlds: relogin-fixtures (the starter, two keys k1 and k4, the restart)
 // and keys-fixtures (three keys, the http.fetch hook, the band the list is drawn in).
 import { expect, test } from 'claude-code/testing'

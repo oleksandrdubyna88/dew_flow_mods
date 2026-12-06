@@ -1,4 +1,4 @@
-// 1.17.0 (todo/PLAN_agent_models_1_17_0.md): the `manual only` flag has one road in. Every automatic choice of a key goes through
+// 1.17.0 (research/PLAN_agent_models_1_17_0.md): the `manual only` flag has one road in. Every automatic choice of a key goes through
 // `nextKey` (a take) or `hasKeyWithRoom` (a look), and both filter the flagged keys themselves (`autoKeysOf`). This scan fails, naming
 // file:line, when `chooseKey` or `nextKey` is called from any other function, so a new caller cannot bypass the filter.
 import { test } from 'node:test'

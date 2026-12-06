@@ -1,13 +1,13 @@
 # PLAN — agent-models mod 1.18.0: `wake ▾` — a list of the wake prompts (add, edit, delete, pause/play; a fixed default)
 
-> Status: **plan only**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/wake.tsx`, a new `hooks/wake-prompts.ts(x)`,
+> Status: **IMPLEMENTED, 2026-12-05.** Merged as PR #43 (`903c8f2`); released in the 1.19.1 promotion on 2026-12-05 (tag `agent-models--v1.19.1`, `0be0b33`). Installed on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-05. Deviations: the review fixes in Plan changes. Owner check (2026-12-06): "всё работает" (everything works). Scope: `plugins/agent-models/` (`hooks/wake.tsx`, a new `hooks/wake-prompts.ts(x)`,
 > `hooks/register.tsx`, `hooks/answer.tsx` `accountRowCells`, `hooks/notes.ts`, `plugin.json` version 1.18.0, tests), `README.md`,
 > `research/module_tests.md`. Parent: the mod at `b3b3039` (1.16.2); it lands after 1.17.0 (the key list) and takes its version
 > number at merge time if the order changes.
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-05 · by owner · state: open
+> Epoch 1 · approved 2026-12-05 · by owner · state: closed
 
   (The owner, 2026-12-05, ask 4 of five; merges allowed, questions to the consultants.)
   (coai plan round 1, 2026-12-05: the sent wake texts kept in the store, WP7b and WP7c added; the copy-proof finding rejected.)

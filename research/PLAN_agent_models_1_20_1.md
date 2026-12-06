@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.20.1: `tasks (n) ▾` opens and closes the notes list
 
-> Status: **approved; built on its branch, not released**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/tasks.tsx`, `hooks/notes.ts`, `plugin.json` version
+> Status: **IMPLEMENTED, 2026-12-05.** Merged as PR #50 (`f63d97d`); released as 1.20.1 on 2026-12-05 (tag `agent-models--v1.20.1`). Installed on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-05. Deviations: K7 and K17 press twice (in Design); no Opus or coai review (a small change, reviewed by the agent); AI1 and AI2 were reached over the Windows host's SSH settings, because the vault was not connected. Owner check (2026-12-06): "всё работает" (everything works). Scope: `plugins/agent-models/` (`hooks/tasks.tsx`, `hooks/notes.ts`, `plugin.json` version
 > 1.20.1, `tests/tasks.test.tsx`, `tests/tasks-kept.test.tsx`, `tests/tasks-race.test.tsx`, `tests/tasks-send.test.tsx`),
 > `README.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `2a556af` (1.20.0).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-05 · by owner · state: open
+> Epoch 1 · approved 2026-12-05 · by owner · state: closed
 
   (The owner, 2026-12-05, after 1.20.0 was installed: "the tasks need open/close too. Now to open it you press tasks, and to close it
   the Close button. There must be an arrow, and a second press on tasks must close it.")
