@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.19.1: keys whose names differ only in letter case keep their own state files on Windows
 
-> Status: **plan only**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/notes.ts`, `plugin.json` version
+> Status: **IMPLEMENTED, 2026-12-05.** Merged as PR #46 (`0be0b33`); released as 1.19.1 on 2026-12-05 together with 1.17.0-1.19.0 (tag `agent-models--v1.19.1`). Installed on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-05. Deviations: the review fixes in Plan changes; the L5 cause was then found and fixed in PR #49. Owner check (2026-12-06): "всё работает" (everything works). Scope: `plugins/agent-models/` (`hooks/keys-store.ts`, `hooks/notes.ts`, `plugin.json` version
 > 1.19.1, `tests/case-files.test.tsx`), `README.md`, `research/module_marketplace.md`, `research/module_tests.md`, `todo/README.md`.
 > Parent: the mod at `4e01edb` (1.19.0).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-05 · by agent (owner away; the follow-up row in `todo/README.md`, the way chosen with a consultant) · state: open
+> Epoch 1 · approved 2026-12-05 · by agent (owner away; the follow-up row in `todo/README.md`, the way chosen with a consultant) · state: closed
 
   (The follow-up "key labels that differ only in letter case on Windows" in `todo/README.md`, from the Opus code review of 1.16.1. The
   row gave two ways: refuse such a pair, or name the files by a hash of the label. consask 2026-12-05 (`32f09e7e`, codex; the second

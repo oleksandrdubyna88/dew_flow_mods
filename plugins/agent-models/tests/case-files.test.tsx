@@ -1,4 +1,4 @@
-// CF1-CF3 (1.19.1, todo/PLAN_agent_models_1_19_1.md): the shared folder's state files of two keys whose labels differ only in letter
+// CF1-CF3 (1.19.1, research/PLAN_agent_models_1_19_1.md): the shared folder's state files of two keys whose labels differ only in letter
 // case stay apart where the file system ignores case (Windows): no state file name holds an upper-case letter, and a lower-case label
 // keeps its file name.
 import { expect, test } from 'claude-code/testing'

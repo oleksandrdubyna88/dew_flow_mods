@@ -6,7 +6,7 @@ import { BAND, SURFACES, text as drawnText } from './limits-fixtures'
 import { script, settle, start, world } from './asked-fixtures'
 import { A, FULLSCREEN, MAIN_SCREEN, pin, pinWorld, seededPins } from './pins-fixtures'
 
-// 1.19.0 (todo/PLAN_agent_models_1_19_0.md, MM1-MM7): one `messages ▾` button; its menu holds `from the start` (the message viewer) and
+// 1.19.0 (research/PLAN_agent_models_1_19_0.md, MM1-MM7): one `messages ▾` button; its menu holds `from the start` (the message viewer) and
 // `from the end` (the last-answer list, which has no button of its own any more). A press on `messages ▴` closes whatever of the three is open.
 
 type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>

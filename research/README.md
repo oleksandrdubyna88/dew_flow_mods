@@ -32,5 +32,12 @@ What this repository is and how it works, once it exists as built. The design re
 | [PLAN_agent_models_1_16_0.md](PLAN_agent_models_1_16_0.md) | IMPLEMENTED 2026-12-03: agent-models mod 1.16.0: relogin on a key by hand (and back to the normal login), relogin all idle sessions onto keys, a low-limit notice, the login source in the account row |
 | [PLAN_agent_models_1_16_1.md](PLAN_agent_models_1_16_1.md) | IMPLEMENTED 2026-12-03: agent-models mod 1.16.1: relogin works on keys named by an email (`@` and `+` in the one label rule of the mod and both starters) |
 | [PLAN_agent_models_1_16_2.md](PLAN_agent_models_1_16_2.md) | IMPLEMENTED 2026-12-04: agent-models mod 1.16.2: the account row of a key login shows the key and its reading, never `limits unavailable` |
+| [PLAN_agent_models_1_17_0.md](PLAN_agent_models_1_17_0.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.17.0: relogin over the cap, `manual only` keys, grey-blue full rows |
+| [PLAN_agent_models_1_18_0.md](PLAN_agent_models_1_18_0.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.18.0: `wake ▾`: a list of wake prompts (add, edit, delete, pause/play; a fixed default) |
+| [PLAN_agent_models_1_19_0.md](PLAN_agent_models_1_19_0.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.19.0: one `messages ▾` button: from the start, from the end |
+| [PLAN_agent_models_1_19_1.md](PLAN_agent_models_1_19_1.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.19.1: keys whose names differ only in letter case keep their own state files on Windows |
+| [PLAN_agent_models_1_19_2.md](PLAN_agent_models_1_19_2.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.19.2: the `messages ▾` items stay visible (the open one marked); a gap after a wake prompt's pause button |
+| [PLAN_agent_models_1_20_0.md](PLAN_agent_models_1_20_0.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.20.0: global wake prompts (every session of this OS user), `on in all sessions` |
+| [PLAN_agent_models_1_20_1.md](PLAN_agent_models_1_20_1.md) | IMPLEMENTED 2026-12-05: agent-models mod 1.20.1: `tasks (n) ▾` opens and closes the notes list |
 
 Open work is in [todo](../todo/README.md).

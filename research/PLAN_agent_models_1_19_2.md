@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.19.2: the `messages ▾` items stay visible; a gap after a wake prompt's pause button
 
-> Status: **plan only**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/messages-menu.tsx`, `hooks/register.tsx`,
+> Status: **IMPLEMENTED, 2026-12-05.** Merged as PR #47 (`243da2a`); released in the 1.20.0 promotion on 2026-12-05 (tag `agent-models--v1.20.0`, `2a556af`). Installed on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-05. Deviations: the review fixes in Plan changes. Owner check (2026-12-06): "всё работает" (everything works). Scope: `plugins/agent-models/` (`hooks/messages-menu.tsx`, `hooks/register.tsx`,
 > `hooks/wake-list.tsx`, `hooks/notes.ts`, `plugin.json` version 1.19.2, `tests/messages-menu.test.tsx`, `tests/wake-prompts.test.tsx`),
 > `README.md`, `research/module_marketplace.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `0be0b33` (1.19.1).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-05 · by owner · state: open
+> Epoch 1 · approved 2026-12-05 · by owner · state: closed
 
   (The owner, 2026-12-05, after 1.19.1 was installed: "[ from the start ] [ from the end ] works here, but when I go in, it
   disappears. I must be able to go from from-start to from-end and back. Do not hide them when I choose; they must be visible, only

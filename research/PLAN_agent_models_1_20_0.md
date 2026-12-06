@@ -1,12 +1,12 @@
 # PLAN — agent-models mod 1.20.0: global wake prompts — shared by every session of this OS user, `on in all sessions`
 
-> Status: **approved; built and reviewed on its branch, not released**, 2026-12-05. Scope: `plugins/agent-models/` (`hooks/wake-prompts.ts`, `hooks/wake-global.ts` (new),
+> Status: **IMPLEMENTED, 2026-12-05.** Merged as PR #48 (`5564482`); released as 1.20.0 on 2026-12-05 together with 1.19.2 (tag `agent-models--v1.20.0`, `2a556af`). Installed on AI1 and AI2 (root, dev2, dev3), WSL and Windows on 2026-12-05. Deviations: the review fixes in Plan changes; the concurrent-move race stays the stated limit of the read-back. Owner check (2026-12-06): "всё работает" (everything works). Scope: `plugins/agent-models/` (`hooks/wake-prompts.ts`, `hooks/wake-global.ts` (new),
 > `hooks/wake-list.tsx`, `hooks/wake.tsx`, the wake types in `types/index.d.ts`, `hooks/notes.ts`, `plugin.json` version 1.20.0,
 > tests), `README.md`, `research/module_marketplace.md`, `research/module_tests.md`, `todo/README.md`. Parent: the mod at `243da2a` (1.19.2).
 
 ## Plan changes
 
-> Epoch 1 · approved 2026-12-05 · by owner · state: open
+> Epoch 1 · approved 2026-12-05 · by owner · state: closed
 
   (The owner, 2026-12-05, on the `wake ▾` list of 1.19.1: "add buttons for which of them are global. By default all are local (within
   the session). If I press global, they are available in all sessions on the PC. Plus on global a drop-down, and in it `enable for

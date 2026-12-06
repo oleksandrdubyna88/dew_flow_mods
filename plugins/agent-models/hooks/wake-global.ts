@@ -1,4 +1,4 @@
-// The global wake prompts (1.20.0, todo/PLAN_agent_models_1_20_0.md): a prompt that every session of this OS user has in its `wake ▾` list. They live
+// The global wake prompts (1.20.0, research/PLAN_agent_models_1_20_0.md): a prompt that every session of this OS user has in its `wake ▾` list. They live
 // in `$.store` under ONE key, `wake/global` (`$.store` belongs to one OS user, so "all sessions on the PC" is every session of this user). A session's
 // own pause state of a global prompt is `global: { [id]: { isPaused, rev } }` in its own list (hooks/wake-prompts.ts); `on in all sessions` is a revision
 // counter (`onRev`) on the prompt, so no other session's key is rewritten. `$.store` has no compare-and-set, so a write of `wake/global` is READ

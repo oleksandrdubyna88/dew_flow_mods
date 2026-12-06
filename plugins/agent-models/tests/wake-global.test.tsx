@@ -6,7 +6,7 @@ import { ALL_PAUSED_NOTE, PROMPT_FULL, promptsKey, promptsOf, WAKE_PROMPT_LIMIT 
 import { addPrompt, advance, dueNow, H, hasButton, hasText, mountBand, MIN, openList, pressKey, spin, TEXT, wakeWorld } from './wake-fixtures'
 import type { Ui, WakeWorld } from './wake-fixtures'
 
-// 1.20.0 (todo/PLAN_agent_models_1_20_0.md, GW1-GW11): a wake prompt can be made global: it then lives in `wake/global`, shared by every
+// 1.20.0 (research/PLAN_agent_models_1_20_0.md, GW1-GW11): a wake prompt can be made global: it then lives in `wake/global`, shared by every
 // session of this OS user. `on in all sessions` is a revision counter (`onRev`) on the global prompt, so no other session's key is
 // rewritten; a session's own pause state of a global prompt is `global: { [id]: { isPaused, rev } }` in its list. A second session is a
 // new session id on the same store (`startSession`). Every id and key below is read from the production functions or the store.
