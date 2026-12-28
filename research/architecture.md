@@ -41,12 +41,12 @@ leaves it.
 
 ## How a machine gets the mod
 
-The session-start hook (`.claude/hooks/lib/mods-marketplace.mjs`, run by `.claude/hooks/ensure-user-guard.mjs`)
-writes the marketplace entry and `enabledPlugins` into user settings and
-retires the old copy under `~/.claude/mods`. By hand it is `claude plugin marketplace add
+By hand: `claude plugin marketplace add
 https://github.com/oleksandrdubyna88/dew_flow_mods.git#release` and `claude plugin install agent-models@dew-flow-mods`
-(HTTPS: SSH to GitHub does not work from every machine). The engine's own auto-update then follows `release`: a new
-version arrives after a session has been open for a while and a restart.
+(HTTPS: SSH to GitHub does not work from every machine). Claude Code leaves auto-update off for a third-party marketplace;
+turn it on in `/plugin` → Marketplaces. The engine's auto-update then follows `release`: a new
+version arrives after a session has been open for a while and a restart. No session-start hook of this repository writes user
+settings; a machine that was registered before keeps its entry.
 
 ## CI
 
