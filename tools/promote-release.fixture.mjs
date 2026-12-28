@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { RELEASE_REF } from "./promote-release.mjs";
-import { ownedDir } from "../.agents/conventions/tools/lib/owned.mjs";
+import { ownedDir } from "./lib/owned.mjs";
 
 
 export const here = path.dirname(fileURLToPath(import.meta.url));

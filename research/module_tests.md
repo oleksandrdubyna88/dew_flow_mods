@@ -8,7 +8,7 @@ empty `HOME` and no `ANTHROPIC_*` variable (`env -i`).
 | Tools | `npm ci --ignore-scripts`, then `npm test` (`node --test "tools/*.test.mjs"`) | the repository's own tools in `tools/`, against real git repositories and files in a temp folder, removed in teardown | job `mods · tools` |
 | Mod | `claude plugin test plugins/agent-models`, with the pinned CLI that `node tools/claude-bin.mjs` finds | the mod's own cases, in `plugins/agent-models/tests/`, run by the engine | job `mods · plugin` |
 
-At this writing: 191 tools tests (247 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, copy-proof 17, type-baseline 11, claude-bin 6, ci-shape 7, manual-only-scan 4, promote-release 45 in three files
+At this writing: 172 tools tests (228 with the Windows-only ones) (agent-models-extract 18, claude-keys-sync 4, claude-run 18, claude-run-setup 8, mod-version 1, type-baseline 11, claude-bin 6, ci-shape 5, manual-only-scan 4, promote-release 45 in three files
 (argument, ancestry, ci and push 23; parsers and the pager 8; G1-G8 and the dry run 14), mods-gate 8, repo-settings 28, shared-write 1, win-snippets 1, workflows 14;
 Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 773 mod cases in 46 test files. The commands print the current numbers; do not trust this line over them.
 
@@ -16,14 +16,9 @@ Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 773 mod ca
 
 | Flow | File | Status |
 |---|---|---|
-| C1 copy proof: an exact copy is green and prints the commit, the keys hashed and the entry count read from git | `tools/copy-proof.test.mjs` | covered |
-| C1: a changed installed file, test file or tsconfig; an extra or a missing file; a mode change; a symlink; a file force-added under `.claude-plugin/types/`; an edit not committed | same | covered, each red first |
-| C1: the row of the pins table is the source of the files hashed (a tenth key is demanded); a row key in neither tree is a finding | same | covered |
-| C1: plugin version above 1.6.0 reads the tag `agent-models--v1.6.0`; an absent tag is red and names the `git fetch`; the fetch line of `ci.yml` is run in a shallow clone and the proof turns green | same | covered |
-| C1: a commit that cannot be read, or has no 1.6.0 row, is red, never a skip | same | covered |
 | Type baseline T1-T4: equal, a new finding, a finding gone, a count that moved, unparsable input; `--write` never grows the baseline | `tools/type-baseline.test.mjs` | covered |
 | claude-bin B1-B3: the stub, a missing file, another version, the pinned version read from `package.json` | `tools/claude-bin.test.mjs` | covered |
-| `ci.yml` shape: no re-run instruction, `bin=$(...)` in its own statement, the tag fetch before the copy proof, no SonarCloud workflow and no secret; the shared rules fetched before the tests; the layout gate step | `tools/ci-shape.test.mjs` | covered (text checks) |
+| `ci.yml` shape: no re-run instruction, `bin=$(...)` in its own statement, no SonarCloud workflow and no secret; the layout gate step | `tools/ci-shape.test.mjs` | covered (text checks) |
 | `pr-title.yml`, the actionlint job | none | not covered by a test: the actionlint job is itself the check; the PR title check is an action |
 | The sha shape, ancestry, the `ci` run (absent, unfinished, red, another sha), the push, evidence that could not be gathered | `tools/promote-release.test.mjs` (real git repositories, `gh` as a function; the shared fixture is `tools/promote-release.fixture.mjs`, which is not a test file) | covered |
 | The parsers (`repositorySlug`, `ciRunsFor`, `judgeRuns`), `total_count`, a red run on page 2, a later page that is empty before the reported total (unreadable: refuse), a refused push that says where `release` is | `tools/promote-release-units.test.mjs` | covered |
@@ -31,7 +26,7 @@ Windows only: claude-run-ps1 42, win-snippets 13, shared-write 1) and 773 mod ca
 | G9 and G5's number rules: every layout defect of `tools/mods-gate.mjs` as `path: reason`, all findings of a commit, the standalone CLI; a version with a leading zero; `Plugins/` and `Package.json` in other letters; a catalog that is JSON `null` or a list (the layout check is split in named checks, each under 50 lines; the cases above cover it) | `tools/mods-gate.test.mjs` | covered |
 | Y1-Y4: every workflow file is parsed; `promote-release.yml` is dispatch-only with the main guard, `push` needs `verdict`; no write permission, every action pinned; one environment, the deploy key in that job only and no npm step there; no `pull_request_target`, no input or ref text inside a `run:` | `tools/workflows.test.mjs` | covered |
 | Y5-Y7: the summary steps are RUN with stub `node` and `gh`: a hostile reason or sha cannot open an HTML comment or a fence, the verdict comes first, a failed verdict says the push job will not run; the first step of `push` refuses a commit that is not main's tip, before the key is written; Y8: a sha already at `release` gives `moves=false`, the summary says nothing moved and no approval is asked, and `push` needs `moves == 'true'` | same | covered |
-| X1-X17: the session-log extractor of the mod (`EXTRACT` in `plugins/agent-models/hooks/prompts.ts`, a `String.raw` template between two marker lines) is read as text and run with node over fixture logs: typed and queued prompts, the origin rules, images, half-written lines, bad bytes, logs over 4 MiB, lookup by session id, exit codes, and no `classic.*` hook in `hooks/`. It was `tools/agent-models-extract.test.mjs` in `dew_flow_conventions` and moved here with the mod; it imports `ownedDir` from the mounted `.agents/conventions/tools/lib/owned.mjs`. Seen red: a mutated copy of the extractor fails X2 and X15, a wrong source file fails X1 | `tools/agent-models-extract.test.mjs` | covered |
+| X1-X17: the session-log extractor of the mod (`EXTRACT` in `plugins/agent-models/hooks/prompts.ts`, a `String.raw` template between two marker lines) is read as text and run with node over fixture logs: typed and queued prompts, the origin rules, images, half-written lines, bad bytes, logs over 4 MiB, lookup by session id, exit codes, and no `classic.*` hook in `hooks/`. It was `tools/agent-models-extract.test.mjs` in `dew_flow_conventions` and moved here with the mod; it imports `ownedDir` (a temp folder removed in teardown) from `tools/lib/owned.mjs`. Seen red: a mutated copy of the extractor fails X2 and X15, a wrong source file fails X1 | `tools/agent-models-extract.test.mjs` | covered |
 | D1-D7: the rulesets and settings data (the exact rule types and an empty exclude per ruleset, `~ALL` in both tag rulesets), the read-back of rulesets, environment, deploy key and Actions settings, a part that cannot be looked at (exit 3), `--apply` and its dry run; the data is in the form GitHub reads back (the two server defaults of the `pull_request` rule, an `update` rule without parameters; the order of a parameter object is not a difference), every one of the five rulesets present, each on its own target and exactly its own ref (`release-fixed` pointed at another branch is refused); the secrets listings read page by page (the key on page 2 is found, a listing short of its count is exit 3); the `gh` launcher stops a timed-out `gh` with every descendant (a fake `gh` that starts a child; POSIX only) | `tools/repo-settings.test.mjs` (`gh` as a function; the launcher test uses a fake `gh` on `PATH`) | covered |
 
 What the tools tests do not prove: that the workflow runs on a real runner (the first run on a pull request does),
@@ -204,10 +199,4 @@ the engine's own, in `claude plugin validate --json`; `tools/type-baseline.json`
 ## The other checks of CI
 
 `claude plugin validate .` (the marketplace root), `claude plugin validate --json plugins/agent-models` with
-`node tools/type-baseline.mjs`, the family checks (`plan-lifecycle`, `adapter-check`, `pin-check` of the mounted
-conventions) and `actionlint`. Each is a command that exits 1 with the finding named.
-
-`pin-check` runs with `--warn` on a pull request (a lagging pin is reported, the job stays green, because a Dependabot bump
-is usually on its way) and strict on a push to main. The workflow `conventions-pin-schedule.yml` runs it strict every
-week: a pin that still lags then turns red. Dependabot (`.github/dependabot.yml`, `gitsubmodule`) opens the bump PR; no
-automatic merge is installed.
+`node tools/type-baseline.mjs` and `actionlint`. Each is a command that exits 1 with the finding named.

@@ -1,14 +1,10 @@
 # Module: the marketplace and the copy
 
-Purpose: serve the `agent-models` mod as a Claude Code plugin marketplace, and prove that the served folder is the
-folder that was reviewed in `dew_flow_conventions`.
+Purpose: serve the `agent-models` mod as a Claude Code plugin marketplace.
 
 ```mermaid
 flowchart LR
-  C["dew_flow_conventions<br/>mods/agent-models @ named commit"] -- "git archive, one copy" --> P["plugins/agent-models/"]
-  M[".claude-plugin/marketplace.json<br/>name dew-flow-mods"] -- "source ./plugins/agent-models" --> P
-  CP["tools/copy-proof.mjs (C1)"] -. "ls-tree mode + blob, sha256 of the pins row" .-> P
-  CP -. "reads" .-> C
+  M[".claude-plugin/marketplace.json<br/>name dew-flow-mods"] -- "source ./plugins/agent-models" --> P["plugins/agent-models/"]
 ```
 
 ## Entities
@@ -16,8 +12,7 @@ flowchart LR
 | Thing | Where | Rule |
 |---|---|---|
 | Catalog | `.claude-plugin/marketplace.json` | name `dew-flow-mods`; one entry per plugin with `name`, `source`, `description` only |
-| The mod | `plugins/agent-models/` | a byte copy of `mods/agent-models` of the conventions commit named in `tools/copy-proof.mjs` (`DEFAULT_COMMIT`) and in `ci.yml` (`CONVENTIONS_COPY_SHA`); not edited without a higher `plugin.json` version |
-| Copy proof, C1 | `tools/copy-proof.mjs` | `git ls-tree -r` of this repository against the conventions tree, entry by entry: mode and blob id; plus the sha256 of every key of the `1.6.0` row of `tools/agent-models-pins.json` at that commit. A symlink, a mode change, an extra or missing file, a force-added file under `.claude-plugin/types/`, a row key in neither tree: each is a finding. Prints the number of keys hashed |
+| The mod | `plugins/agent-models/` | started as a byte copy of `mods/agent-models` of `dew_flow_conventions` `69adc1e` (the tag `agent-models--v1.6.0` holds it), developed here since 1.6.1; not edited without a higher `plugin.json` version |
 | Type baseline | `tools/type-baseline.mjs`, `tools/type-baseline.json` | the engine's TypeScript findings of the mod, keyed by file and message with a count; new or gone findings are red |
 | Key sync | `plugins/agent-models/bin/claude-keys-sync.sh` | writes the long-lived keys file from the vault (1.11.0); run by `/keys-sync`; tests `tools/claude-keys-sync.test.mjs` |
 | Restart starter | `plugins/agent-models/bin/claude-run.sh` | 1.13.0: runs `claude` with a run id and its pid; after the exit, a fresh restart marker written by the mod's `restart` button (`hooks/restart.tsx`) resumes the same session in its folder with allow-listed arguments; design in `research/PLAN_agent_models_1_13_0.md`; tests `tools/claude-run.test.mjs` |
@@ -56,17 +51,11 @@ flowchart LR
 
 ## Flows
 
-1. **Copy.** `git -C <conventions> archive <commit> mods/agent-models | tar -x --strip-components=2 -C plugins/agent-models`.
-2. **Proof (CI job `mods · tools`).** The job fetches the conventions commit into the mounted submodule, fetches the tag
-   `agent-models--v1.6.0` of this repository (absent before the first promotion), and runs `node tools/copy-proof.mjs`.
-   While `plugin.json` is 1.6.0 the folder at `HEAD` (and on disk) is compared. Above 1.6.0 the folder has moved on, and the
-   same proofs are made on the tree of the tag; an absent tag is red and names the fetch command.
-3. **Validate (CI job `mods · plugin`).** `claude plugin validate .`, `claude plugin validate --json plugins/agent-models`
+1. **Validate (CI job `mods · plugin`).** `claude plugin validate .`, `claude plugin validate --json plugins/agent-models`
    and the type baseline, then `claude plugin test plugins/agent-models`, all with the pinned CLI and no login.
 
 ## External dependencies
 
-`dew_flow_conventions` (public): the copy source, the pins table, and the mounted family rules at `.agents/conventions`.
 `@anthropic-ai/claude-code` 2.1.330, exact, a devDependency only. No plugin installs a dependency.
 
 ## The release gate (story 2.2)

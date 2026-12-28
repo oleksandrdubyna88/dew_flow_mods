@@ -1,6 +1,6 @@
 name: ci
 
-# One workflow, five jobs, because the release gate (story 2.2) reads the `ci` run of an exact sha.
+# One workflow, four jobs, because the release gate (story 2.2) reads the `ci` run of an exact sha.
 # Triggers are `pull_request` and `push`, never `pull_request_target`: no job here gets a secret, and a pull request
 # from a fork runs fork code with a read-only token (and, by repository setting, only after approval).
 # Every action is pinned to a full commit sha, the tag in a comment. Every install is `npm ci --ignore-scripts`:
@@ -19,11 +19,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # The commit of dew_flow_conventions the plugin folder is a copy of (tools/copy-proof.mjs, test C1). Full sha:
-  # `git fetch` does not take an abbreviated one.
-  CONVENTIONS_COPY_SHA: 69adc1e21e0a6336aa04ba5fb50a9bce0ef999aa
-
 jobs:
   tools:
     name: mods · tools
@@ -38,12 +33,7 @@ jobs:
           node-version: 22
       - name: Install (no install script)
         run: npm ci --ignore-scripts
-      # The tests of the release gate build their temp folders with the helper of the mounted conventions
-      # (`.agents/conventions/tools/lib/owned.mjs`), so the submodule is fetched BEFORE they run. The conventions
-      # repository is public, so no token is needed.
-      - name: Fetch the shared rules
-        run: git submodule update --init --depth 1 .agents/conventions
-      # `npm test` is `node --test "tools/*.test.mjs"`: copy-proof, type-baseline, claude-bin, the release gate
+      # `npm test` is `node --test "tools/*.test.mjs"`: type-baseline, claude-bin, the release gate
       # (promote-release, mods-gate, the settings data) and the workflow structure test themselves against real git
       # repositories in a temp folder and scripted GitHub answers. No test calls GitHub.
       - name: Tools tests
@@ -52,17 +42,6 @@ jobs:
       # plugin folders and the entries are one set, a plugin holds no package.json, lockfile, symlink or gitlink.
       - name: Layout gate
         run: node tools/mods-gate.mjs
-      # C1: the plugin folder equals mods/agent-models of dew_flow_conventions at the named commit.
-      - name: Fetch the commit the plugin was copied from
-        run: git -C .agents/conventions fetch --depth 1 origin "$CONVENTIONS_COPY_SHA"
-      # Once plugin.json goes above 1.6.0 the proof reads the tree of the tag agent-models--v1.6.0, and a shallow
-      # checkout has no tag. The tag does not exist before the first promotion: then the fetch finds nothing and the
-      # step goes on, because the proof is the one that turns an absent tag into a red (only above 1.6.0).
-      - name: Fetch the tag of the proven version
-        run: |
-          git fetch --depth 1 origin "refs/tags/agent-models--v1.6.0:refs/tags/agent-models--v1.6.0" || echo "no tag agent-models--v1.6.0 at origin yet"
-      - name: C1 copy proof
-        run: node tools/copy-proof.mjs
 
   plugin:
     name: mods · plugin
@@ -102,28 +81,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/home"
           env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin test plugins/agent-models
 
-  family:
-    name: family · plans · pins · adapter
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Only that ONE submodule, shallow: the checks walk markdown and read the gitlink. The conventions
-      # repository is public, so no token is needed to fetch it. Node is the runner's own; none of the checks
-      # imports a package.
-      - name: Fetch the shared rules
-        run: git submodule update --init --depth 1 .agents/conventions
-      - name: Plan lifecycle
-        run: node .agents/conventions/tools/plan-lifecycle.mjs
-      - name: Adapter
-        run: node .agents/conventions/tools/adapter-check.mjs
-      # On a pull request a lagging pin is reported, not failed (a Dependabot bump is usually on its way);
-      # the weekly conventions-pin-schedule workflow and a push to main are the strict runs.
-      - name: Pin check
-        run: node .agents/conventions/tools/pin-check.mjs ${{ github.event_name == 'pull_request' && '--warn' || '' }}
-
   # 1.15.0: the PowerShell scripts of the mod (the restart starter, its set-up, the keys sync) on a real Windows runner, under
   # Windows PowerShell 5.1 and, where it runs, PowerShell 7. The fake claude.exe is built here with Add-Type: a real process, so the
   # parent check and the argument passing are those of an exe. The real Claude is never reached; no login, no credential.
@@ -151,9 +108,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # actionlint is pinned by VERSION and verified by CHECKSUM (the same promise a sha pin makes), as in
-      # dew_flow_conventions. It asserts shellcheck is present first: without it actionlint silently skips the
-      # analysis of every `run:` block and passes.
+      # actionlint is pinned by VERSION and verified by CHECKSUM (the same promise a sha pin makes). It asserts
+      # shellcheck is present first: without it actionlint silently skips the analysis of every `run:` block and passes.
       - name: Lint every workflow
         env:
           ACTIONLINT_VERSION: '1.7.12'

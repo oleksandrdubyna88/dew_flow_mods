@@ -2,9 +2,9 @@
 /**
  * Refuse a .NET build command that does not bound its own worker pool.
  *
- * <p>Copied verbatim into each consumer as `.claude/hooks/build-flags.mjs` and wired by
- * `settings/settings.json` as a `PreToolUse` hook on the shell tools, exactly like
- * `load-instructions.mjs`. It enforces the half of `csharp/dotnet-build.md` that no file can
+ * <p>Kept in this repository as `.claude/hooks/build-flags.mjs` and wired by
+ * `.claude/settings.json` as a `PreToolUse` hook on the shell tools.
+ * It enforces the half of `csharp/dotnet-build.md` that no file can
  * enforce.</p>
  *
  * <p><b>Why a hook and not a line in the rule.</b> Measured 2026-09-11: `-nr:false` can be delivered

@@ -1,5 +1,5 @@
 {
-  "$note": "main is written by pull request only: no deletion, no force push, linear history, squash merges, resolved threads, and the five checks that report on a pull request, each as posted by the Actions app (integration_id 15368, read from PR #1's check runs, never typed): a status posted by another identity does not count. No bypass actor: an administrator is not exempt.",
+  "$note": "main is written by pull request only: no deletion, no force push, linear history, squash merges, resolved threads, and the four required checks that report on a pull request, each as posted by the Actions app (integration_id 15368, read from PR #1's check runs, never typed): a status posted by another identity does not count. No bypass actor: an administrator is not exempt.",
   "name": "main",
   "target": "branch",
   "enforcement": "active",
@@ -30,7 +30,6 @@
         "required_status_checks": [
           { "context": "mods · tools", "integration_id": 15368 },
           { "context": "mods · plugin", "integration_id": 15368 },
-          { "context": "family · plans · pins · adapter", "integration_id": 15368 },
           { "context": "workflows · actionlint", "integration_id": 15368 },
           { "context": "pr · semantic title", "integration_id": 15368 }
         ]
