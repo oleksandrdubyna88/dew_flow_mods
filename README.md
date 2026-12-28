@@ -243,8 +243,8 @@ guard is on, the mod cannot see the model requests, so keys cannot be used there
 
 The mod came from the folder `mods/agent-models` of
 [dew_flow_conventions](https://github.com/oleksandrdubyna88/dew_flow_conventions) at commit `69adc1e` (version 1.6.0),
-copied byte for byte; `node tools/copy-proof.mjs` proves that start against the tag `agent-models--v1.6.0`. It is
-developed here since then: 1.6.1, 1.7.0 (the wake button, [research/PLAN_agent_models_1_7_0.md](research/PLAN_agent_models_1_7_0.md))
+copied byte for byte; the tag `agent-models--v1.6.0` holds that start. It is developed here since then: 1.6.1, 1.7.0
+(the wake button, [research/PLAN_agent_models_1_7_0.md](research/PLAN_agent_models_1_7_0.md))
 and 1.8.0 (the last three questions, [research/PLAN_agent_models_1_8_0.md](research/PLAN_agent_models_1_8_0.md)).
 
 Licence: MIT, see [LICENSE](LICENSE).

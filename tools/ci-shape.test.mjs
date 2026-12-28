@@ -36,14 +36,6 @@ describe('ci.yml shape', () => {
     assert.match(CI, /echo "CLAUDE=\$bin" >> "\$GITHUB_ENV"/);
   });
 
-  it('S3: the tools job fetches the release tag of the proven version before the copy proof runs', () => {
-    const tools = job('tools');
-    const fetchAt = tools.indexOf('refs/tags/agent-models--v1.6.0:refs/tags/agent-models--v1.6.0');
-    const proofAt = tools.indexOf('node tools/copy-proof.mjs');
-    assert.ok(fetchAt !== -1, 'no step fetches the tag agent-models--v1.6.0');
-    assert.ok(proofAt !== -1 && fetchAt < proofAt, 'the tag fetch comes after the copy proof');
-  });
-
   it('S4: no SonarCloud workflow (no credential in CI)', () => {
     assert.ok(!fs.existsSync(path.join(ROOT, '.github', 'workflows', 'sonarcloud.yml')));
     assert.doesNotMatch(CI, /SONAR_TOKEN|secrets\./);
@@ -51,14 +43,6 @@ describe('ci.yml shape', () => {
 });
 
 describe('ci.yml shape: the release gate', () => {
-  it('S5: the tools job fetches the shared rules BEFORE the tests, because the tests import their helper', () => {
-    const tools = job('tools');
-    const fetchAt = tools.indexOf('git submodule update --init --depth 1 .agents/conventions');
-    const testsAt = tools.indexOf('run: npm test');
-    assert.ok(fetchAt !== -1, 'no step initialises the mounted conventions');
-    assert.ok(testsAt !== -1 && fetchAt < testsAt, 'the submodule is fetched after npm test');
-  });
-
   it('S6: the tools job runs the layout gate on the commit it checked out', () => {
     assert.match(job('tools'), /^\s+run: node tools\/mods-gate\.mjs\s*$/m);
   });

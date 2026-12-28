@@ -14,7 +14,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ownedDir } from '../.agents/conventions/tools/lib/owned.mjs';
+import { ownedDir } from './lib/owned.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_FILE = path.join(REPO, 'plugins', 'agent-models', 'hooks', 'prompts.ts');

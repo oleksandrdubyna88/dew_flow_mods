@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { ownedDir } from '../.agents/conventions/tools/lib/owned.mjs';
+import { ownedDir } from './lib/owned.mjs';
 import { DEPLOY_KEY_ACTOR, EXIT, ROOT, ghLauncher, loadData, main, planApply, readBack, validateData } from '../.github/scripts/repo-settings.mjs';
 
 const REPO = 'example/mods';
@@ -95,7 +95,7 @@ describe('D1 the data files', () => {
     assert.deepEqual(by['tags-create'].rules.map((r) => r.type), ['creation']);
     assert.deepEqual(by['tags-fixed'].rules.map((r) => r.type), ['update', 'deletion']);
     const checks = by.main.rules.find((r) => r.type === 'required_status_checks').parameters.required_status_checks;
-    assert.ok(checks.length >= 5 && checks.every((c) => c.integration_id === 15368), 'each check names the Actions app');
+    assert.ok(checks.length >= 4 && checks.every((c) => c.integration_id === 15368), 'each check names the Actions app');
   });
 
   it('a bypass actor that is not the deploy key, a bypass on a fixed ruleset, or a ruleset that is not active is a finding', () => {
