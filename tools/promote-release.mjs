@@ -312,7 +312,7 @@ function standing({ sha, git, say }) {
   const main = tips.get(MAIN_REF) ?? "";
   if (main === "") {
     return undecided(`NO main ON ${REMOTE}`, `${REMOTE} advertises no ${MAIN_REF}, and a release is defined as a commit that merged into it.`,
-      "fix:   this does not look like this repository — check the checkout and its remote.");
+      "fix:   this checkout is not a clone of dew_flow_mods — check the checkout and its remote.");
   }
   const release = tips.get(RELEASE_REF) ?? "";
 
