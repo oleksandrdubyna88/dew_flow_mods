@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { storeKey } from '../../hooks/tasks-store'
 import { NOTE_CHANGED, NOTE_GONE } from '../../hooks/tasks-others'
-import { K1, label, notes, notesWorld, opened, press, S1, stored, text, texts } from '../tasks-fixtures'
+import { K1, label, notes, notesWorld, opened, press, stored, text, texts } from '../tasks-fixtures'
 
 // The notes of other sessions are the person's own words and the store holds the only copy: a note leaves a list only by a press on it,
 // and a move that fails half-way leaves it in both lists.
@@ -41,6 +41,7 @@ test('the row shows the notes of other sessions only, newest change first, a lon
   expect(await text(ui, LONG)).toBeDefined()
   for (const key of [A, B, C]) await press(ui, `other-delete-${idIn(key, 1)}`)
   expect(await row()).toBeUndefined()
+  expect(stored(w, A), 'an emptied list keeps its next id').toEqual({ items: [], nextId: 2 })
   expect(w.store.get(D), 'a list that cannot be read is never written').toEqual(damaged)
   expect(texts(w, K1)).toEqual(['mine'])
   await ui.unmount()
@@ -91,18 +92,21 @@ for (const { name, own, refused, mine, there } of [
   })
 }
 
-for (const action of ['delete', 'move']) {
-  test(`a press on a note its own session has changed meanwhile changes nothing: ${action}`, async ($, on) => {
+const nowLists = [
+  { name: 'the same id has another text', now: { items: [{ id: 1, text: 'edited' }, { id: 2, text: 'added' }], nextId: 3 } },
+  { name: 'the same text has another id', now: { items: [{ id: 2, text: 'old' }], nextId: 3 } },
+]
+for (const { action, name, now } of ['delete', 'move'].flatMap(action => nowLists.map(x => ({ action, ...x })))) {
+  test(`a press on a note its own session has changed meanwhile changes nothing: ${action}, ${name}`, async ($, on) => {
     const w = notesWorld(on, { [K1]: notes('mine'), [A]: notes('old') })
     const ui = await opened($)
     await press(ui, 'others')
-    const now = { items: [{ id: 1, text: 'edited' }, { id: 2, text: 'added' }], nextId: 3 }
     w.store.set(A, now) // the other terminal
     await press(ui, `other-${action}-${idIn(A, 1)}`)
     expect(w.store.get(A)).toEqual(now)
     expect(texts(w, K1)).toEqual(['mine'])
     expect(await text(ui, NOTE_GONE)).toBeDefined()
-    expect(await text(ui, 'edited'), 'the row shows the list as it is now').toBeDefined()
+    expect(await text(ui, now.items[0]?.text ?? ''), 'the row shows the list as it is now').toBeDefined()
     await ui.unmount()
   })
 }
@@ -124,23 +128,30 @@ test('a note changed by its own session while it is moved stays there, and the m
 })
 
 test('presses on two notes at once are both done', async ($, on) => {
-  const w = notesWorld(on, { [A]: notes('one', 'two', 'three') })
+  const w = notesWorld(on, { [A]: notes('one', 'two'), [B]: notes('three', 'four') }) // the same ids in both lists
   const ui = await opened($)
   await press(ui, 'others')
-  await Promise.all([ui.press({ key: `other-move-${idIn(A, 1)}` }), ui.press({ key: `other-delete-${idIn(A, 2)}` })])
+  await Promise.all([ui.press({ key: `other-move-${idIn(A, 1)}` }), ui.press({ key: `other-delete-${idIn(B, 1)}` })])
   await press(ui, 'others')
-  expect(texts(w, A)).toEqual(['three'])
+  expect(texts(w, A)).toEqual(['two'])
+  expect(texts(w, B)).toEqual(['four'])
   expect(texts(w, K1)).toEqual(['one'])
   await ui.unmount()
 })
 
-test('a changed list keeps when and in which folder it was changed, for the other sessions to tell it by', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  on('session.root', () => ({ value: '/home/me/git/shop/' }))
-  const w = notesWorld(on, { [K1]: notes('a', 'b') })
-  const ui = await opened($)
-  await press(ui, 'task-delete-1')
-  expect(w.store.get(K1)).toMatchObject({ at: NOW, folder: 'shop' })
-  expect(w.sid).toBe(S1)
-  await ui.unmount()
-})
+for (const c of [
+  { name: 'both are known', stamp: { at: NOW, folder: 'shop' } },
+  { name: 'the clock refuses', refused: 'clock.now', stamp: { folder: 'shop' } },
+  { name: 'the folder is refused', refused: 'session.root', stamp: { at: NOW } },
+]) {
+  test(`a changed list keeps when and in which folder it was changed, and is saved also without them: ${c.name}`, async ($, on) => {
+    if (c.refused === 'clock.now') on('clock.now', () => ({ deny: 'refused' }))
+    else mock.clock(on, { now: NOW })
+    on('session.root', () => (c.refused === 'session.root' ? { deny: 'refused' } : { value: '/home/me/git/shop/' }))
+    const w = notesWorld(on, { [K1]: notes('a', 'b') })
+    const ui = await opened($)
+    await press(ui, 'task-delete-1')
+    expect(w.store.get(K1)).toEqual({ items: [{ id: 2, text: 'b' }], nextId: 3, ...c.stamp })
+    await ui.unmount()
+  })
+}
