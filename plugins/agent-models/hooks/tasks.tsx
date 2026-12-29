@@ -153,7 +153,7 @@ async function loadOnce($: EngineInterface): Promise<string | undefined> {
     const current = await read($, tasks).catch(() => undefined)
     const isSame = current !== undefined && current.note === note && !isOther(current)
     if (mine === epoch && !isSame) {
-      await update($, tasks, x => (isOther(x) ? { ...x, items: [], key: null, editing: undefined, note } : { ...x, note })).catch(() => undefined)
+      await update($, tasks, x => (isOther(x) ? { ...x, items: [], key: null, editing: undefined, isSending: false, sendingId: undefined, note } : { ...x, note })).catch(() => undefined)
     }
     return undefined
   }
@@ -292,10 +292,11 @@ export async function closeTasks($: EngineInterface): Promise<void> {
 // The text of an add or an edit whose list is no longer the loaded one: it goes to the add field with the reason, never to a list the
 // person did not press in. While the drawn list is still the band's, the text stays in its own field (`own`) and the note says why.
 async function keepText($: EngineInterface, drawn: string | null | undefined, own: Partial<Tasks>, text: string): Promise<void> {
-  const joined = (draft: string): string => (draft === '' || draft === text ? text : `${draft} ${text}`)
+  if (text.trim() === '') return
+  const joined = (draft: string): string => (text.includes(draft) ? text : `${draft} ${text}`)
   await update($, tasks, t => {
     if (t.key === drawn) return { ...t, ...own }
-    return { ...t, draft: joined(t.draft), ...(typeof t.key === 'string' ? { note: SESSION_CHANGED } : {}) } // no list is loaded: its own line says why
+    return { ...t, draft: joined(t.draft), ...(typeof drawn === 'string' && typeof t.key === 'string' ? { note: SESSION_CHANGED } : {}) } // no list was or is loaded: its own line says why
   }).catch(() => undefined)
 }
 
@@ -312,7 +313,7 @@ async function addTask($: EngineInterface, drawn: string | null | undefined, tex
     const textToAdd = given ?? (await read($, tasks)).draft
     const key = await keyFor($, drawn)
     if (key === undefined) {
-      if (textToAdd !== '') await keepText($, drawn, keep(textToAdd), textToAdd)
+      await keepText($, drawn, keep(textToAdd), textToAdd)
       return
     }
     await changeNotes(
