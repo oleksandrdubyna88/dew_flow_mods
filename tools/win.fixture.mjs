@@ -1,6 +1,7 @@
 // What the tests of the PowerShell scripts (win-*.test.mjs) share: temp folders, and a script file run in a shell that has nothing of
 // the person's own Claude in its environment. No profile is loaded and no execution policy of the machine is changed.
 import { after } from 'node:test'
+import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -41,4 +42,11 @@ export const ps = (exe, script, args, { env = {}, cwd } = {}) => {
     timeout: 120_000,
   })
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
+}
+
+/** PowerShell 7 by its full path: the tests give a child a PATH without it. Only the files that use it ask. */
+export const pwshPath = () => {
+  const found = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSHOME'], { encoding: 'utf8', timeout: 60_000 })
+  assert.equal(found.status, 0, 'PowerShell 7 (pwsh) is needed for these tests')
+  return path.join(found.stdout.trim(), 'pwsh.exe')
 }

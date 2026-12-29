@@ -492,6 +492,23 @@ async function hasHighKey($: EngineInterface, keys: readonly Key[], except: stri
 export const lowText = (from: string, r: Reading | undefined, now: number, to: string): string =>
   `${from} has ${Math.max(0, Math.round(leftOf(r, now) ?? 0))}% left (under ${LOW_LEFT}%) → ${to}`
 
+export const LIMIT_NOT_ON_KEYS = "Claude's own limit stops the normal login — to go on with a key, press relogin on one in login ▾"
+export const LIMIT_KEYS_UNREAD = (error: string): string => `Claude's own limit stops this session and no key can be used: ${error}`
+
+/**
+ * Why a session at Claude's own limit does not restart on a key, asked before anything waits; it takes no place. undefined: it uses keys
+ * and the keys file is read. Else `say` is the message, or nothing for a session that has nothing to do with keys (the normal login was
+ * chosen and there is no key, or nothing was chosen and there is no keys file).
+ */
+export async function noKeyMove($: EngineInterface, isKeyLogin: boolean): Promise<{ say: string | undefined } | undefined> {
+  const sid = await $.session.id()
+  const file = await loadKeys($)
+  const isOff = !isKeyLogin && isNormal(await modeFor($, sid))
+  if (!('error' in file)) return isOff ? { say: LIMIT_NOT_ON_KEYS } : undefined
+  const isSilent = isOff && ((await $.store.get(KEY_STORE.mode + sid)) !== undefined || file.error === NO_FILE)
+  return { say: isSilent ? undefined : LIMIT_KEYS_UNREAD(file.error) }
+}
+
 /**
  * 1.15.1, epoch 2 (the owner): the key a session on keys would log in with when Claude's own limit stops its normal login — the
  * session's key, else one chosen and taken by the usual rules — and the keys file it is in (the starter reads the token there).
