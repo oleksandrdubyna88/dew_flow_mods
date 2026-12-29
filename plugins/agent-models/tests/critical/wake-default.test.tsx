@@ -29,6 +29,16 @@ test('the wake turned off stays off, also in the new session after a /clear, unt
   await ui.unmount()
 })
 
+test('turned on while the store refuses the choice: the wake is on, and the message says a resume will be off again', async ($, on) => {
+  const w = await wakeWorld($, on) // the store holds the off mark
+  const ui = await mountBand($)
+  w.onDelete = () => ({ deny: 'disk gone' })
+  await pressWake(ui) // on
+  expect(lastWake(w)?.nextAt).toBe(w.clk.now + H)
+  expect(w.toasts.at(-1)).toMatch(/^wake: on for this run only — the choice could not be saved: .*disk gone/)
+  await ui.unmount()
+})
+
 test('a -p run is never armed by default', async ($, on) => {
   const w = await wakeWorld($, on, { isDefaultOn: true })
   await $.session.start({ cwd: '/', surface: null, isInteractive: false })

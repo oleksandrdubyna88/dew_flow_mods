@@ -98,7 +98,7 @@ export const wakeOnNote = (text: string | undefined | null): string =>
       : `wake: on — after 1 hour of quiet it sends ${wakeQuote(text)}; ${ON_TAIL}`
 export const wakeSentNote = (text: string): string => `wake: sent ${wakeQuote(text)} — the next after 1 hour of quiet`
 
-// The on/off row of the list (1.18.0; it was the button's press): off arms the next fire at now + 1 h and clears the off mark; on turns it off, writing the off mark FIRST (the atom, then the
+// The on/off row of the list (1.18.0; it was the button's press): off arms the next fire at now + 1 h and clears the off mark (a refused delete keeps the wake on and says that a resume will be off again); on turns it off, writing the off mark FIRST (the atom, then the
 // store), so a tick in between cannot arm it again; a refused mark write keeps the wake on and says why. A refused clock or state write
 // toasts the reason and changes nothing. A press off does not take back a wake prompt the engine already holds.
 export async function toggleWake($: EngineInterface): Promise<void> {
@@ -109,9 +109,9 @@ export async function toggleWake($: EngineInterface): Promise<void> {
     if ((await read($, wake)) === null) {
       await update($, wakeOff, () => false)
       checked = { sid, isOff: false }
-      await $.store.delete(OFF_MARK + sid).catch(() => undefined)
+      const refused = await $.store.delete(OFF_MARK + sid).then(() => undefined, reasonLine)
       await update($, wake, w => w ?? { nextAt: now + WAKE_MS, minute: FULL_MINUTES })
-      say($, ON_TOAST)
+      say($, refused === undefined ? ON_TOAST : `wake: on for this run only — the choice could not be saved: ${refused}`)
       return
     }
     await update($, wakeOff, () => true)

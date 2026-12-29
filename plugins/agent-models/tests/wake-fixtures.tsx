@@ -26,6 +26,7 @@ export type WakeWorld = {
   sid: string // 1.18.0: the session id the engine answers; a test moves the session by changing it
   onGet: StoreHook | undefined // 1.18.0: a store read of this key waits (a Promise) or is refused (`{ deny }`)
   onSet: StoreHook | undefined // the same for a store write; the write lands after the Promise settles
+  onDelete: ((key: string) => undefined | { deny: string }) | undefined // a store delete of this key is refused
   store: Map<string, unknown> // 1.18.0: the shared store (the off mark, the prompt list, the sent texts)
   clk: OwnClock
   writes: Wake[] // every state write of the wake, in order
@@ -63,10 +64,12 @@ export const wakeWorld = async ($: Engine, on: On, o: { now?: number; seed?: Wak
     return { value: undefined }
   })
   on('store.delete', (_, e) => {
+    const r = w.onDelete?.(e.key)
+    if (r !== undefined) return r
     store.delete(e.key)
     return { value: undefined }
   })
-  const w: WakeWorld = { sid: 'sess-w', onGet: undefined, onSet: undefined, store, clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
+  const w: WakeWorld = { sid: 'sess-w', onGet: undefined, onSet: undefined, onDelete: undefined, store, clk, writes: [], keys: [], toasts: [], sent: [], events: [], holds: {}, behave: () => undefined, afterRead: undefined, isWriteRefused: false }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
   on('session.identity', () => ({ value: { deny: 'not a managed mod' } }))
