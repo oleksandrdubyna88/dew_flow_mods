@@ -1,7 +1,7 @@
 # Project instructions
 
-Before working in this repository, read and apply `.agents/PROJECT.md` and `README.md`.
-Resolve these paths from this repository's root (git rev-parse --show-toplevel),
+Before working in this repository, read and apply `.agents/PROJECT.md`.
+Resolve this path from this repository's root (git rev-parse --show-toplevel),
 including when started in a subdirectory or working on another repository.
 
 ## Tasks
