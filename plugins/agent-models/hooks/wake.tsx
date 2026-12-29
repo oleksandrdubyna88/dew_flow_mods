@@ -96,9 +96,7 @@ export const wakeOnNote = (text: string | undefined | null): string =>
     : text === undefined
       ? `wake: on — all prompts are paused, so a wake sends nothing; ${ON_TAIL}`
       : `wake: on — after 1 hour of quiet it sends ${wakeQuote(text)}; ${ON_TAIL}`
-export const WAKE_ON_NOTE = wakeOnNote(WAKE_TEXT)
 export const wakeSentNote = (text: string): string => `wake: sent ${wakeQuote(text)} — the next after 1 hour of quiet`
-export const WAKE_SENT_NOTE = wakeSentNote(WAKE_TEXT)
 
 // The on/off row of the list (1.18.0; it was the button's press): off arms the next fire at now + 1 h and clears the off mark; on turns it off, writing the off mark FIRST (the atom, then the
 // store), so a tick in between cannot arm it again; a refused mark write keeps the wake on and says why. A refused clock or state write

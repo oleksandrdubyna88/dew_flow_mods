@@ -11,13 +11,19 @@ Tasks are tracked as GitHub issues of this repository: open an issue for each ta
 
 ```bash
 npm ci --ignore-scripts                                         # the pinned Claude Code CLI; never run an install script
-npm test                                                        # the tools tests
+npm test                                                        # the Critical suite: tools/tests/critical and the mod's tests/critical
+npm run test:additional                                         # the Additional suite; each test says when to rerun it
 node tools/mods-gate.mjs                                        # the layout gate of HEAD (the promotion runs the same one)
 CLAUDE=$(node tools/claude-bin.mjs)                             # the native binary that --ignore-scripts leaves
 "$CLAUDE" plugin validate .                                     # the marketplace root
-"$CLAUDE" plugin validate --json plugins/agent-models > v.json && node tools/type-baseline.mjs v.json
-"$CLAUDE" plugin test plugins/agent-models                      # the mod's own tests, run by the engine
+"$CLAUDE" plugin validate --strict plugins/agent-models          # with the type check of the hooks and the tests
 ```
+
+## Tests
+
+Every test file is in a `critical/` or an `additional/` folder; the run refuses one that is in neither. Files named `win-*` run on
+Windows only: `node tools/run-suite.mjs critical windows`. Pull requests run no suite: `.github/workflows/tests.yml` runs both before each
+release (`promote-release.yml` calls it) and once a day while merged work waits for one.
 
 ## Never
 

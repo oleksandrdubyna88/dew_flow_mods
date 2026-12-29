@@ -74,9 +74,9 @@ export const submitRefusal = (result: unknown): string | undefined => {
   return typeof text === 'string' ? undefined : notSent(UNKNOWN)
 }
 
-const FILL_CAUSES = { no_composer: 'this session has no prompt box', dialog: 'a dialog is open' } as const
-export const fillRefusal = (result: { isFilled: boolean; refusal?: 'no_composer' | 'dialog' }): string | undefined =>
-  result.isFilled ? undefined : notFilled(result.refusal === undefined ? UNKNOWN : (FILL_CAUSES[result.refusal] ?? UNKNOWN))
+const FILL_CAUSES: Record<string, string> = { no_composer: 'this session has no prompt box', dialog: 'a dialog is open' }
+export const fillRefusal = (result: { isFilled: boolean; refusal?: string }): string | undefined =>
+  result.isFilled ? undefined : notFilled(FILL_CAUSES[result.refusal ?? ''] ?? UNKNOWN)
 
 /** The note to append: on a new line unless the box is empty or already ends in one. */
 export const appendedText = (draft: string, note: string): string => (draft === '' || draft.endsWith('\n') ? note : `\n${note}`)

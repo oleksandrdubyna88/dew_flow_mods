@@ -227,10 +227,6 @@ export const readingParts = (r: KeyReadingView | undefined, now: number | null):
   return windowParts(r?.fiveHour, r?.week, now, r?.others)
 }
 
-export function keyReadingLine(v: KeysView): string | undefined {
-  return v.current === undefined || isNormal(v.mode) || v.hidden === true ? undefined : `${v.current.text}${v.current.age === '' ? '' : ` (${v.current.age})`}`
-}
-
 /** A reading drawn as one Text with its values colored, as the limits line draws them (`now`: the draw's clock, null if refused). */
 export function coloredReading($: EngineInterface, e: RenderEvent, r: KeyReadingView | undefined, now: number | null, isDim = false, tint?: string) {
   const { Text } = $.ui.resolve(e)

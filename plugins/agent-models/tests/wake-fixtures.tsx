@@ -1,10 +1,10 @@
 import type { Engine, Mounted } from 'claude-code/testing'
-import type { On, PromptSubmitResult, SessionMessage } from 'claude-code'
+import type { On, PromptSubmitResult } from 'claude-code'
 
 import type { Wake } from '../types'
 import { WAKE_TEXT } from '../hooks/wake'
 import { gate, macrotask } from './asked-fixtures'
-import { openFromEnd, pressMessages } from './messages-fixtures'
+
 import { BAND, ok, ownClock, spin } from './limits-fixtures'
 import type { OwnClock } from './limits-fixtures'
 
@@ -19,7 +19,6 @@ export const MIN = 60_000
 export const H = 60 * MIN
 export const START = Date.UTC(2026, 10, 24, 10, 0, 10) // 10 s into a clock minute
 export const TEXT = WAKE_TEXT // 1.12.0: the owner's new wake text
-export const ON_TOAST = 'wake: on — every 1 h of quiet, the first at +1h; press again to stop'
 
 export type Sent = { text: string; origin: unknown }
 export type StoreHook = (key: string, value?: unknown) => undefined | Promise<void> | { deny: string }
@@ -42,7 +41,6 @@ export type WakeWorld = {
 
 /** The newest stored wake: undefined before the first write. */
 export const lastWake = (w: WakeWorld): Wake | undefined => w.writes.at(-1)
-export const wakeToasts = (w: WakeWorld): string[] => w.toasts.filter(t => t.startsWith('wake'))
 
 /** A started session under the mod with a hand-steered clock (`w.clk`); `seed` is a stored wake the session already holds (a reload kept it). */
 // 1.12.0: the wake is on by default; the 1.7.0 tests start from a session the person turned off (`isDefaultOn` false), so
@@ -135,7 +133,6 @@ export const advance = async (w: WakeWorld, ms: number): Promise<void> => {
 }
 
 export const mountBand = ($: Engine, surface: 'terminal' | 'desktop' = 'terminal') => $.ui.mount({ ...BAND, props: { ...BAND.props, isCollapsed: false }, surface })
-export const wakeButton = (ui: Ui) => ui.find({ type: 'Button', key: 'wake' })
 // 1.18.0: the button opens the list; the on/off toggle is the list's first row. This is the old press: open, toggle, close.
 export const pressWake = async (ui: Ui) => {
   await ui.press({ key: 'wake' })
@@ -148,13 +145,6 @@ export const pressWake = async (ui: Ui) => {
   await spin()
   await ui.redraw()
 }
-/** The label the button draws now. */
-export const labelOf = async (ui: Ui): Promise<string | undefined> => {
-  const button = await wakeButton(ui)
-  const label = button?.props.label
-  return typeof label === 'string' ? label : undefined
-}
-export const wakeText = (ui: Ui) => ui.find({ type: 'Text', text: /^wake / })
 
 // --- 1.18.0: the wake list (tests/wake-prompts.test.tsx, tests/wake-review.test.tsx) ---
 
@@ -171,21 +161,10 @@ export const addPrompt = async (ui: Ui, text: string) => {
   await spin()
   await ui.redraw()
 }
-export const hasButton = async (ui: Ui, key: string): Promise<boolean> => (await ui.find({ type: 'Button', key })) !== undefined
 export const hasText = async (ui: Ui, text: string | RegExp): Promise<boolean> => (await ui.find({ type: 'Text', text })) !== undefined
 /** The wake due: it arms by default, then an hour of quiet passes. */
 export const dueNow = async (w: WakeWorld) => {
   await advance(w, 2_000)
   await advance(w, H)
   await spin()
-}
-/** A session with no transcript file: the last-answer list reads these engine rows (a wake line and a question). */
-export const asRows = (rows: { text: string; uuid: string }[]): SessionMessage[] => rows.map(r => ({ role: 'user', text: r.text, toolUses: [], uuid: r.uuid }))
-export const shownQuestions = async (ui: Ui): Promise<string[]> => {
-  await openFromEnd(ui) // 1.19.0: the list opens from the messages menu
-  await spin()
-  await ui.redraw()
-  const keys = (await ui.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => k.startsWith('answer-q-'))
-  await pressMessages(ui) // closed again (`messages ▴`)
-  return keys
 }

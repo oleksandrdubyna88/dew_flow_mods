@@ -22,7 +22,7 @@ import { closeRestartList, currentRestart, detectStarter, restartButton, restart
 import { clearWake, currentWake, noteWakeActivity, setWakeBusy, setWakeInteractive, wakeLabel, wakeTick } from './wake'
 import { clearWakeList, closeWakeList, currentWakeList, loadWakeListOnDraw, settleWakeList, tickWakeList, wakeButton, wakeListView } from './wake-list'
 import { isModelRequest } from './keys-rules'
-import { currentKeys, endKeysSession, GUARD, isGuardedCall, keysFetch, noteKeysTurn, keysTick, sawEngineRequest, setKeysInteractive, startKeysTurn, turnSawModelRequest, noteModelAnswer, lastModelAnswer } from './keys'
+import { currentKeys, endKeysSession, GUARD, isGuardedCall, keysFetch, noteKeysTurn, keysTick, sawEngineRequest, setKeysInteractive, startKeysTurn, noteModelAnswer, lastModelAnswer } from './keys'
 import { closeKeysList, coloredReading, isKeyClockShown, keyAccountText, keysButton, keysList, readingParts, refreshKeys, shownReading } from './keys-list'
 
 const models = atom({ plugin: 'agent-models', key: 'models' } as const, {} as Record<string, string>)

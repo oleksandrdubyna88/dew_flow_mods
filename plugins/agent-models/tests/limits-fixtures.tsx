@@ -10,9 +10,8 @@ export const BAND = {
   plugin: 'agent-models',
   component: 'AbovePrompt',
   requestId: 'band',
-  props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 11 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 12, bodyColumns: 80, scroll: { offset: 0, bodyRows: 11 }, view: {} },
 } as const
-export const SURFACES = ['terminal', 'desktop'] as const
 export type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 export type Answer = { status: number; text: string }
 
@@ -47,10 +46,6 @@ export const CLOCK_START = RESETS_AT - (83 * 60_000 + 59_000) // the shown minut
 // The MEASURED line with the 5-hour reset time `reset` (`1h 23m`, `1h 22m`, `—` …); the week's reset is the date (1.5.0).
 export const l1At = (reset: string, week = 'resets Nov 14') => `5h 87% left · resets in ${reset} · week 74% left · ${week} · Fable 82% left`
 export const L1 = l1At('1h 23m')
-export const NONE = '5h — · resets in — · week — · resets — · Fable —'
-// 69 / 35 / 8 left: one number in each colour band (green over 60, orange 10-60, red under 10).
-export const COLOURED = JSON.stringify(measured({ five_hour: window(31), seven_day: window(65, WEEK_AT), limits: [scoped('Fable', 92)] }))
-export const LC = '5h 69% left · resets in 1h 23m · week 35% left · resets Nov 14 · Fable 8% left'
 
 export const ok = (stdout: string): ProcessRunResult => ({ exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 export const spin = async () => {
@@ -105,14 +100,6 @@ export const world = async ($: Engine, on: On, answer: () => Answer | Promise<An
   if (opts.isStarted !== false) await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await spin()
   return { acct, gate, calls, writes, logs, clock }
-}
-export const lastView = (w: World) => w.writes.at(-1)?.value as { value?: unknown; isFailed?: boolean; isOpen?: boolean } | undefined
-export const answerWith = (status: number, body: string) => () => ({ status, text: body })
-export const closeButton = (ui: Ui) => ui.find({ type: 'Button', key: 'limits-close' })
-export const pressClose = async (ui: Ui) => {
-  await ui.press({ key: 'limits-close' })
-  await spin()
-  await ui.redraw()
 }
 type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
 const isNode = (x: unknown): x is Node => typeof x === 'object' && x !== null

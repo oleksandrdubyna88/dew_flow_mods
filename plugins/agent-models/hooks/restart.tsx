@@ -11,7 +11,7 @@ import type { EngineInterface } from 'claude-code'
 import type { RestartRun, RestartView } from '../types'
 import { isNewer, note } from './notes'
 import { PS_UTF8, homeOf, isWindows, powershellPath, ps51Env, runPowershell, runtimeDir, toSlash } from './platform'
-import { parentPid, processInfo } from './procs'
+import { processInfo } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { currentKeysFile, dropForeignEntry, holdLoginKey, takeLoginPlace } from './keys'
 import type { LoginPlace } from './keys'
@@ -87,7 +87,6 @@ export async function currentRestart($: EngineInterface): Promise<{ run: Restart
 
 export { isNewer } // 1.13.2: it lives in notes.ts
 
-export { parentPid } // 1.15.0: it lives in procs.ts
 
 /**
  * At the session start and the first draw: is this Claude the starter's direct child? Then keep the run id. Either way the two
