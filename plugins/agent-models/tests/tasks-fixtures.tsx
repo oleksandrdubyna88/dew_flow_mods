@@ -70,7 +70,11 @@ export const notesWorld = (on: On, entries: Readonly<Record<string, unknown>> = 
 }
 
 export const notes = (...texts: string[]): StoredTasks => ({ items: texts.map((text, i) => ({ id: i + 1, text })), nextId: texts.length + 1 })
-export const stored = (w: NotesWorld, key: string) => w.store.get(key) as StoredTasks | undefined
+/** The stored list without the time and the folder of its last change (those only name it for other sessions). */
+export const stored = (w: NotesWorld, key: string): StoredTasks | undefined => {
+  const list = w.store.get(key) as StoredTasks | undefined
+  return list === undefined ? undefined : { items: list.items, nextId: list.nextId }
+}
 export const texts = (w: NotesWorld, key: string) => stored(w, key)?.items.map(x => x.text)
 
 // --- the band ---

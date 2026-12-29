@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Account, AgentRow, AskedQuestion, KeysView, LimitsView, Login, PendingQuestion, Pin, Tasks, Viewer, Wake, WakeList } from '../types'
+import type { Account, AgentRow, AskedQuestion, KeysView, LimitsView, Login, PendingQuestion, Pin, Tasks, Viewer, Wake, WakeList, OtherNotes } from '../types'
 import {
   accountLabel, ACTIVE, BUTTON_COLOR, capNote, clampIndex, CLOSE_COLOR, closeViewer, currentAccount, currentPrompts, currentViewer,
   isAccountFresh, isAccountReading, isLoginPending, LOG_NOTE, LOGIN_CEILING_MS, LOGIN_COLOR, movePage, nowOrZero, openViewer, readAccount,
@@ -9,6 +9,7 @@ import {
 } from './prompts'
 import { accountButton, currentLimits, emailOf, isLimitsShown, limitsClock, limitsRow, limitsText, tickLimits, watchLimitsMinute } from './limits'
 import { clearTasks, closeTasks, currentTasks, loadTasks, loadTasksOnDraw, settleTasks, taskButtonLabel, tasksButton, tasksView } from './tasks'
+import { clearOthers, currentOthers, openedOthers, othersView } from './tasks-others'
 import { accountRowCells, answerList, clearAnswerList, closeAnswerList, currentAnswerListOpen, isAnswerShown, tickAnswer, toggleAnswerList } from './answer'
 import { clearMessagesMenu, closeMessagesMenu, currentMenuOpen, itemsRowCells, messagesButton, messagesMenu } from './messages-menu'
 import { clearAsked, currentPending, currentRecent, noteSubmit, refreshRecent, submitSize } from './asked'
@@ -266,6 +267,7 @@ type Page = {
   wake: Wake // 1.18.0: the wake list's next-time line
   wakeNow: number | null // the draw's clock read; null: none asked or refused
   wakeList: WakeList // 1.18.0: the `wake ▾` list
+  others: OtherNotes // the notes of other sessions, under the open tasks list
   restart: Awaited<ReturnType<typeof currentRestart>> // 1.13.0: the starter's run and the button's mark
   restartRc: string // 1.13.1: the rc file the set-up row names
   keys: KeysView // the `login ▾` list and this session's key (1.11.0)
@@ -319,7 +321,7 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead: Return
         {keysButton($, e, page.isLoginPending, () => closeForKeys($))}
         {page.isLoginPending && <Text dimColor>{' logging in…'}</Text>}
         <Text>{'  '}</Text>
-        {tasksButton($, e, page.tasks, () => closeForTasks($))}
+        {tasksButton($, e, page.tasks, () => closeForTasks($), () => openedOthers($))}
         <Text>{'  '}</Text>
         {wakeButton($, e, page.wakeLabel, page.isWakeOn, () => closeForWake($))}
         <Text>{'  '}</Text>
@@ -329,6 +331,7 @@ const accountRow = ($: EngineInterface, e: RenderEvent, page: Page, lead: Return
       {page.login.reason !== undefined && <Text dimColor>{refusalNote(page.login.reason)}</Text>}
       {itemsRow($, e, page)}
       {page.tasks.isOpen && !page.view.isOpen ? tasksView($, e, page.tasks) : null}
+      {page.tasks.isOpen && !page.view.isOpen ? othersView($, e, page.others, page.tasks.key) : null}
       {page.wakeList.isOpen && !page.view.isOpen ? wakeListView($, e, page.wakeList, page.wake, page.wakeNow) : null}
       {page.hasAnswerButton && page.isAnswerListOpen && !page.view.isOpen ? answerList($, e, page.questions, page.pendingQuestions, page.pins) : null}
       {page.keys.isOpen && !page.view.isOpen ? keysList($, e, page.keys, () => startLogin($), page.keysNow, reloginUi($, page.restart.run)) : null}
@@ -477,7 +480,7 @@ export const register: Register = on => {
     await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
     const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
     await clearWakeList($) // 1.18.0: the wake list's copy goes with the tasks'
-    await Promise.all([clearAsked($), clearPins($), clearAnswerList($), clearMessagesMenu($), clearWake($, e.reason), settleTasks($, wait), settleWakeList($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
+    await Promise.all([clearAsked($), clearOthers($, wait), clearPins($), clearAnswerList($), clearMessagesMenu($), clearWake($, e.reason), settleTasks($, wait), settleWakeList($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
     return next(e)
   })
 
@@ -520,7 +523,7 @@ export const register: Register = on => {
       return next(e)
     }
     const below = await next(e) // the rest of the chain draws under our band, never instead of it
-    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, isMenuOpen, wake, keysNow, restart, restartRcName, wakeListNow] = await Promise.all([
+    const [list, view, acc, state, taskList, limitsView, questions, pendingQuestions, pinList, isAnswerListOpen, isMenuOpen, wake, keysNow, restart, restartRcName, wakeListNow, others] = await Promise.all([
       read($, rows),
       currentViewer($),
       currentAccount($),
@@ -537,6 +540,7 @@ export const register: Register = on => {
       currentRestart($),
       restartRc($),
       currentWakeList($),
+      currentOthers($),
     ])
     const texts = view.isOpen ? await currentPrompts($) : [] // the prompts of a whole session are read only while they are shown
     void readAccountOnDraw($, acc) // not awaited: a draw is never delayed; it reads only an unread or a stale unknown account
@@ -553,6 +557,7 @@ export const register: Register = on => {
     const limitsNow = isShown ? clock : null // the line's own rule: a refused clock is a dash, never a time from 0
     const page = {
       view,
+      others,
       texts,
       agentCount: list.length,
       props: e.props,

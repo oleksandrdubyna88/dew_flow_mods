@@ -49,7 +49,17 @@ export type Task = { id: number; text: string }
  * note gets. Kept also when the list is empty, so an id is never reused in the session. Only the person's own press (delete,
  * apply, to prompt) removes a note.
  */
-export type StoredTasks = { items: Task[]; nextId: number }
+export type StoredTasks = {
+  items: Task[]
+  nextId: number
+  at?: number // when the list's own session changed it last (ms); absent in a list written before 1.20.2
+  folder?: string // the name of that session's folder: both only tell the lists of other sessions apart
+}
+
+/** One note of another session as the row under the tasks list draws it: `key` is that session's store key, `from` its folder and age. */
+export type OtherNote = Task & { key: string; from: string }
+/** The notes of other sessions: `key` this session's own list they were read for, `count` all of them, `rows` the page drawn, `shown` the note drawn whole. */
+export type OtherNotes = { key: string | null; isOpen: boolean; count: number; page: number; rows: OtherNote[]; shown?: string }
 
 /**
  * The band's copy of the session's tasks list (`$.state`). Since 1.10.0 the notes live in `$.store` (StoredTasks); `items` and
@@ -242,6 +252,7 @@ declare module 'claude-code' {
       account: Account
       login: Login
       tasks: Tasks
+      otherNotes: OtherNotes
       limits: LimitsView
       /** The clock minute (epoch ms / 60000, floored) of the open limits line's tick; null: the clock was refused. Only its change matters: it draws the band again as the times run down. */
       limitsMinute: number | null

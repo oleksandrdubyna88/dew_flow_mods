@@ -10,7 +10,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { StoredTasks, Task, Tasks } from '../types'
 import { CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
-import { MALFORMED, otherLists, storedOf, storeKey } from './tasks-store'
+import { folderName, MALFORMED, otherLists, storedOf, storeKey } from './tasks-store'
 
 export const TASK_LIMIT = 100
 export const TASK_CHARS = 4000 // UTF-16 length, `text.length`
@@ -113,7 +113,7 @@ export async function bounded<T>($: EngineInterface, call: Promise<T>, what: str
   return Promise.race([call, late])
 }
 
-function enqueue<T>(job: () => Promise<T>): Promise<T> {
+export function enqueue<T>(job: () => Promise<T>): Promise<T> {
   const run = queue.then(job, job)
   queue = run.catch(() => undefined)
   return run
@@ -181,11 +181,37 @@ type View = Partial<Tasks> | ((t: Tasks) => Partial<Tasks>)
 type Outcome = { next: StoredTasks; view?: View } | { note: string; view?: View }
 const viewOf = (view: View | undefined, t: Tasks): Partial<Tasks> => (typeof view === 'function' ? view(t) : (view ?? {}))
 
+// When and where the list was changed, for the row that shows the notes of other sessions. What is refused is left out, never a reason to refuse the change.
+async function stampOf($: EngineInterface): Promise<Pick<StoredTasks, 'at' | 'folder'>> {
+  const [at, root] = await Promise.all([bounded($, $.clock.now(), 'the clock').catch(() => undefined), bounded($, $.session.root(), 'the session').catch(() => '')])
+  const folder = folderName(root)
+  return { ...(at === undefined ? {} : { at }), ...(folder === undefined ? {} : { folder }) }
+}
+
+// The lists with a write that has not settled. One that ends after its time limit would undo a later change of that list, so no note is moved
+// into it or out of it before (hooks/tasks-others.tsx). The own notes stay changeable: a save that never ends must not lock them.
+const saving = new Set<string>()
+export const isSaving = (key: string): boolean => saving.has(key)
+export const STILL_SAVING = 'an earlier change of that list is still being saved'
+
+export async function saveList($: EngineInterface, key: string, list: StoredTasks): Promise<void> {
+  const write = $.store.set(key, list)
+  saving.add(key)
+  const settled = () => void saving.delete(key)
+  write.then(settled, settled)
+  await bounded($, write, 'the store')
+}
+
+/** The one dim line of the notes list, for the row under it (hooks/tasks-others.tsx); undefined clears it. Never rejects. */
+export async function tellNotes($: EngineInterface, key: string, note: string | undefined): Promise<void> {
+  await update($, tasks, t => (t.key === key ? { ...t, note } : t)).catch(() => undefined)
+}
+
 // One change of the notes under `key`: the store is read, changed and written, then the atom's notes are set from what the
 // store took, only while the atom still belongs to `key`. Only the notes, `note` and the outcome's own fields are written:
 // `isOpen`, `draft` and `editing` that other presses wrote meanwhile are kept. A refused read or write leaves the notes as they
 // were and writes `failed` with the reason line. Resolves true when the store took the change.
-async function changeNotes(
+export async function changeNotes(
   $: EngineInterface,
   key: string,
   change: (s: StoredTasks) => Outcome,
@@ -201,14 +227,14 @@ async function changeNotes(
         await update($, tasks, t => (t.key === key ? { ...t, note: outcome.note, ...viewOf(outcome.view, t) } : t))
         return false
       }
-      await bounded($, $.store.set(key, outcome.next), 'the store')
+      await saveList($, key, { items: outcome.next.items, nextId: outcome.next.nextId, ...(await stampOf($)) })
       isSaved = true
       await update($, tasks, t => (t.key === key ? { ...t, items: outcome.next.items, nextId: outcome.next.nextId, note: undefined, ...viewOf(outcome.view, t) } : t))
       return true
     } catch (error) {
       if (isSaved) return true // the store took it; only the copy's write was refused, and the next load shows it
       const others = await bounded($, $.store.keys(), 'the store').then(keys => otherLists(keys, key)).catch(() => 0)
-      const reason = reasonLine(error, UNKNOWN) + (others > 0 ? ` (${others} other sessions keep notes)` : '')
+      const reason = reasonLine(error, UNKNOWN) + (others > 0 ? " (other sessions' notes take space too)" : '')
       await update($, tasks, t => (t.key === key ? { ...t, ...failed(reason) } : t)).catch(() => undefined)
       return false
     }
@@ -237,7 +263,7 @@ export async function settleTasks($: EngineInterface, waitMs: number): Promise<v
 
 // The key of the list a press was drawn from, when it is still the loaded one (an in-process `/resume` before the redraw
 // gives another key: ids are counted per session, so the same id there is another note). undefined: the press does nothing.
-async function keyFor($: EngineInterface, drawn: string | null | undefined): Promise<string | undefined> {
+export async function keyFor($: EngineInterface, drawn: string | null | undefined): Promise<string | undefined> {
   if (typeof drawn !== 'string') return undefined
   const key = await loadTasks($)
   return key === drawn ? key : undefined
@@ -277,9 +303,11 @@ function keepTyped(text: string): void {
 
 // The button opens and closes the list (1.20.1). The flag is read at the press, not taken from the draw, which can be a draw old. A
 // refused read opens, as every press did before 1.20.1 (opening an open list changes nothing).
-async function toggleTasks($: EngineInterface, closeViewer: () => Promise<unknown>): Promise<void> {
+async function toggleTasks($: EngineInterface, closeViewer: () => Promise<unknown>, opened: () => Promise<unknown>): Promise<void> {
   const isOpen = await read($, tasks).then(t => t.isOpen === true, () => false)
-  await (isOpen ? closeTasks($) : openTasks($, closeViewer))
+  if (isOpen) return closeTasks($)
+  await openTasks($, closeViewer)
+  await opened()
 }
 
 export async function closeTasks($: EngineInterface): Promise<void> {
@@ -438,11 +466,11 @@ async function act($: EngineInterface, drawn: string | null | undefined, action:
 
 type RenderEvent = Parameters<EngineInterface['ui']['resolve']>[0]
 
-export function tasksButton($: EngineInterface, e: RenderEvent, t: Tasks, closeViewer: () => Promise<unknown>) {
+export function tasksButton($: EngineInterface, e: RenderEvent, t: Tasks, closeViewer: () => Promise<unknown>, opened: () => Promise<unknown>) {
   const { Button, Text } = $.ui.resolve(e)
   const label = taskButtonLabel(t)
   return (
-    <Button key="my-tasks" label={label} onPress={() => void toggleTasks($, closeViewer)}>
+    <Button key="my-tasks" label={label} onPress={() => void toggleTasks($, closeViewer, opened)}>
       <Text color={TASKS_COLOR}>{label}</Text>
     </Button>
   )
