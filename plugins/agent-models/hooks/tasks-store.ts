@@ -23,10 +23,21 @@ const isTask = (x: unknown): x is Task => {
 export const storedOf = (value: unknown): StoredTasks | undefined => {
   if (value === undefined) return NO_STORED
   if (typeof value !== 'object' || value === null) return undefined
-  const { items, nextId } = value as { items?: unknown; nextId?: unknown }
+  const { items, nextId, at, folder } = value as { items?: unknown; nextId?: unknown; at?: unknown; folder?: unknown }
   if (!Array.isArray(items) || !Number.isSafeInteger(nextId) || !items.every(isTask)) return undefined
   const kept = items.map(x => ({ id: x.id, text: x.text }))
-  return { items: kept, nextId: Math.max(nextId as number, 1, ...kept.map(x => x.id + 1)) }
+  return { items: kept, nextId: Math.max(nextId as number, 1, ...kept.map(x => x.id + 1)), ...(Number.isFinite(at) ? { at: at as number } : {}), ...(typeof folder === 'string' && folder !== '' ? { folder } : {}) }
+}
+
+/** The last part of a folder's path, for the list's `folder`; undefined when there is none. */
+export const folderName = (root: string): string | undefined => root.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.slice(0, 60) || undefined
+
+/** `now`, `5 min ago`, `3 h ago`, `12 d ago`. */
+export const daysAgo = (ms: number): string => {
+  const min = Math.floor(ms / 60_000)
+  if (min < 1) return 'now'
+  if (min < 60) return `${min} min ago`
+  return min < 24 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / (24 * 60))} d ago`
 }
 
 /** How many other sessions keep a list (`$.store.keys()`), for the line of a refused save. */
