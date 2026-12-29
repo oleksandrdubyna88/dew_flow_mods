@@ -6,7 +6,7 @@ import { resetKeysStore, SHARED_WRITE } from '../hooks/keys-store'
 import { resetPlatform } from '../hooks/platform'
 import { detectStarter, setRestartBusy, setRestartInteractive } from '../hooks/restart'
 
-// The world under relogin (1.16.0, research/PLAN_agent_models_1_16_0.md): a fake `$` over a small file system and store, with the
+// The world under relogin (1.16.0): a fake `$` over a small file system and store, with the
 // starter (pid 777) as this Claude's parent, two keys, the usage endpoint and the model endpoint. Not a test file: it adds no test child.
 
 export const HOME = '/home/u'

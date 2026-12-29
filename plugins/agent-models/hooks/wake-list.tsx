@@ -1,4 +1,4 @@
-// The `wake ▾` list (1.18.0, research/PLAN_agent_models_1_18_0.md): the button in the account row opens a list of the prompts a wake sends:
+// The `wake ▾` list (1.18.0): the button in the account row opens a list of the prompts a wake sends:
 // the on/off row (what the button's press was before), the fixed default prompt (it can only be paused) and the person's own prompts
 // (add, edit, up, down, delete, pause/play). The prompts live in `$.store` under `wake/prompts/<session id>` (hooks/wake-prompts.ts);
 // the `$.state` atom here is the band's copy, written only after the store took a change, and every change goes through ONE queue that

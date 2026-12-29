@@ -1,4 +1,4 @@
-// LN1 (1.16.0, research/PLAN_agent_models_1_16_0.md, design E): the low-limit notice of a hidden login that no automatic move serves:
+// LN1 (1.16.0, design E): the low-limit notice of a hidden login that no automatic move serves:
 // a key login under 5% left with auto off, and a normal login whose requests the guard hides (its limits fetched when stale).
 import { expect, test } from 'claude-code/testing'
 

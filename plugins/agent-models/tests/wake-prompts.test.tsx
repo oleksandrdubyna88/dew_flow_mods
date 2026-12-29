@@ -5,7 +5,7 @@ import { advance, dueNow, H, hasButton, hasText, labelOf, lastWake, mountBand, o
 import type { Ui, WakeWorld } from './wake-fixtures'
 import { openFromEnd, openFromStart, pressMessages } from './messages-fixtures'
 
-// 1.18.0 (research/PLAN_agent_models_1_18_0.md, WP1-WP8, WP7b, WP7c): `wake ▾` opens a per-session list of the wake prompts: the fixed
+// 1.18.0 (WP1-WP8, WP7b, WP7c): `wake ▾` opens a per-session list of the wake prompts: the fixed
 // default (it can only be paused) and the person's own prompts (add, edit, up, down, delete, pause/play); a wake sends every active prompt,
 // joined with a blank line, in ONE submit. The on/off toggle of the button's old press is the list's first row.
 

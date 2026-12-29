@@ -30,5 +30,5 @@ CLAUDE=$(node tools/claude-bin.mjs)                             # the native bin
   full commit sha.
 - **No credential in CI, with ONE approved exception: the release deploy key.** `RELEASE_DEPLOY_KEY` is held only by the
   job `push` of `promote-release.yml`, which runs in the `release` environment (the owner approves each run); no other job,
-  workflow or step names it. This is the owner-approved design (the parent plan of the move, § B and Q2), and `tools/workflows.test.mjs` Y3 keeps it to that one job. If any other step needs a login,
+  workflow or step names it. This is the owner-approved design, and `tools/workflows.test.mjs` Y3 keeps it to that one job. If any other step needs a login,
   stop and ask the owner.

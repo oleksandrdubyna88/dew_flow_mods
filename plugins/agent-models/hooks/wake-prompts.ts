@@ -1,4 +1,4 @@
-// The wake prompts (1.18.0, research/PLAN_agent_models_1_18_0.md): what a session's wake sends, as a list. The fixed default prompt
+// The wake prompts (1.18.0): what a session's wake sends, as a list. The fixed default prompt
 // (`WAKE_TEXT`, wake.tsx) can only be paused; the person's own prompts can be added, edited, moved, deleted and paused. They live
 // in `$.store` under `wake/prompts/<session id>` (like the tasks), and a wake reads them from there, never from the band's copy. This
 // file also keeps the last texts a wake sent (`wake/sent/<session id>`), so the list of questions still knows a transcript line was a wake

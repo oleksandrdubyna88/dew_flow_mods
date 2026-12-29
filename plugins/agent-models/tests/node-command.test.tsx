@@ -1,4 +1,4 @@
-// N1 (1.15.4, todo/PLAN_agent_models_1_15_4.md): on Windows the messages list runs node by the full path WIN_NODE finds (never by
+// N1 (1.15.4): on Windows the messages list runs node by the full path WIN_NODE finds (never by
 // its name: Windows looks in the current folder first). A fake `$` (the test kit's has no platform switch), cast as in restart.test.tsx.
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'

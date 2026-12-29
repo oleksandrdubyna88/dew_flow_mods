@@ -1,4 +1,4 @@
-// Relogin (1.16.0, research/PLAN_agent_models_1_16_0.md): the buttons of the login list that restart this session with a key as its
+// Relogin (1.16.0): the buttons of the login list that restart this session with a key as its
 // login (or back on the normal login), and the one that asks every idle session on a guarded normal login to do so (the acting side is
 // in auto-restart.tsx, which owns the restart paths' busy flag). A mod can end its session but not start Claude again, so every
 // relogin needs the claude-run starter: the marker names the login, the starter reads the token from the keys file (never here).

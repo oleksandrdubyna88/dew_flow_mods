@@ -1,5 +1,5 @@
 // The login list (1.11.0; its own file since 1.16.0): the rows read from the store, the presses on them, and the drawing of the list, of the
-// account row's key text and of the relogin buttons (research/PLAN_agent_models_1_16_0.md). keys.tsx holds the keys, the takes and the
+// account row's key text and of the relogin buttons. keys.tsx holds the keys, the takes and the
 // counts and never imports this file; the restart side hands in what the buttons need (`ReloginUi`).
 // Every function that takes `$` is a function declaration.
 import { atom, read, update } from 'claude-code'

@@ -1,11 +1,11 @@
-// Messages at the top right (1.13.2, research/PLAN_agent_models_1_13_2.md): `$.ui.toast` boxes over the transcript's top right corner,
+// Messages at the top right (1.13.2): `$.ui.toast` boxes over the transcript's top right corner,
 // shown for NOTE_MS. This file holds the message call, the version compare, the short "what is new" table and the update message
 // told once per OS user (`$.store` notes/seenVersion), in the first interactive session that loads a new version.
 import type { EngineInterface } from 'claude-code'
 
 export const NOTE_MS = 15_000
 /** This mod's version, equal to plugin.json (tools/mod-version.test.mjs holds them equal): read with no file read at the start. */
-export const MOD_VERSION = '1.20.1'
+export const MOD_VERSION = '1.20.2'
 const SEEN_KEY = 'notes/seenVersion'
 const MAX_LINES = 4
 
@@ -34,6 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
+  ['1.20.2', 'clean-up inside the mod only; nothing changes for you'],
   ['1.20.1', 'tasks (n) ▾: a second press on the button closes the notes list (▴ while it is open)'],
   ['1.20.0', 'wake ▾: a prompt can be made global (shared by every session of this OS user; `on in all sessions` turns it on everywhere); `make local` brings it back'],
   ['1.19.2', 'messages ▾: from the start and from the end stay visible while one is open (the open one marked ●), so you switch between them; space after a wake prompt\'s pause button'],
