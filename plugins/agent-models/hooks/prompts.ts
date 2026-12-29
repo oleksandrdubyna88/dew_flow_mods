@@ -302,6 +302,14 @@ async function identityOrCeiling($: EngineInterface): Promise<string | undefined
   }
 }
 
+// `claude auth status --json`. On Windows never by its name: a name is looked for in the project's folder first.
+export async function runStatus($: EngineInterface): Promise<ProcessRunResult> {
+  if (!(await isWindows($))) return $.process.run(STATUS_ARGV, { timeoutMs: STATUS_TIMEOUT_MS })
+  const result = await runPowershell($, WIN_TOOL, { AM_NAMES: 'claude.exe;claude.cmd', AM_STATUS: '1' }, undefined, STATUS_TIMEOUT_MS)
+  if (result.exitCode === 127) throw new Error('ENOENT: no claude in a safe folder of PATH')
+  return result
+}
+
 // One read; keeps two fields of the answer (parseStatus), no stdout, log or toast. Never rejects. `gen` is the read's number: when it is
 // no longer the live one (the ceiling abandoned this read) nothing more is asked and nothing is written. `pass` numbers one pass of the
 // flight's loop: once its state write has BEGUN the ceiling no longer abandons it (its result is landing, see readAccount).
@@ -314,8 +322,7 @@ export async function readOnce($: EngineInterface, gen: number, pass: number): P
       next = { kind: 'signed-in', email, readAt: await nowOrZero($) }
     } else {
       try {
-        const result = await $.process.run(STATUS_ARGV, { timeoutMs: STATUS_TIMEOUT_MS })
-        next = accountFromStatus(result, await nowOrZero($))
+        next = accountFromStatus(await runStatus($), await nowOrZero($))
       } catch (error) {
         next = accountFromFailure(error, await nowOrZero($))
       }
@@ -590,19 +597,30 @@ async function sessionId($: EngineInterface): Promise<string | undefined> {
 }
 
 // `node` (here) and `claude` (the account read) are found through the session's PATH, and the run changes no directory. 1.15.4: on
-// Windows a name is looked for in the current folder first (CreateProcess), so there `node` runs by the full path WIN_NODE finds.
+// Windows a name is looked for in the current folder first (CreateProcess), so there both run by the full path WIN_TOOL finds.
 // A `node` that is not found is a failure of this road: the transcript answers.
 
 /**
- * 1.15.4: node.exe in the first absolute folder of PATH that holds one (a drive or a UNC path; `.` and other relative entries are
- * skipped, and so is the session's own folder and everything under it, absolute or not); prints its full path, or nothing. Never a
- * name lookup, never the current folder.
+ * A program on Windows by its full path, never by a name look-up: the first of the file names in AM_NAMES (`;` between them) in the first
+ * SAFE folder of PATH. Safe: absolute (a drive or a UNC path; `.` and other relative entries are not) and outside the session's own folder.
+ * A session started in the home folder or above it holds the real programs too, so there the usual install folders stay safe.
+ * It prints the path, or nothing. With AM_STATUS=1 it runs that program with `auth status --json` instead (127: none found), with the safe
+ * folders as its PATH and its own folder as the current one: npm's claude.cmd starts a plain `node`, which must not be the project's.
  */
-export const WIN_NODE = [
+export const WIN_TOOL = [
+  "function Norm($p) { try { if ([string]$p -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)') { return [IO.Path]::GetFullPath($p).TrimEnd([char]92) + [char]92 } } catch { }; return '' }",
+  '$here = Norm ([Environment]::CurrentDirectory)',
+  "function Under($p, $root) { return $root -ne '' -and $p.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }",
+  '$known = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:SystemRoot, $env:APPDATA, "$env:LOCALAPPDATA\\Programs", "$env:LOCALAPPDATA\\Microsoft", "$env:USERPROFILE\\.local") | ForEach-Object { Norm $_ } | Where-Object { (Under $_ $here) -and $_ -ne $here }',
+  "$safe = @(foreach ($d in ([string]$env:PATH -split ';')) { $full = Norm ($d.Trim().Trim([char]34)); if ($full -eq '') { continue }; if (-not (Under $full $here) -or @($known | Where-Object { Under $full $_ }).Count -gt 0) { $full } })",
   "$out = ''",
-  "$here = [IO.Path]::GetFullPath([Environment]::CurrentDirectory).TrimEnd([char]92) + [char]92",
-  "foreach ($d in ([string]$env:PATH -split ';')) { $d = $d.Trim().Trim([char]34); if (-not ($d -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)')) { continue }; $full = [IO.Path]::GetFullPath($d).TrimEnd([char]92) + [char]92; if ($full.StartsWith($here, [StringComparison]::OrdinalIgnoreCase)) { continue }; $f = Join-Path $d 'node.exe'; if ([IO.File]::Exists($f)) { $out = [IO.Path]::GetFullPath($f); break } }",
-  '[Console]::Out.Write($out)',
+  "foreach ($d in $safe) { foreach ($n in ($env:AM_NAMES -split ';')) { if ($out -eq '' -and [IO.File]::Exists($d + $n)) { $out = $d + $n } } }",
+  "if ($env:AM_STATUS -ne '1') { [Console]::Out.Write($out); exit 0 }",
+  "if ($out -eq '') { exit 127 }",
+  "$env:PATH = $safe -join ';'",
+  'Set-Location -LiteralPath (Split-Path -Parent $out)',
+  '& $out auth status --json',
+  'exit $LASTEXITCODE',
 ].join('; ')
 export const NODE_LOOKUP_MS = 5000
 let nodeExe: string | undefined // the full path found ('' : none), once per process
@@ -618,7 +636,7 @@ export async function nodeCommand($: EngineInterface): Promise<string | undefine
   if (!isWin) return 'node'
   if (nodeExe === undefined) {
     try {
-      const r = await runPowershell($, WIN_NODE, {}, undefined, NODE_LOOKUP_MS)
+      const r = await runPowershell($, WIN_TOOL, { AM_NAMES: 'node.exe' }, undefined, NODE_LOOKUP_MS)
       const found = r.exitCode === 0 ? r.stdout.trim() : ''
       nodeExe = /^([A-Za-z]:\\|\\\\)[^\n]*\\node\.exe$/i.test(found) ? found : ''
     } catch {

@@ -402,7 +402,8 @@ export const WINDOWS_ROW = 'Windows: open this list in Claude on Windows to set 
 export const PS_SETUP_ROW = 'set up: add claude-run to the PowerShell profile'
 export const PS_COPY_ROW = 'copy the PowerShell line (to run in PowerShell)'
 export const AFTER_PS_SETUP = 'open a new PowerShell window and start claude; restart works there'
-export const policyNote = (policy: string): string => `PowerShell scripts are off (${policy}): run  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned  first`
+const afterIn = (names: readonly string[]): string => (names.length === 1 ? `open a new ${names[0]} window and start claude; restart works there` : AFTER_PS_SETUP)
+export const policyNote = (policy: string): string => `Windows PowerShell runs no scripts (${policy}): in it, run  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned  first`
 export const AFTER_SETUP = 'open a new terminal and start claude; restart works there'
 const MARKETPLACE_SUB = 'plugins/marketplaces/dew-flow-mods/plugins/agent-models/bin'
 export const MARKETPLACE_BIN = `.claude/${MARKETPLACE_SUB}` // under HOME; under $CLAUDE_CONFIG_DIR when that is set
@@ -420,7 +421,7 @@ export const NO_MARKETPLACE = `restart: set up needs the dew-flow-mods marketpla
  * may be older); the starter from the marketplace clone, the one stable path that follows updates (this mod's own folder is a
  * versioned cache an update removes). No marketplace starter: undefined.
  */
-async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string; profiles?: string[] }> {
+async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string; profiles?: WinProfile[] }> {
   const home = await homeOf($)
   const isWin = await isWindows($)
   const config = toSlash(((await $.env.get('CLAUDE_CONFIG_DIR')) || undefined) ?? `${home}/.claude`).replace(/\/$/, '')
@@ -429,7 +430,7 @@ async function setupPaths($: EngineInterface): Promise<{ rc: string; short: stri
   const root = toSlash($.plugin.root).replace(/\/$/, '')
   if (isWin) {
     const profiles = await profilesOf($)
-    return { rc: profiles[0] ?? '', short: 'the PowerShell profile', setup: `${root}/bin/claude-run-setup.ps1`, starter: isThere ? starter : undefined, profiles }
+    return { rc: '', short: 'the PowerShell profile', setup: `${root}/bin/claude-run-setup.ps1`, starter: isThere ? starter : undefined, profiles }
   }
   const { rc, short } = await rcOf($, home)
   return { rc, short, setup: `${root}/bin/claude-run-setup.sh`, starter: isThere ? starter : undefined }
@@ -437,19 +438,22 @@ async function setupPaths($: EngineInterface): Promise<{ rc: string; short: stri
 
 const win = (p: string): string => p.replace(/\//g, '\\')
 
+/** A PowerShell profile and the host that reads it: only that host can say whether its execution policy lets the profile run. */
+export type WinProfile = { profile: string; exe: string; name: string; env?: Record<string, string> }
+
 /** 1.15.0: each PowerShell host's own profile (`$PROFILE.CurrentUserAllHosts`: Documents may be in OneDrive); `pwsh` only when it really runs. */
-async function profilesOf($: EngineInterface): Promise<string[]> {
-  const found: string[] = []
-  const ask = async (argv: string[], env?: Record<string, string>) => {
-    const r = await $.process.run([...argv, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000, ...(env === undefined ? {} : { env }) }).catch(() => undefined) // UTF-8: a Cyrillic or OneDrive path
+async function profilesOf($: EngineInterface): Promise<WinProfile[]> {
+  const found: WinProfile[] = []
+  const ask = async (exe: string, name: string, env?: Record<string, string>) => {
+    const r = await $.process.run([exe, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000, ...(env === undefined ? {} : { env }) }).catch(() => undefined) // UTF-8: a Cyrillic or OneDrive path
     const path = r?.exitCode === 0 ? r.stdout.trim().split(/\r?\n/)[0] : undefined
-    if (path !== undefined && /^[A-Za-z]:\\/.test(path) && !found.includes(path)) found.push(path)
+    if (path !== undefined && /^[A-Za-z]:\\/.test(path) && !found.some(x => x.profile === path)) found.push({ profile: path, exe, name, env })
   }
-  await ask([await powershellPath($)], await ps51Env($))
+  await ask(await powershellPath($), 'Windows PowerShell', await ps51Env($))
   // PowerShell 7 only by its install path (never a pwsh.exe found in the project folder, never the Store's alias stub)
   const programFiles = (await $.env.get('ProgramFiles')) || 'C:\\Program Files'
   const pwsh = `${programFiles.replace(/[\\/]$/, '')}\\PowerShell\\7\\pwsh.exe`
-  if (await $.fs.exists(toSlash(pwsh)).catch(() => false)) await ask([pwsh])
+  if (await $.fs.exists(toSlash(pwsh)).catch(() => false)) await ask(pwsh, 'PowerShell 7')
   return found
 }
 
@@ -482,8 +486,8 @@ export const setupLine = (p: { rc: string; setup: string; starter: string }): st
   `bash ${shellWord(p.setup)} ${shellWord(p.rc)} ${shellWord(p.starter)}`
 
 /** 1.15.0, Windows: the line to paste into PowerShell (each value single-quoted; the set-up runs past the execution policy). */
-export const psSetupLine = (p: { setup: string; profile: string; starter: string }): string =>
-  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${psWord(win(p.setup))} ${psWord(win(p.profile))} ${psWord(win(p.starter))}`
+export const psSetupLine = (p: { setup: string; profile: WinProfile; starter: string }): string =>
+  `& ${psWord(p.profile.exe)} -NoProfile -ExecutionPolicy Bypass -File ${psWord(win(p.setup))} ${psWord(win(p.profile.profile))} ${psWord(win(p.starter))}`
 
 export async function toggleRestartList($: EngineInterface, closeOthers: () => Promise<unknown>): Promise<void> {
   try {
@@ -528,23 +532,26 @@ export async function pressSetup($: EngineInterface): Promise<void> {
   }
 }
 
-/** 1.15.0, Windows: the set-up script for each host's profile; the first refusal (an execution policy) is said as the script says it. */
-async function setupWindows($: EngineInterface, setup: string, profiles: readonly string[], starter: string): Promise<void> {
+/** Windows: the set-up script for each host's profile, run by that host (its policy counts); a refusal of one does not stop the other. */
+async function setupWindows($: EngineInterface, setup: string, profiles: readonly WinProfile[], starter: string): Promise<void> {
   if (profiles.length === 0) {
     say($, 'restart: set up failed: no PowerShell profile path was found')
     return
   }
-  const done: string[] = []
-  for (const profile of profiles) {
-    const r = await $.process.run([await powershellPath($), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', win(setup), profile, win(starter)], { timeoutMs: 20_000, env: await ps51Env($) })
-    const word = r.stdout.trim()
-    if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) {
-      say($, `restart: set up of ${profile} failed: ${(r.stderr.trim() || `exit ${r.exitCode}`).split(/\r?\n/)[0]}`)
-      return
+  const told: string[] = []
+  const ready: string[] = []
+  for (const { profile, exe, name, env } of profiles) {
+    try {
+      const r = await $.process.run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', win(setup), profile, win(starter)], { timeoutMs: 20_000, ...(env === undefined ? {} : { env }) })
+      const word = r.stdout.trim()
+      if (r.exitCode !== 0 || !['added', 'updated', 'already'].includes(word)) throw new Error((r.stderr.trim() || `exit ${r.exitCode}`).split(/\r?\n/)[0])
+      told.push(`${name}: ${word} in ${profile}`)
+      ready.push(name)
+    } catch (error) {
+      told.push(`${name}: set up of ${profile} failed: ${reasonLine(error)}`)
     }
-    done.push(`${word} in ${profile}`)
   }
-  say($, `${done.join('; ')} — ${AFTER_PS_SETUP}`)
+  say($, `restart: ${told.join('; ')}${ready.length === 0 ? '' : ` — ${afterIn(ready)}`}`)
 }
 
 /** `copy`: the setup call as one line on the clipboard, with what to do. Never rejects. */

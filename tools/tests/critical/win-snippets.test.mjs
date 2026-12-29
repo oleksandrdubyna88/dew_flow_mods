@@ -19,8 +19,8 @@ const exported = (file, name) => {
 const PREFIX = exported('platform.ts', 'PS_UTF8')
 const MODULES = `${process.env.ProgramFiles || 'C:\\Program Files'}\\WindowsPowerShell\\Modules;${path.dirname(WINPS)}\\Modules`
 
-/** Runs a snippet; returns its output. */
-const run = (file, name, env, { input, cwd } = {}) => {
+/** Runs a snippet, which must end with `status`; returns its output. */
+const run = (file, name, env, { input, cwd, status = 0 } = {}) => {
   const kept = Object.entries(process.env).filter(([key]) => !['path', 'psmodulepath'].includes(lc(key)) || (lc(key) === 'path' && !('PATH' in env)))
   const r = spawnSync(WINPS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', PREFIX + exported(file, name)], {
     env: { ...Object.fromEntries(kept), PSModulePath: MODULES, ...env },
@@ -29,7 +29,7 @@ const run = (file, name, env, { input, cwd } = {}) => {
     encoding: 'utf8',
     timeout: 60_000,
   })
-  assert.equal(r.status, 0, `${name}: ${r.stderr}`)
+  assert.equal(r.status, status, `${name}: ${r.stderr}`)
   return r.stdout.trim()
 }
 
@@ -81,12 +81,36 @@ test('the rights check names everybody else who may open the keys file, and nobo
   assert.deepEqual(items.map(item => [lc(item.path), item.bad]), [[lc(dir), []], [lc(state), []], [lc(file), ['Everyone']]])
 })
 
-test('node.exe is taken from the first absolute folder of PATH that has it, never by a relative entry or from the session folder', () => {
+test('node.exe is taken from the first absolute folder of PATH that has it, never by a relative entry or from the session folder or below it', () => {
   const root = temp('win-node-')
   const at = name => path.join(root, name)
-  for (const name of ['project', 'beside', 'empty', 'trusted dir']) fs.mkdirSync(at(name))
-  for (const name of ['project', 'beside', 'trusted dir']) fs.writeFileSync(path.join(at(name), 'node.exe'), name)
-  // the session folder is `project`; two entries reach `beside` without naming a drive
-  const PATH = ['.', '..\\beside', at('beside').slice(2), at('project'), at('empty'), `"${at('trusted dir')}"`].join(';')
-  assert.equal(lc(run('prompts.ts', 'WIN_NODE', { PATH }, { cwd: at('project') })), lc(path.join(at('trusted dir'), 'node.exe')))
+  for (const name of ['project', 'project\\bin', 'beside', 'empty', 'project tools']) fs.mkdirSync(at(name))
+  for (const name of ['project', 'project\\bin', 'beside', 'project tools']) fs.writeFileSync(path.join(at(name), 'node.exe'), name)
+  // the session folder is `project`; two entries reach `beside` without naming a drive; `project tools` only begins with the same letters
+  const PATH = ['.', '..\\beside', at('beside').slice(2), at('project'), at('project\\bin').replaceAll('\\', '/'), at('empty\\..\\project'), at('empty'), `"${at('project tools')}"`].join(';')
+  assert.equal(lc(run('prompts.ts', 'WIN_TOOL', { PATH, AM_NAMES: 'node.exe' }, { cwd: at('project') })), lc(path.join(at('project tools'), 'node.exe')))
+})
+
+test('the account is read by the installed Claude and its node, never by one of the project; also from the home folder and from above it', () => {
+  const root = temp('win-claude-')
+  const home = path.join(root, 'ann')
+  const npm = path.join(home, 'AppData', 'Roaming', 'npm')
+  const project = path.join(home, 'project')
+  const put = (dir, answer) => {
+    fs.mkdirSync(dir, { recursive: true })
+    // as npm's shim does: a plain `node`, here a node.cmd that tells whose it is
+    fs.writeFileSync(path.join(dir, 'claude.cmd'), `@echo off\r\nchcp 65001 >nul\r\necho {"claude":"${answer}","args":"%*"}\r\ncall node\r\n`)
+    fs.writeFileSync(path.join(dir, 'node.cmd'), `@echo off\r\necho {"node":"${answer}"}\r\nexit /b 5\r\n`)
+  }
+  put(npm, 'Ж real')
+  for (const dir of [project, path.join(project, 'bin'), home]) put(dir, 'planted')
+  const env = { USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), AM_NAMES: 'claude.exe;claude.cmd', AM_STATUS: '1' }
+  const planted = ['.', project, path.join(project, 'bin')]
+  for (const cwd of [project, home, root]) {
+    // outside the project its own folders are no install folders either, so they stay out of a session in the home folder or above it
+    const PATH = [...planted, ...(cwd === project ? [] : [home]), npm].join(';')
+    const out = run('prompts.ts', 'WIN_TOOL', { ...env, PATH }, { cwd, status: 5 })
+    assert.deepEqual(out.split(/\r?\n/).map(line => JSON.parse(line)), [{ claude: 'Ж real', args: 'auth status --json' }, { node: 'Ж real' }], cwd)
+    assert.equal(run('prompts.ts', 'WIN_TOOL', { ...env, PATH: planted.join(';') }, { cwd, status: 127 }), '', `none is found: ${cwd}`)
+  }
 })

@@ -4,7 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { EngineInterface, On } from 'claude-code'
 
 import { LIMIT_MOVE_NOTE, autoTick, isLimitStopSignal, lastLimitEntry, limitStop, noteStop, noteToolUse, noteTurnEnd, resetAuto } from '../../hooks/auto-restart'
-import { noteKeysTurn, resetKeysProcess, startKeysTurn } from '../../hooks/keys'
+import { LIMIT_KEYS_UNREAD, LIMIT_NOT_ON_KEYS, noteKeysTurn, resetKeysProcess, startKeysTurn } from '../../hooks/keys'
 import { resetKeysStore } from '../../hooks/keys-store'
 import { PS_UTF8, resetPlatform } from '../../hooks/platform'
 import { CONTINUE_TEXT, currentRestart, detectStarter, setRestartBusy } from '../../hooks/restart'
@@ -153,7 +153,6 @@ const limitStops: { name: string; world?: Partial<World>; before?: ($: EngineInt
     isRestarted: true,
   },
   { name: 'Claude was not started by the starter', world: { env: new Map([['HOME', HOME], ['XDG_RUNTIME_DIR', '/run/user/1000']]) }, isRestarted: false },
-  { name: 'the person chose the normal login', world: { store: new Map([['keys/mode/sess-l', { pick: null, auto: false }]]) }, isRestarted: false },
 ]
 for (const c of limitStops) {
   test(`a limit stop ${c.isRestarted ? 'restarts' : 'ends nothing'}: ${c.name}`, async () => {
@@ -162,6 +161,36 @@ for (const c of limitStops) {
     await c.before?.($, w)
     await limitStop($)
     expect(w.commands).toEqual(c.isRestarted ? ['exit'] : [])
+  })
+}
+
+const ONE_KEY = JSON.stringify([{ label: 'k1', account: 'a@x', token: 'tok-one' }])
+const NORMAL_CHOSEN = new Map<string, unknown>([['keys/mode/sess-l', { pick: null, auto: false }]])
+const NOT_JSON = LIMIT_KEYS_UNREAD('the keys file is not JSON')
+const noMoves: { name: string; store: Map<string, unknown>; file?: string; said: string[] }[] = [
+  { name: 'the normal login was chosen', store: NORMAL_CHOSEN, file: ONE_KEY, said: [LIMIT_NOT_ON_KEYS] },
+  { name: 'nothing was chosen and there is one key', store: new Map(), file: ONE_KEY, said: [LIMIT_NOT_ON_KEYS] },
+  { name: 'the normal login was chosen and the file holds no key', store: NORMAL_CHOSEN, file: '[]', said: [] },
+  { name: 'nothing was chosen and there is no keys file', store: new Map(), said: [] },
+  { name: 'nothing was chosen and the keys file is damaged', store: new Map(), file: '{', said: [NOT_JSON] },
+  { name: 'a key was chosen and the keys file is damaged', store: new Map([['keys/mode/sess-l', { pick: 'k4', auto: false }]]), file: '{', said: [NOT_JSON] },
+]
+for (const c of noMoves) {
+  test(`a limit stop that no key can end says so at once, also while work runs, and nothing restarts after it: ${c.name}`, async () => {
+    const w = worldOf({ ps: BACKGROUND })
+    const $ = await fresh(w)
+    await limitStop($) // a limit stop of a session on keys waits for the work ...
+    w.toasts.length = 0
+    w.store = new Map(c.store)
+    if (c.file === undefined) w.files.delete(KEYS_FILE)
+    else w.files.set(KEYS_FILE, c.file)
+    resetKeysProcess() // the file is read again
+    await limitStop($)
+    w.ps = ''
+    await limitStop($, true) // ... and nothing waits any more
+    expect(w.commands).toEqual([])
+    expect(w.toasts.map(t => t.replace(/^agent-models: /, ''))).toEqual(c.said)
+    expect([...w.store.keys()].filter(k => k.startsWith('keys/lease'))).toEqual([])
   })
 }
 
