@@ -188,6 +188,23 @@ async function stampOf($: EngineInterface): Promise<Pick<StoredTasks, 'at' | 'fo
   return { ...(at === undefined ? {} : { at }), ...(folder === undefined ? {} : { folder }) }
 }
 
+// The lists with a write that has not settled. One that ends after its time limit would undo a later change of that list, so none is made before it.
+const saving = new Set<string>()
+
+/** Reads a list to change it; rejects while an earlier write of it runs. */
+export async function readList($: EngineInterface, key: string): Promise<unknown> {
+  if (saving.has(key)) throw new Error('an earlier change of that list is still being saved')
+  return bounded($, $.store.get(key), 'the store')
+}
+
+export async function saveList($: EngineInterface, key: string, list: StoredTasks): Promise<void> {
+  const write = $.store.set(key, list)
+  saving.add(key)
+  const settled = () => void saving.delete(key)
+  write.then(settled, settled)
+  await bounded($, write, 'the store')
+}
+
 /** The one dim line of the notes list, for the row under it (hooks/tasks-others.tsx); undefined clears it. Never rejects. */
 export async function tellNotes($: EngineInterface, key: string, note: string | undefined): Promise<void> {
   await update($, tasks, t => (t.key === key ? { ...t, note } : t)).catch(() => undefined)
@@ -206,14 +223,14 @@ export async function changeNotes(
   return enqueue(async () => {
     let isSaved = false
     try {
-      const current = storedOf(await bounded($, $.store.get(key), 'the store'))
+      const current = storedOf(await readList($, key))
       if (current === undefined) throw new Error(MALFORMED)
       const outcome = change(current)
       if ('note' in outcome) {
         await update($, tasks, t => (t.key === key ? { ...t, note: outcome.note, ...viewOf(outcome.view, t) } : t))
         return false
       }
-      await bounded($, $.store.set(key, { ...outcome.next, ...(await stampOf($)) }), 'the store')
+      await saveList($, key, { items: outcome.next.items, nextId: outcome.next.nextId, ...(await stampOf($)) })
       isSaved = true
       await update($, tasks, t => (t.key === key ? { ...t, items: outcome.next.items, nextId: outcome.next.nextId, note: undefined, ...viewOf(outcome.view, t) } : t))
       return true

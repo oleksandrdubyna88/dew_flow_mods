@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { CALL_MS } from '../../hooks/tasks'
 import { storeKey } from '../../hooks/tasks-store'
 import { NOTE_CHANGED, NOTE_GONE } from '../../hooks/tasks-others'
 import { K1, label, notes, notesWorld, opened, press, stored, text, texts } from '../tasks-fixtures'
@@ -127,6 +128,28 @@ test('a note changed by its own session while it is moved stays there, and the m
   await ui.unmount()
 })
 
+test('a note is not moved into a list whose earlier save still runs: that save would end later and wipe it', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = notesWorld(on, { [K1]: notes('mine', 'done'), [A]: notes('precious') })
+  let release = (): void => undefined
+  const held = new Promise<undefined>(resolve => (release = () => resolve(undefined)))
+  const ui = await opened($)
+  await press(ui, 'others')
+  w.onSet = key => (key === K1 ? held : undefined)
+  await press(ui, 'task-delete-2')
+  await clock.advance(CALL_MS) // told as failed, but still on its way
+  w.onSet = undefined
+  await press(ui, `other-move-${idIn(A, 1)}`)
+  expect(await text(ui, /still being saved/)).toBeDefined()
+  release()
+  await press(ui, 'others')
+  expect(texts(w, A)).toEqual(['precious'])
+  await press(ui, 'others')
+  await press(ui, `other-move-${idIn(A, 1)}`)
+  expect(texts(w, K1), 'moved once the save has ended').toEqual(['mine', 'precious'])
+  await ui.unmount()
+})
+
 test('presses on two notes at once are both done', async ($, on) => {
   const w = notesWorld(on, { [A]: notes('one', 'two'), [B]: notes('three', 'four') }) // the same ids in both lists
   const ui = await opened($)
@@ -148,7 +171,7 @@ for (const c of [
     if (c.refused === 'clock.now') on('clock.now', () => ({ deny: 'refused' }))
     else mock.clock(on, { now: NOW })
     on('session.root', () => (c.refused === 'session.root' ? { deny: 'refused' } : { value: '/home/me/git/shop/' }))
-    const w = notesWorld(on, { [K1]: notes('a', 'b') })
+    const w = notesWorld(on, { [K1]: { ...notes('a', 'b'), at: 1, folder: 'old' } })
     const ui = await opened($)
     await press(ui, 'task-delete-1')
     expect(w.store.get(K1)).toEqual({ items: [{ id: 2, text: 'b' }], nextId: 3, ...c.stamp })

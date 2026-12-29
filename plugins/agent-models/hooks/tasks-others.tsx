@@ -8,7 +8,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { OtherNote, OtherNotes } from '../types'
 import { BUTTON_COLOR, CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
-import { bounded, changeNotes, currentTasks, enqueue, keyFor, notSaved, NOTE_FULL, TASK_LIMIT, tellNotes } from './tasks'
+import { bounded, changeNotes, currentTasks, enqueue, keyFor, notSaved, NOTE_FULL, readList, saveList, TASK_LIMIT, tellNotes } from './tasks'
 import { daysAgo, MALFORMED, STORE_PREFIX, storedOf } from './tasks-store'
 
 export const OTHERS_PAGE = 10
@@ -39,11 +39,11 @@ async function readOthers($: EngineInterface, own: string): Promise<OtherNote[]>
   const now = await bounded($, $.clock.now(), 'the clock').catch(() => undefined)
   const lists = await Promise.all(keys.map(async key => ({ key, list: storedOf(await bounded($, $.store.get(key), 'the store')) })))
   return lists
-    .sort((a, b) => (b.list?.at ?? -1) - (a.list?.at ?? -1))
+    .sort((a, b) => (b.list?.at ?? 0) - (a.list?.at ?? 0))
     .flatMap(({ key, list }) => (list?.items ?? []).map(x => ({ ...x, key, from: [list?.folder ?? 'an earlier session', list?.at === undefined || now === undefined ? undefined : daysAgo(now - list.at)].filter(p => p !== undefined).join(' · ') })))
 }
 
-async function show($: EngineInterface, own: string, change: (o: OtherNotes) => Partial<OtherNotes>): Promise<void> {
+async function show($: EngineInterface, own: string, change: (o: OtherNotes) => Partial<OtherNotes>, said = ''): Promise<void> {
   try {
     const all = await readOthers($, own)
     if ((await currentTasks($)).key !== own) return // another session was opened meanwhile: its own row stays
@@ -53,7 +53,7 @@ async function show($: EngineInterface, own: string, change: (o: OtherNotes) => 
       return { ...next, page, count: all.length, rows: next.isOpen ? all.slice(page * OTHERS_PAGE, (page + 1) * OTHERS_PAGE) : [] }
     })
   } catch (error) {
-    await tellNotes($, own, `The notes of other sessions could not be read: ${reasonLine(error)}`)
+    await tellNotes($, own, `${said}${said === '' ? '' : ' '}The notes of other sessions could not be read: ${reasonLine(error)}`)
   }
 }
 
@@ -74,21 +74,13 @@ export async function clearOthers($: EngineInterface, waitMs: number): Promise<v
   await update($, others, () => NO_OTHERS).catch(() => undefined)
 }
 
-// The lists with a write that has not settled: one that ends after its time limit would undo a later change, so none is made before it.
-const saving = new Set<string>()
-
 // Takes one note out of another session's list. The list stays there when it is empty: its next id is never used twice.
 async function takeOut($: EngineInterface, r: OtherNote): Promise<'done' | 'gone'> {
-  if (saving.has(r.key)) throw new Error('an earlier change of that list is still being saved')
-  const list = storedOf(await bounded($, $.store.get(r.key), 'the store'))
+  const list = storedOf(await readList($, r.key))
   if (list === undefined) throw new Error(MALFORMED)
   const at = list.items.findIndex(x => x.id === r.id && x.text === r.text)
   if (at < 0) return 'gone'
-  const write = $.store.set(r.key, { ...list, items: list.items.filter((_, i) => i !== at) })
-  saving.add(r.key)
-  const settled = () => void saving.delete(r.key)
-  write.then(settled, settled)
-  await bounded($, write, 'the store')
+  await saveList($, r.key, { ...list, items: list.items.filter((_, i) => i !== at) })
   return 'done'
 }
 
@@ -105,7 +97,7 @@ async function press($: EngineInterface, drawn: string | null, r: OtherNote, wor
     if (own === undefined) return
     const note = await work(own).catch(error => notSaved(reasonLine(error)))
     await tellNotes($, own, note)
-    await show($, own, () => ({}))
+    if (pressed.size === 1) await show($, own, () => ({}), note) // the last press that waits reads the lists again for all of them
   })
   line = run.catch(() => undefined) // a refused session id or state read: nothing was changed
   await line
@@ -138,7 +130,7 @@ async function moveInto($: EngineInterface, own: string, r: OtherNote): Promise<
       return { note: refusal }
     },
   )
-  if (!isSaved) return refusal
+  if (!isSaved) return refusal ?? notSaved('the list could not be read')
   return enqueue(() => takeOut($, r)).then(end => (end === 'gone' ? notTakenOut(NOTE_CHANGED) : undefined), error => notTakenOut(reasonLine(error)))
 }
 
@@ -153,6 +145,7 @@ export function othersView($: EngineInterface, e: RenderEvent, o: OtherNotes, ow
   const label = othersLabel(o.count, o.isOpen)
   const first = o.page * OTHERS_PAGE
   const isLast = first + OTHERS_PAGE >= o.count
+  const nextPage = isLast ? 0 : o.page + 1
   const more = `${isLast ? 'back to the first' : 'next'} ${OTHERS_PAGE} (now ${first + 1}-${first + o.rows.length} of ${o.count})`
   return (
     <Box flexDirection="column">
@@ -180,7 +173,7 @@ export function othersView($: EngineInterface, e: RenderEvent, o: OtherNotes, ow
           </Box>
         )
       })}
-      {o.isOpen && o.count > OTHERS_PAGE ? <Button key="others-next" label={more} onPress={() => void show($, own, x => ({ page: isLast ? 0 : x.page + 1, shown: undefined }))} /> : null}
+      {o.isOpen && o.count > OTHERS_PAGE ? <Button key="others-next" label={more} onPress={() => void show($, own, () => ({ page: nextPage, shown: undefined }))} /> : null}
     </Box>
   )
 }
