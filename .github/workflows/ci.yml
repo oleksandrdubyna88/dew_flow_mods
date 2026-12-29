@@ -62,12 +62,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/home"
           env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin validate .
-      # CI-3: the engine's own type check is in `validate --json`; the baseline can only shrink.
-      - name: Validate the plugin and compare the type baseline
-        run: |
-          mkdir -p "$RUNNER_TEMP/home"
-          env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin validate --json plugins/agent-models > "$RUNNER_TEMP/v.json"
-          node tools/type-baseline.mjs "$RUNNER_TEMP/v.json"
+      # The engine's own type check is part of `validate`; --strict makes a type error, or any other warning, red.
+      - name: Validate the plugin
+        run: env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin validate --strict plugins/agent-models
 
   workflows:
     name: workflows · actionlint

@@ -41,7 +41,6 @@ export const NORMAL_ROW = 'normal login'
 export const KEYS_SEPARATOR = '──────────' // between normal login, the key rows and auto (the owner, 1.11.1)
 export const autoLabel = (isOn: boolean): string => `auto: ${isOn ? 'on' : 'off'}`
 export const NO_FILE = 'no keys file: run /keys-sync, or write ~/.config/claude-tokens/keys.json'
-export const FULL = `${ROOM_PER_KEY} sessions use it` // 1.14.0: while any key has room
 export const fullText = (cap: number): string => `${cap} sessions use it`
 export const GUARD = 'agent-models: the long-lived keys are not read by tools (~/.config/claude-tokens)'
 export const switchFailed = (reason: string): string => `agent-models: the key switch failed: ${reason}`
@@ -130,7 +129,7 @@ async function readingsOf($: EngineInterface, keys: readonly Key[]): Promise<Rec
  * 1.17.0: the keys an automatic choice (a request in auto, the limit retry, a move, the notice) may take: all but the ones flagged `manual only`.
  * Never the hand: the relogin button, the in-place press and `--key` take any key. A flag that cannot be read (a real error; a missing flag is
  * "not flagged") leaves its key out: the owner's rule is that the mod never switches to it by itself, so an unknown flag is a flagged one.
- * `nextKey` and `hasKeyWithRoom` call this themselves: the one road in (tools/manual-only-scan.test.mjs holds it).
+ * `nextKey` and `hasKeyWithRoom` call this themselves: the one road in.
  */
 async function autoKeysOf($: EngineInterface, keys: readonly Key[]): Promise<Key[]> {
   const f = await folderNow($)
@@ -389,7 +388,6 @@ export async function keysTick($: EngineInterface): Promise<void> {
 /** For the tests: a new process (the module's caches start over). */
 export function resetKeysProcess(): void {
   turn = undefined
-  lastTurnSawEngine = undefined
   everSawEngine = false
   lastModelStatus = 'none'
   loginHeld = undefined
@@ -518,7 +516,6 @@ let loginHeld: string | undefined // the key this process is logged in with (the
 let probeFailed = false // the last probe was refused or failed
 let probeTold = false
 export const PROBE_REFUSED = 'agent-models: a key probe was refused in this session — the 5% move of a key login cannot read the keys'
-export const loginKeyHeld = (): string | undefined => loginHeld
 
 /** The starter logged this process in with `label`: the session holds that key's place (the cap counts it although the mod sees no request). Never rejects. */
 export async function holdLoginKey($: EngineInterface, label: string): Promise<void> {
@@ -823,9 +820,6 @@ export async function isHiddenAuto($: EngineInterface): Promise<boolean> {
   }
 }
 
-/** Whether the main turn now (or the last one) saw a model request reach this mod; undefined when no turn was heard. */
-export const turnSawModelRequest = (): boolean | undefined => turn?.sawEngine ?? lastTurnSawEngine
-
 /** A reading as numbers for the draw: `left` per window (a passed reset is 100% left), or the out that counts now. */
 export const readingView = (r: Reading | undefined, now: number, hash: string): KeyReadingView => {
   if (isOut(r, now, hash)) return { out: { reason: r?.out?.reason ?? 'rate_limit', ...(r?.out?.until === undefined ? {} : { until: r.out.until }) } }
@@ -858,7 +852,6 @@ export const GUARD_HIDDEN = `${GUARD_BASE} — start Claude with claude-run, the
 export const GUARD_HIDDEN_STARTER = `${GUARD_BASE} — press relogin on a key to restart this session on it`
 export const guardNote = (hasStarter: boolean): string => (hasStarter ? GUARD_HIDDEN_STARTER : GUARD_HIDDEN)
 let turn: { id: string; sawEngine: boolean } | undefined // the main-loop turn this module heard start
-let lastTurnSawEngine: boolean | undefined // 1.15.1: the last finished main turn's
 let everSawEngine = false // 1.15.1: this process sent a model request (it may have started background work)
 
 let lastModelStatus: number | 'none' = 'none' // 1.15.1: the status of the last model answer this mod gave the engine
@@ -908,7 +901,6 @@ export async function noteKeysTurn($: EngineInterface, e: { turnId: string; reas
   const heard = turn
   if (heard === undefined || heard.id !== e.turnId) return // a turn this module did not hear start (or a newer one already started)
   turn = undefined
-  lastTurnSawEngine = heard.sawEngine // 1.15.1: a StopFailure after the turn still knows whether a request went out
   if (e.reason !== 'answer' || e.usage === undefined || heard.sawEngine) return
   try {
     await update($, keysView, v => ({ ...v, hidden: true, current: undefined }))

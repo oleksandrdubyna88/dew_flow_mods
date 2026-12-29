@@ -2,6 +2,7 @@
 // PowerShell 5.1 only: /keys-sync always starts the script with it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -40,6 +41,8 @@ const world = () => {
 
 test('a sync writes the trimmed tokens over the old file as a JSON list, also for one key, and prints only the labels', () => {
   const w = world()
+  // The mod's own snippets leave the console in UTF-8: Windows PowerShell 5.1 then puts a byte order mark before what it pipes to `creds`.
+  assert.equal(spawnSync('chcp.com', ['65001']).status, 0)
   for (const { entry, keys, said } of [
     {
       entry: { tokens: [{ label: 'a', account: 'a@example.com', token: ' tok-a ' }, { label: 'b', token: 'tok-b' }] },

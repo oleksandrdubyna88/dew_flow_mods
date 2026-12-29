@@ -8,13 +8,11 @@ import { BAND } from './limits-fixtures'
 // chooses, the account's state writes, and a band to draw.
 
 export const SEC = 1_000
-export const IDENTITY_CEILING = 5 * SEC
 export const READ_CEILING = 30 * SEC
 export const TURN = { answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 export type Ui = Mounted<'terminal' | 'desktop', 'AbovePrompt'>
 
 export const ok = (stdout: string): ProcessRunResult => ({ exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
-export const statusJson = (email: string) => JSON.stringify({ loggedIn: true, email })
 export const identityOf = (email: string): { value: SessionIdentity } => ({ value: { kind: 'claude.ai', isVerified: true, email } })
 export const never = <T,>() => new Promise<T>(() => undefined)
 export const spin = async () => {
@@ -33,13 +31,6 @@ export const base = (on: On) => {
 export const start = async ($: Engine) => {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await spin()
-}
-// Whether a read is running (the module's `isAccountReading`, which this file's own copy of the module cannot see): a second
-// session start reads only when none is, so it asks identity once more exactly when none was running. It starts a read as a side effect.
-export const isReading = async ($: Engine, asked: { n: number }) => {
-  const before = asked.n
-  await start($)
-  return asked.n === before
 }
 export const band = async ($: Engine) => $.ui.mount({ ...BAND, surface: 'terminal' })
 
@@ -61,13 +52,5 @@ export const statusRuns = (on: On, answer: () => Promise<ProcessRunResult> | Pro
     return { value: await answer() }
   })
   return runs
-}
-export const accountWrites = (on: On, gate: (n: number) => 'deny' | undefined = () => undefined) => {
-  const writes = { n: 0 }
-  on('state.set', { plugin: 'agent-models', key: 'account' }, (_, e, next) => {
-    writes.n += 1
-    return gate(writes.n) === 'deny' ? { deny: 'refused' } : next(e)
-  })
-  return writes
 }
 

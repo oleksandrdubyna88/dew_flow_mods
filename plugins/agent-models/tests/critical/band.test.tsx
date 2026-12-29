@@ -7,7 +7,7 @@ import type { Ui } from '../account-fixtures'
 // The band under the prompt: the running agents with their models, the one timer that refreshes it, and the account read of a draw.
 
 const TICK = 2_000
-const agent = (id: string, status: AgentStatus = 'running'): AgentInfo => ({ id, description: `task ${id}`, type: 'Explore', status })
+const agent = (id: string, status: AgentStatus = 'running'): AgentInfo => ({ id, description: `task ${id}`, type: 'Explore', status }) as AgentInfo // the fields the band reads
 const SPAWN = {
   tool_use_id: 't', prompt: 'p', description: 'd', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' },
   parentModel: 'claude-opus-5-5', background: true, fork: false,

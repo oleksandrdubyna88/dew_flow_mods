@@ -9,7 +9,7 @@ import type { EngineInterface } from 'claude-code'
 import type { RestartRun, RestartWork } from '../types'
 import { note } from './notes'
 import { isWindows, PS_UTF8 } from './platform'
-import { childrenOf, parseChildren } from './procs'
+import { childrenOf } from './procs'
 import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, setRestartClaim, showAuto } from './restart'
@@ -93,7 +93,6 @@ export async function noteStop($: EngineInterface, e: { background_tasks?: reado
   }
 }
 
-export { parseChildren } // 1.15.0: it lives in procs.ts
 export type { Child }
 
 /** A shell the engine started for a command: its line sources the session's shell snapshot (also behind a wrapper; `\` on Windows). */

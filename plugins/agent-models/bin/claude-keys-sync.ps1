@@ -34,13 +34,17 @@ try {
   Fail "cannot read the vault key in $keyfile"
 }
 
-# creds speaks UTF-8; the console of Windows PowerShell 5.1 decodes native output with the OEM code page.
+# creds speaks UTF-8; the console of Windows PowerShell 5.1 decodes native output with the OEM code page. In a console that is
+# already in UTF-8 it also puts a byte order mark before the key it pipes, unless the input encoding is set to one without it.
 $oldEnc = $null
+$oldIn = $null
 try {
   $oldEnc = [Console]::OutputEncoding
   [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+  $oldIn = [Console]::InputEncoding
+  [Console]::InputEncoding = New-Object Text.UTF8Encoding($false)
 } catch {
-  $oldEnc = $null
+  # no console to set: the defaults stay
 }
 $lines = $null
 $exit = 1
@@ -51,6 +55,7 @@ try {
   $exit = 1
 } finally {
   if ($null -ne $oldEnc) { try { [Console]::OutputEncoding = $oldEnc } catch { } }
+  if ($null -ne $oldIn) { try { [Console]::InputEncoding = $oldIn } catch { } }
   $key = $null
 }
 if ($exit -ne 0) { Fail 'creds could not read the entry. Is VS Code open with the vault unlocked?' }

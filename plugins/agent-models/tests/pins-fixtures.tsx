@@ -2,17 +2,12 @@ import type { Engine, Mounted } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import type { Pin } from '../types'
-import { spin } from './account-fixtures'
 
 // The helpers of the pin tests (pins.test.tsx, answer-list.test.tsx): Claude's answer rows to mount, a world that records every
 // state write, scroll and toast, and a stored value the test seeds. Not a test file.
 
 export const PINS_KEY = { plugin: 'agent-models', key: 'pins' } as const
 export const LIST_KEY = { plugin: 'agent-models', key: 'answerListOpen' } as const
-export const RASPBERRY = '#E3256B'
-export const GREY = '#808080'
-export const ICON_ON = '\u{1F4CC}'
-export const ICON_OFF = '\u{1F4CC}︎'
 export const FULLSCREEN = { columns: 80, rows: 24, isFullscreen: true } as const
 export const MAIN_SCREEN = { columns: 80, rows: 24, isFullscreen: false } as const
 
@@ -24,19 +19,6 @@ export const A = idOf(1)
 export const B = idOf(2)
 
 export const pin = (id: string, text: string): Pin => ({ id, text })
-export const manyPins = (n: number): Pin[] => Array.from({ length: n }, (_, i) => pin(idOf(i + 1), `answer ${i + 1}`))
-
-/** What the engine's state answered, checked field by field: a list of pins, never cast. */
-export const pinsOf = (v: unknown): Pin[] => {
-  if (!Array.isArray(v)) return []
-  const out: Pin[] = []
-  for (const item of v) {
-    if (typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string' && 'text' in item && typeof item.text === 'string') {
-      out.push({ id: item.id, text: item.text })
-    }
-  }
-  return out
-}
 
 export type Write = { key: string; value: unknown }
 export type PinWorld = {
@@ -72,13 +54,6 @@ export const pinWorld = (on: On, isToasting = true): PinWorld => {
 }
 export const SCROLL_REJECTED = 'no implementation for ui.scroll'
 
-/** The newest stored `pins` the mod wrote; `undefined` while it wrote none. */
-export const lastPins = (w: PinWorld): Pin[] | undefined => {
-  const last = w.writes.filter(x => x.key === 'pins').at(-1)
-  return last === undefined ? undefined : pinsOf(last.value)
-}
-export const lastListOpen = (w: PinWorld): unknown => w.writes.filter(x => x.key === 'answerListOpen').at(-1)?.value
-
 /** Pins the stored state already holds (a session that kept them across a reload), read until the mod's first write of them. */
 export const seededPins = (on: On, value: readonly Pin[]): void => {
   let isWritten = false
@@ -87,16 +62,6 @@ export const seededPins = (on: On, value: readonly Pin[]): void => {
     return next(e)
   })
   on('state.get', PINS_KEY, (_, e, next) => (isWritten ? next(e) : { value: { value, version: 0 } }))
-}
-
-/** The same for the list's flag. */
-export const seededList = (on: On, value: boolean): void => {
-  let isWritten = false
-  on('state.set', LIST_KEY, (_, e, next) => {
-    isWritten = true
-    return next(e)
-  })
-  on('state.get', LIST_KEY, (_, e, next) => (isWritten ? next(e) : { value: { value, version: 0 } }))
 }
 
 type RowOptions = { text?: string; isSummary?: boolean; viewport?: typeof FULLSCREEN | typeof MAIN_SCREEN | undefined; surface?: 'terminal' | 'desktop' }
@@ -113,10 +78,3 @@ export const mountRow = ($: Engine, id: string, o: RowOptions = {}) =>
   })
 
 export const pinButton = (ui: RowUi, id: string) => ui.find({ type: 'Button', key: `pin-${id}` })
-/** The icon's own Text: its colour tells pinned (raspberry) from not (grey); a mounted row holds one icon. */
-export const iconOf = (ui: RowUi) => ui.find({ type: 'Text', text: /\u{1F4CC}/u })
-export const pressPinIcon = async (ui: RowUi, id: string) => {
-  await ui.press({ key: `pin-${id}` })
-  await spin()
-  await ui.redraw()
-}

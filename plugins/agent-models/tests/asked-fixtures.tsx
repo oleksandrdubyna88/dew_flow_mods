@@ -17,7 +17,6 @@ export const PATH = '/work/sessions/s1.jsonl'
 export const MIB = 1_048_576
 export const COMPOSER: PromptOrigin = { kind: 'composer' }
 export const SCROLL_REJECTED = 'no implementation for ui.scroll'
-export const NOT_DRAWN = 'nothing drawn under that requestId'
 type Key = 'recent' | 'pending' | 'lastQuestion' | 'earlierQuestions'
 
 /** A real macrotask wait (the lib has no timer types, so the timer is read off `globalThis` and checked, never cast). */
@@ -40,7 +39,6 @@ export const gate = (): { wait: Promise<void>; release: () => void } => {
 export type ReadCall = { offset: number | undefined; length: number | undefined }
 export type Write = { key: Key; value: unknown }
 export type Asked = { id: string; text: string }
-export type PendingRow = { text: string; from: number; turns: number }
 
 export type World = {
   clock: MockClock
@@ -168,20 +166,10 @@ export const recentOf = (w: World): { questions: Asked[]; size: number } | undef
 }
 /** The ids of `recent`, newest first; [] while there is none. */
 export const ids = (w: World): string[] => recentOf(w)?.questions.map(q => q.id) ?? []
-export const pendingOf = (w: World): PendingRow[] => {
-  const v = stored(w, 'pending')
-  if (!Array.isArray(v)) return []
-  const out: PendingRow[] = []
-  for (const p of v) if (isRecord(p) && typeof p.text === 'string' && typeof p.from === 'number' && typeof p.turns === 'number') out.push({ text: p.text, from: p.from, turns: p.turns })
-  return out
-}
-/** The writes of one atom. */
-export const writesOf = (w: World, key: Key): unknown[] => w.writes.filter(x => x.key === key).map(x => x.value)
 
 // --- building the transcript file: lines in the shapes of the engine's own, with invented text ---
 
 type Line = Record<string, unknown>
-export type Script = ReturnType<typeof script>
 
 /** Appends lines to the world's file; every line's `parentUuid` is the line before it (`at(id)` moves the head: a rewound branch). */
 export const script = (w: World) => {
@@ -245,22 +233,9 @@ export const settle = async (): Promise<void> => {
   await spin()
 }
 export const submitOf = (text: string, origin: PromptOrigin = COMPOSER, extra: Partial<PromptSubmitInput> = {}): PromptSubmitInput => ({ text, wait: false, origin, ...extra })
-/** The person's Enter, then time for the hook's work to end. */
-export const typedIn = async ($: Engine, text: string, origin: PromptOrigin = COMPOSER, extra: Partial<PromptSubmitInput> = {}): Promise<void> => {
-  await $.prompt.submit(submitOf(text, origin, extra))
-  await settle()
-}
 export const turn = { answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 export const turnStart = async ($: Engine, extra: { agentId?: string } = {}): Promise<void> => {
   await $.turn.start({ text: 'x', turnId: 't2', ...extra })
-  await settle()
-}
-export const turnComplete = async ($: Engine, extra: { agentId?: string } = {}): Promise<void> => {
-  await $.turn.complete({ ...turn, ...extra })
-  await settle()
-}
-export const endSession = async ($: Engine): Promise<void> => {
-  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
   await settle()
 }
 /** Moves the mock clock one tick of the mod's 2 s timer and lets the tick's work end. */
@@ -297,4 +272,3 @@ export const labels = async (ui: Ui): Promise<string[]> =>
     const key = node.key
     return key !== undefined && (key.startsWith('answer-q-') || key.startsWith('answer-pending-')) ? [String(node.props.label)] : []
   })
-export const rowKey = (id: string): string => `answer-q-${id}`

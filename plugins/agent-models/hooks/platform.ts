@@ -95,9 +95,6 @@ export const PS_UTF8 = '[Console]::InputEncoding = [Console]::OutputEncoding = N
 /** A path with `/` for the engine's fs. */
 export const toSlash = (p: string): string => p.replace(/\\/g, '/')
 
-/** A path as the person reads it on this platform. */
-export const shownPath = (p: string, isWin: boolean): string => (isWin ? p.replace(/\//g, '\\') : p)
-
 /** For the tests: a new process. */
 export function resetPlatform(): void {
   windowsCache = undefined

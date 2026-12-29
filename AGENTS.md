@@ -16,7 +16,7 @@ npm run test:additional                                         # the Additional
 node tools/mods-gate.mjs                                        # the layout gate of HEAD (the promotion runs the same one)
 CLAUDE=$(node tools/claude-bin.mjs)                             # the native binary that --ignore-scripts leaves
 "$CLAUDE" plugin validate .                                     # the marketplace root
-"$CLAUDE" plugin validate --json plugins/agent-models > v.json && node tools/type-baseline.mjs v.json
+"$CLAUDE" plugin validate --strict plugins/agent-models          # with the type check of the hooks and the tests
 ```
 
 ## Tests
