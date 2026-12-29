@@ -8,7 +8,7 @@ import { resetKeysStore } from '../hooks/keys-store'
 import { apiAnswer, engineRequest, entry, KEYS, keysWorld, LIMIT, mode, MODEL_URL, modOf, outOf, reading, sessionKey, spin, used } from './keys-fixtures'
 import type { KeysWorld } from './keys-fixtures'
 
-// 1.11.0 (research/PLAN_agent_models_1_11_0.md, K1-K18): a session's model requests go out with its long-lived key, the answers are
+// 1.11.0 (K1-K18): a session's model requests go out with its long-lived key, the answers are
 // its readings, and in `auto` a key at its limit is marked out and the same request goes again with the next key.
 
 const BAND = {
@@ -101,7 +101,7 @@ test('K4 a session on a key: the key goes out, the reading is written from the a
 })
 
 test('P3 on Claude Code 2.1.334, which refuses the mod\'s $.fs read of its own /proc entry, a session on a key still sends with the key', async ($, on) => {
-  // 1.15.6 (todo/PLAN_agent_models_1_15_6.md): the engine refuses `$.fs.read(/proc/<own pid>/stat)` with UNHELD; the key switch
+  // 1.15.6: the engine refuses `$.fs.read(/proc/<own pid>/stat)` with UNHELD; the key switch
   // failed and stopped every request. The start time is read through `cat`, in the same format as before.
   resetKeysStore() // the start time of this process is cached per process: read it again
   try {

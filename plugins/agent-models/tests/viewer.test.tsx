@@ -746,7 +746,7 @@ for (const [maxRows, header] of [[wakeUsed, 'Message 1 / 1'], [wakeUsed - 1, 'Me
   })
 }
 
-// C1, C2 (1.15.5, todo/PLAN_agent_models_1_15_5.md): a slash command typed with text is one message, whole, its lines kept.
+// C1, C2 (1.15.5): a slash command typed with text is one message, whole, its lines kept.
 const CMD_TEXT = 'ai conventions\nall works, but slow.\n\n  - point one\n  - point two </command-args> stays\nend'
 const CMD_ROW = `<command-message>feature-dev:feature-dev</command-message>\n<command-name>/feature-dev:feature-dev</command-name>\n<command-args>${CMD_TEXT}</command-args>`
 const CMD_SHOWN = `/feature-dev:feature-dev ${CMD_TEXT}`

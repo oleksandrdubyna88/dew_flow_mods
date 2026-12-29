@@ -152,7 +152,7 @@ test("a refused push says where release actually is, instead of only that nothin
   // The new read-back in the catch path. Its real purpose is the race where the remote ACCEPTED the
   // update and the connection dropped before the answer arrived \u— reporting that as "nothing was
   // pushed" sends an operator to repair a state that is already correct. That race cannot be staged
-  // deterministically against a local bare remote (see research/module_tests.md), so what is asserted
+  // deterministically against a local bare remote, so what is asserted
   // here is the half that can be: after a push the remote genuinely refuses, the tool asks where
   // release is and says so, rather than leaving the reader to guess.
   const s = scene(t);

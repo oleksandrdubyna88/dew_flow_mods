@@ -1,4 +1,4 @@
-// P1, P2 (1.15.6, todo/PLAN_agent_models_1_15_6.md): Claude Code 2.1.334 refuses a mod's `$.fs` call on a /proc path of the Claude
+// P1, P2 (1.15.6): Claude Code 2.1.334 refuses a mod's `$.fs` call on a /proc path of the Claude
 // process itself (`failed: UNHELD`); `processInfo` then reads the same `stat` through `cat`. The fake `$` is cast to
 // EngineInterface as in restart.test.tsx (the test kit's engine `$` has no fs or process nouns).
 import { expect, test } from 'claude-code/testing'

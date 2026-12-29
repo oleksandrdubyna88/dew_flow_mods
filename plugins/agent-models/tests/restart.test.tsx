@@ -1,4 +1,4 @@
-// B1-B3, C1 (1.13.0, research/PLAN_agent_models_1_13_0.md): the restart button with a fake `$` (the test kit's engine `$` has no fs,
+// B1-B3, C1 (1.13.0): the restart button with a fake `$` (the test kit's engine `$` has no fs,
 // session or env-write nouns, so the fake is cast to EngineInterface as in keys-fixtures.tsx), and its draw in the real band.
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
@@ -236,7 +236,7 @@ test('B3d a starter whose check cannot read /proc says that, not "needs claude-r
 })
 
 test('P4 on Claude Code 2.1.334, which refuses the mod\'s $.fs read of its own /proc entry, the starter is still recognised', async () => {
-  // 1.15.6 (todo/PLAN_agent_models_1_15_6.md): the parent pid of this process is read through `cat`.
+  // 1.15.6: the parent pid of this process is read through `cat`.
   const w = worldOf()
   const base = modOf(w) as unknown as Record<string, Record<string, unknown>>
   const cats: string[][] = []
@@ -264,7 +264,7 @@ test('P4 on Claude Code 2.1.334, which refuses the mod\'s $.fs read of its own /
   expect(w.writes.at(-1)?.path.endsWith(`/agent-models/restart/${RUN}.json`)).toBe(true) // the folder is the module's cached runtime dir
 })
 
-// 1.13.1: the set-up list (research/PLAN_agent_models_1_13_1.md)
+// 1.13.1: the set-up list
 test('U1 without the starter a press opens the set-up list (three rows); opening the login list closes it', async ($, on) => {
   await wakeWorld($, on)
   const ui = await mountBand($)

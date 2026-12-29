@@ -1,4 +1,4 @@
-// RL1-RL5, AR1 (1.16.0, research/PLAN_agent_models_1_16_0.md, designs A-D): relogin on a key by hand, back on the normal login, the
+// RL1-RL5, AR1 (1.16.0, designs A-D): relogin on a key by hand, back on the normal login, the
 // guard note, the starter that fell back, and the account row of a key login. A fake `$` (relogin-fixtures.tsx; the test kit's engine
 // `$` has no store, fs, session or process nouns); the list's own draws go through the real band (as keys-guard.test.tsx).
 import { expect, test } from 'claude-code/testing'

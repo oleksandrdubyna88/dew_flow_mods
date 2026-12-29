@@ -37,8 +37,7 @@
 //
 // The ref is pushed as `<sha>:refs/heads/release`, spelled in full, so it can only ever be a branch:
 // a bare `release` would also match a tag, and a tag is not something `update --remote` can move a
-// pin to (todo/PLAN_rule_ownership_and_release_pinning.md, "1. release — a ref that moves when a
-// person decides").
+// pin to.
 //
 // Usage:  node tools/promote-release.mjs <sha> [--dry-run]
 //   --dry-run   ask every question, print the verdict, push nothing. A sha that would be refused is

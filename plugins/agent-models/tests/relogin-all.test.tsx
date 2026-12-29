@@ -1,4 +1,4 @@
-// RA1 (1.16.0, research/PLAN_agent_models_1_16_0.md, design F): `relogin all idle sessions onto keys`. A press writes one request (the
+// RA1 (1.16.0, design F): `relogin all idle sessions onto keys`. A press writes one request (the
 // shared folder's file, or this OS user's store); an idle session on a guarded normal login acts on it once, on a key with room.
 import { expect, test } from 'claude-code/testing'
 

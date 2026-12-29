@@ -238,14 +238,13 @@ Setup, once:
    `"Read(~/.config/claude-tokens/**)"`, `"Bash(*claude-tokens*)"`. The mod refuses such tool calls too.
 
 A session needs a base login (the normal one), because the engine sends nothing without one. Under an organization's login whose
-guard is on, the mod cannot see the model requests, so keys cannot be used there; the list says so (1.11.1). The facts behind the design are in
-[research/claude_long_tokens.md](research/claude_long_tokens.md).
+guard is on, the mod cannot see the model requests, so keys cannot be used there; the list says so (1.11.1). The facts behind the design
+were [measured on 2026-11-30](https://github.com/oleksandrdubyna88/dew_flow_mods/blob/40605b9ca8fe3336e70eb5b05cabda09818ce0b1/research/claude_long_tokens.md).
 
 The mod came from the folder `mods/agent-models` of
 [dew_flow_conventions](https://github.com/oleksandrdubyna88/dew_flow_conventions) at commit `69adc1e` (version 1.6.0),
-copied byte for byte; the tag `agent-models--v1.6.0` holds that start. It is developed here since then: 1.6.1, 1.7.0
-(the wake button, [research/PLAN_agent_models_1_7_0.md](research/PLAN_agent_models_1_7_0.md))
-and 1.8.0 (the last three questions, [research/PLAN_agent_models_1_8_0.md](research/PLAN_agent_models_1_8_0.md)).
+copied byte for byte; the tag `agent-models--v1.6.0` holds that start. It is developed here since then. Tasks are
+[issues](https://github.com/oleksandrdubyna88/dew_flow_mods/issues) of this repository.
 
 Licence: MIT, see [LICENSE](LICENSE).
 
@@ -272,5 +271,4 @@ observations are run.
 The settings GitHub holds are data: `.github/rulesets/*.json` and `.github/settings.json`.
 `node .github/scripts/repo-settings.mjs` reads them back (exit 0 when equal), `--apply --dry-run` prints the calls an
 apply makes, `--apply` writes the rulesets and the environment. The deploy key and its secret are the owner's, made in
-the owner's own terminal, and the one setting the API may not show is set by hand. See
-[research/module_marketplace.md](research/module_marketplace.md).
+the owner's own terminal, and the one setting the API may not show is set by hand.

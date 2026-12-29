@@ -74,8 +74,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/home"
           env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin validate --json plugins/agent-models > "$RUNNER_TEMP/v.json"
           node tools/type-baseline.mjs "$RUNNER_TEMP/v.json"
-      # The mod's own tests, run by the engine. R4 (limits-race) fails about one run in eight: that is a known flaw
-      # of the mod, recorded in todo/README.md, to be fixed in the next mod version. A red run is a red.
+      # The mod's own tests, run by the engine. A red run is a red.
       - name: Plugin tests
         run: |
           mkdir -p "$RUNNER_TEMP/home"
