@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { storeKey } from '../../hooks/tasks-store'
-import { NOTE_GONE } from '../../hooks/tasks-others'
+import { NOTE_CHANGED, NOTE_GONE } from '../../hooks/tasks-others'
 import { K1, label, notes, notesWorld, opened, press, S1, stored, text, texts } from '../tasks-fixtures'
 
 // The notes of other sessions are the person's own words and the store holds the only copy: a note leaves a list only by a press on it,
@@ -55,6 +55,7 @@ test('a full page does not hide the notes behind it: the next page shows them wi
   await press(ui, 'others-next')
   expect(await text(ui, 'note 11')).toBeDefined()
   expect(texts(w, A)).toHaveLength(11)
+  expect((await ui.find({ type: 'Button', key: 'others-next' }))?.props.label).toBe('back to the first 10 (now 11-11 of 11)')
   await ui.unmount()
 })
 
@@ -90,16 +91,46 @@ for (const { name, own, refused, mine, there } of [
   })
 }
 
-test('a press on a note its own session has changed meanwhile changes nothing: the new list stays whole', async ($, on) => {
+for (const action of ['delete', 'move']) {
+  test(`a press on a note its own session has changed meanwhile changes nothing: ${action}`, async ($, on) => {
+    const w = notesWorld(on, { [K1]: notes('mine'), [A]: notes('old') })
+    const ui = await opened($)
+    await press(ui, 'others')
+    const now = { items: [{ id: 1, text: 'edited' }, { id: 2, text: 'added' }], nextId: 3 }
+    w.store.set(A, now) // the other terminal
+    await press(ui, `other-${action}-${idIn(A, 1)}`)
+    expect(w.store.get(A)).toEqual(now)
+    expect(texts(w, K1)).toEqual(['mine'])
+    expect(await text(ui, NOTE_GONE)).toBeDefined()
+    expect(await text(ui, 'edited'), 'the row shows the list as it is now').toBeDefined()
+    await ui.unmount()
+  })
+}
+
+test('a note changed by its own session while it is moved stays there, and the move says so', async ($, on) => {
   const w = notesWorld(on, { [K1]: notes('mine'), [A]: notes('old') })
+  const now = notes('edited')
+  w.onSet = key => {
+    if (key === K1) w.store.set(A, now) // the other terminal, while this list is saved
+    return undefined
+  }
   const ui = await opened($)
   await press(ui, 'others')
-  const now = { items: [{ id: 1, text: 'edited' }, { id: 2, text: 'added' }], nextId: 3 }
-  w.store.set(A, now) // the other terminal
-  await press(ui, `other-delete-${idIn(A, 1)}`)
+  await press(ui, `other-move-${idIn(A, 1)}`)
+  expect(texts(w, K1)).toEqual(['mine', 'old'])
   expect(w.store.get(A)).toEqual(now)
-  expect(await text(ui, NOTE_GONE)).toBeDefined()
-  expect(await text(ui, 'edited'), 'the row shows the list as it is now').toBeDefined()
+  expect(await text(ui, new RegExp(NOTE_CHANGED))).toBeDefined()
+  await ui.unmount()
+})
+
+test('presses on two notes at once are both done', async ($, on) => {
+  const w = notesWorld(on, { [A]: notes('one', 'two', 'three') })
+  const ui = await opened($)
+  await press(ui, 'others')
+  await Promise.all([ui.press({ key: `other-move-${idIn(A, 1)}` }), ui.press({ key: `other-delete-${idIn(A, 2)}` })])
+  await press(ui, 'others')
+  expect(texts(w, A)).toEqual(['three'])
+  expect(texts(w, K1)).toEqual(['one'])
   await ui.unmount()
 })
 

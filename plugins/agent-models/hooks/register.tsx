@@ -480,7 +480,7 @@ export const register: Register = on => {
     await clearTasks($, e.sessionId) // the ended id is not loaded again until the engine has moved on
     const wait = Math.min(next.budget.remainingMs, next.budget.ms) - TASKS_END_MARGIN_MS
     await clearWakeList($) // 1.18.0: the wake list's copy goes with the tasks'
-    await Promise.all([clearAsked($), clearOthers($), clearPins($), clearAnswerList($), clearMessagesMenu($), clearWake($, e.reason), settleTasks($, wait), settleWakeList($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
+    await Promise.all([clearAsked($), clearOthers($, wait), clearPins($), clearAnswerList($), clearMessagesMenu($), clearWake($, e.reason), settleTasks($, wait), settleWakeList($, wait), endKeysSession($, e.sessionId, e.reason), closeKeysList($)]) // before the end step: the exit shares one short bound
     return next(e)
   })
 

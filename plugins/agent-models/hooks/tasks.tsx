@@ -188,8 +188,8 @@ async function stampOf($: EngineInterface): Promise<Pick<StoredTasks, 'at' | 'fo
   return { ...(at === undefined ? {} : { at }), ...(folder === undefined ? {} : { folder }) }
 }
 
-/** The one dim line of the notes list, for the row under it (hooks/tasks-others.tsx). Never rejects. */
-export async function tellNotes($: EngineInterface, key: string, note: string): Promise<void> {
+/** The one dim line of the notes list, for the row under it (hooks/tasks-others.tsx); undefined clears it. Never rejects. */
+export async function tellNotes($: EngineInterface, key: string, note: string | undefined): Promise<void> {
   await update($, tasks, t => (t.key === key ? { ...t, note } : t)).catch(() => undefined)
 }
 
@@ -220,7 +220,7 @@ export async function changeNotes(
     } catch (error) {
       if (isSaved) return true // the store took it; only the copy's write was refused, and the next load shows it
       const others = await bounded($, $.store.keys(), 'the store').then(keys => otherLists(keys, key)).catch(() => 0)
-      const reason = reasonLine(error, UNKNOWN) + (others > 0 ? ' (the notes of other sessions, in the row below, take space too)' : '')
+      const reason = reasonLine(error, UNKNOWN) + (others > 0 ? " (other sessions' notes take space too)" : '')
       await update($, tasks, t => (t.key === key ? { ...t, ...failed(reason) } : t)).catch(() => undefined)
       return false
     }

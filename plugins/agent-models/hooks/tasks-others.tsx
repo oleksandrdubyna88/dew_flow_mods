@@ -1,6 +1,6 @@
 // The notes of the other sessions, under the open tasks list (issue #58): a row that opens them, page by page, with a button that moves
 // a note into this session's list and one that deletes it. Only the person's own press removes a note; nothing is removed by time.
-// The lists are read when the tasks list or the row opens and after a press here, never by the tick. A change goes through the notes'
+// The lists are read when the tasks list or the row opens, at a page change and after a move or a delete, never by the tick. A change goes through the notes'
 // one queue, reads the other list again right before its write and touches only the pressed note (its id AND its text). The store has no
 // compare-and-set: two changes of one list in the same instant, from two terminals, can lose one of them.
 import { atom, read, update } from 'claude-code'
@@ -22,7 +22,8 @@ export async function currentOthers($: EngineInterface): Promise<OtherNotes> {
 
 export const othersLabel = (count: number, isOpen: boolean): string => `notes of other sessions (${count}) ${isOpen ? '▴' : '▾'}`
 export const NOTE_GONE = 'That note is no longer there: its own session changed the list.'
-export const notTakenOut = (reason: string): string => `Copied here, but still in the other session's list: ${reason}`
+export const NOTE_CHANGED = 'it was changed or removed there meanwhile.'
+export const notTakenOut = (reason: string): string => `Copied here, but not taken out of the other session's list: ${reason}`
 
 const idOf = (r: OtherNote): string => `${r.key.slice(STORE_PREFIX.length)}-${r.id}`
 /** A note on one line; `isCut` when that is not its whole text (then `show all` stands beside it). */
@@ -35,16 +36,17 @@ export const oneLine = (text: string): { line: string; isCut: boolean } => {
 /** Reads the other sessions' lists: newest change first, those with no time last; an empty or a malformed list is left out. Rejects on a refused read. */
 async function readOthers($: EngineInterface, own: string): Promise<OtherNote[]> {
   const keys = (await bounded($, $.store.keys(), 'the store')).filter(k => k.startsWith(STORE_PREFIX) && k !== own).sort()
-  const now = await $.clock.now().catch(() => undefined)
+  const now = await bounded($, $.clock.now(), 'the clock').catch(() => undefined)
   const lists = await Promise.all(keys.map(async key => ({ key, list: storedOf(await bounded($, $.store.get(key), 'the store')) })))
   return lists
-    .sort((a, b) => (b.list?.at ?? 0) - (a.list?.at ?? 0))
+    .sort((a, b) => (b.list?.at ?? -1) - (a.list?.at ?? -1))
     .flatMap(({ key, list }) => (list?.items ?? []).map(x => ({ ...x, key, from: [list?.folder ?? 'an earlier session', list?.at === undefined || now === undefined ? undefined : daysAgo(now - list.at)].filter(p => p !== undefined).join(' · ') })))
 }
 
 async function show($: EngineInterface, own: string, change: (o: OtherNotes) => Partial<OtherNotes>): Promise<void> {
   try {
     const all = await readOthers($, own)
+    if ((await currentTasks($)).key !== own) return // another session was opened meanwhile: its own row stays
     await update($, others, o => {
       const next = { ...o, ...change(o), key: own }
       const page = next.page * OTHERS_PAGE < all.length ? next.page : 0
@@ -62,45 +64,60 @@ export async function openedOthers($: EngineInterface): Promise<void> {
   await show($, t.key, () => ({ isOpen: false, page: 0, shown: undefined }))
 }
 
-/** At a session end. Never rejects. */
-export async function clearOthers($: EngineInterface): Promise<void> {
+async function closeRow($: EngineInterface): Promise<void> {
+  await update($, others, o => ({ ...o, isOpen: false, page: 0, rows: [], shown: undefined })).catch(() => undefined)
+}
+
+/** At a session end: a move or a delete already pressed is waited for, at most `waitMs` (a move cut in the middle leaves the note in both lists). Never rejects. */
+export async function clearOthers($: EngineInterface, waitMs: number): Promise<void> {
+  if (waitMs > 0) await Promise.race([line, $.clock.sleep(waitMs).catch(() => undefined)])
   await update($, others, () => NO_OTHERS).catch(() => undefined)
 }
 
+// The lists with a write that has not settled: one that ends after its time limit would undo a later change, so none is made before it.
+const saving = new Set<string>()
+
 // Takes one note out of another session's list. The list stays there when it is empty: its next id is never used twice.
 async function takeOut($: EngineInterface, r: OtherNote): Promise<'done' | 'gone'> {
+  if (saving.has(r.key)) throw new Error('an earlier change of that list is still being saved')
   const list = storedOf(await bounded($, $.store.get(r.key), 'the store'))
   if (list === undefined) throw new Error(MALFORMED)
-  const items = list.items.filter(x => !(x.id === r.id && x.text === r.text))
-  if (items.length === list.items.length) return 'gone'
-  await bounded($, $.store.set(r.key, { ...list, items }), 'the store')
+  const at = list.items.findIndex(x => x.id === r.id && x.text === r.text)
+  if (at < 0) return 'gone'
+  const write = $.store.set(r.key, { ...list, items: list.items.filter((_, i) => i !== at) })
+  saving.add(r.key)
+  const settled = () => void saving.delete(r.key)
+  write.then(settled, settled)
+  await bounded($, write, 'the store')
   return 'done'
 }
 
-let isBusy = false // one press at a time: a second one while a note moves would copy it twice
+// The presses run one after the other. A second press on a note that is still waiting or moving does nothing: it would copy the note twice.
+let line: Promise<unknown> = Promise.resolve()
+const pressed = new Set<string>()
 
-async function press($: EngineInterface, drawn: string | null, work: (own: string) => Promise<string | undefined>): Promise<void> {
-  if (isBusy) return
-  isBusy = true
-  try {
+async function press($: EngineInterface, drawn: string | null, r: OtherNote, work: (own: string) => Promise<string | undefined>): Promise<void> {
+  const id = idOf(r)
+  if (pressed.has(id)) return
+  pressed.add(id)
+  const run = line.then(async () => {
     const own = await keyFor($, drawn)
     if (own === undefined) return
     const note = await work(own).catch(error => notSaved(reasonLine(error)))
+    await tellNotes($, own, note)
     await show($, own, () => ({}))
-    if (note !== undefined) await tellNotes($, own, note)
-  } catch {
-    // a refused session id or state read: nothing was changed
-  } finally {
-    isBusy = false
-  }
+  })
+  line = run.catch(() => undefined) // a refused session id or state read: nothing was changed
+  await line
+  pressed.delete(id)
 }
 
 async function deleteOther($: EngineInterface, drawn: string | null, r: OtherNote): Promise<void> {
-  await press($, drawn, async () => ((await enqueue(() => takeOut($, r))) === 'gone' ? NOTE_GONE : undefined))
+  await press($, drawn, r, async () => ((await enqueue(() => takeOut($, r))) === 'gone' ? NOTE_GONE : undefined))
 }
 
 async function moveHere($: EngineInterface, drawn: string | null, r: OtherNote): Promise<void> {
-  await press($, drawn, own => moveInto($, own, r))
+  await press($, drawn, r, own => moveInto($, own, r))
 }
 
 // Written here FIRST, then taken out there: a failure between the two leaves the note in both lists, never in none. Gives what to say, if anything.
@@ -122,7 +139,7 @@ async function moveInto($: EngineInterface, own: string, r: OtherNote): Promise<
     },
   )
   if (!isSaved) return refusal
-  return enqueue(() => takeOut($, r)).then(() => undefined, error => notTakenOut(reasonLine(error)))
+  return enqueue(() => takeOut($, r)).then(end => (end === 'gone' ? notTakenOut(NOTE_CHANGED) : undefined), error => notTakenOut(reasonLine(error)))
 }
 
 // --- drawing ---
@@ -135,10 +152,11 @@ export function othersView($: EngineInterface, e: RenderEvent, o: OtherNotes, ow
   const { Box, Button, Text } = $.ui.resolve(e)
   const label = othersLabel(o.count, o.isOpen)
   const first = o.page * OTHERS_PAGE
-  const more = `next ${OTHERS_PAGE} (now ${first + 1}-${first + o.rows.length} of ${o.count})`
+  const isLast = first + OTHERS_PAGE >= o.count
+  const more = `${isLast ? 'back to the first' : 'next'} ${OTHERS_PAGE} (now ${first + 1}-${first + o.rows.length} of ${o.count})`
   return (
     <Box flexDirection="column">
-      <Button key="others" label={label} onPress={() => void show($, own, x => ({ isOpen: !x.isOpen, page: 0, shown: undefined }))}>
+      <Button key="others" label={label} onPress={() => void (o.isOpen ? closeRow($) : show($, own, () => ({ isOpen: true, page: 0, shown: undefined })))}>
         <Text color={TASKS_COLOR}>{label}</Text>
       </Button>
       {o.rows.map((r, i) => {
@@ -162,7 +180,7 @@ export function othersView($: EngineInterface, e: RenderEvent, o: OtherNotes, ow
           </Box>
         )
       })}
-      {o.isOpen && o.count > OTHERS_PAGE ? <Button key="others-next" label={more} onPress={() => void show($, own, x => ({ page: x.page + 1, shown: undefined }))} /> : null}
+      {o.isOpen && o.count > OTHERS_PAGE ? <Button key="others-next" label={more} onPress={() => void show($, own, x => ({ page: isLast ? 0 : x.page + 1, shown: undefined }))} /> : null}
     </Box>
   )
 }
