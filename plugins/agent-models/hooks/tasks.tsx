@@ -35,6 +35,7 @@ export const TASKS_UNLOADED = 'tasks (…)' // the notes are not read from the s
 export const tasksHeader = (n: number): string => `Tasks (${n})`
 export const notRead = (reason: string): string => `Notes could not be read: ${reason}`
 export const notSaved = (reason: string): string => `Not saved: ${reason}`
+export const SESSION_CHANGED = notSaved('the session changed; your text is in the field for a new note')
 export const notRemoved = (reason: string): string => `Sent, but not removed from the list: ${reason}`
 const notSent = (reason: string): string => `Not sent: ${reason}`
 const notFilled = (reason: string): string => `Not put in the prompt box: ${reason}`
@@ -141,7 +142,8 @@ async function loadOnce($: EngineInterface): Promise<string | undefined> {
     }
     const loaded = stored
     if (mine !== epoch) return undefined // a session end came between: the tick loads the session that is current now
-    await update($, tasks, x => ({ ...x, items: loaded.items, nextId: loaded.nextId, key, editing: undefined, note: undefined }))
+    const loadedKey = key
+    await update($, tasks, x => ({ ...x, items: loaded.items, nextId: loaded.nextId, key: loadedKey, editing: undefined, note: undefined, ...sendingOf(loadedKey) }))
     return key
   } catch (error) {
     // A copy of ANOTHER session (or of an id that could not be read) is never shown as this one's: it is cleared.
@@ -243,8 +245,11 @@ async function keyFor($: EngineInterface, drawn: string | null | undefined): Pro
 
 // --- flows: none rejects ---
 
-let isApplying = false // the single flight of every Apply
-let applyingId: number | undefined // the note being sent: all of its buttons are dim and do nothing until the submit settles
+// The single flight of every Apply: per session (its store key), the note being sent. All buttons of that note are dim and do nothing
+// until its submit settles; a submit held over a `/clear` blocks nothing in the session that comes after.
+const applying = new Map<string, number>()
+/** What the band shows of the sending: always read from the flights, so a press or a load that lands in between is never undone. */
+const sendingOf = (key: string): Pick<Tasks, 'isSending' | 'sendingId'> => ({ isSending: applying.has(key), sendingId: applying.get(key) })
 let isFilling = false // the single flight of every To prompt
 
 // A change that touches no note: the atom alone. The next action clears the dim line (and never touches the sending state:
@@ -284,6 +289,16 @@ export async function closeTasks($: EngineInterface): Promise<void> {
   await changeTasks($, t => ({ ...t, isOpen: false, editing: undefined, ...(text === undefined ? {} : { draft: text }) })) // the add field's draft is kept
 }
 
+// The text of an add or an edit whose list is no longer the loaded one: it goes to the add field with the reason, never to a list the
+// person did not press in. While the drawn list is still the band's, the text stays in its own field (`own`) and the note says why.
+async function keepText($: EngineInterface, drawn: string | null | undefined, own: Partial<Tasks>, text: string): Promise<void> {
+  const joined = (draft: string): string => (draft === '' || draft === text ? text : `${draft} ${text}`)
+  await update($, tasks, t => {
+    if (t.key === drawn) return { ...t, ...own }
+    return { ...t, draft: joined(t.draft), ...(typeof t.key === 'string' ? { note: SESSION_CHANGED } : {}) } // no list is loaded: its own line says why
+  }).catch(() => undefined)
+}
+
 // Enter hands the field's own text, which wins; the add button hands none and takes what was typed, else the stored draft. A
 // refusal of any kind (the text, a refused load, a refused save) stores the text as the draft, so forgetting what was typed loses
 // nothing.
@@ -297,7 +312,7 @@ async function addTask($: EngineInterface, drawn: string | null | undefined, tex
     const textToAdd = given ?? (await read($, tasks)).draft
     const key = await keyFor($, drawn)
     if (key === undefined) {
-      if (mine === epoch) await update($, tasks, t => (t.key === drawn || typeof drawn !== 'string' ? { ...t, ...keep(textToAdd) } : t))
+      if (textToAdd !== '') await keepText($, drawn, keep(textToAdd), textToAdd)
       return
     }
     await changeNotes(
@@ -318,8 +333,8 @@ async function addTask($: EngineInterface, drawn: string | null | undefined, tex
 
 async function saveEdit($: EngineInterface, drawn: string | null | undefined, id: number, text: string): Promise<void> {
   const key = await keyFor($, drawn)
-  if (key === undefined) return
   const editing = { editing: { id, draft: text } }
+  if (key === undefined) return keepText($, drawn, editing, text)
   await changeNotes(
     $,
     key,
@@ -332,15 +347,14 @@ async function saveEdit($: EngineInterface, drawn: string | null | undefined, id
   )
 }
 
-// Sets the sending state first (before any read), clears the flight BEFORE the final write, and clears the state only while
-// it is still this note's: a press that lands in between neither keeps it on nor is cleared by it. The store key is taken at
+// Takes the flight and shows it first (before any read), and ends the flight BEFORE the final write. The store key is taken at
 // the PRESS: a `/clear` or `/resume` during a long submit never removes a note of the session that comes after.
 async function applyTask($: EngineInterface, drawn: string | null | undefined, id: number): Promise<void> {
-  if (isApplying) return
-  isApplying = true
-  applyingId = id
+  if (typeof drawn !== 'string' || applying.has(drawn)) return
+  applying.set(drawn, id)
+  let isHeld = true
   try {
-    await update($, tasks, t => ({ ...t, note: undefined, isSending: true, sendingId: id }))
+    await update($, tasks, t => (t.key === drawn ? { ...t, note: undefined, ...sendingOf(drawn) } : t))
     const key = await keyFor($, drawn)
     const now = key === undefined ? undefined : await read($, tasks)
     const task = now?.key === key ? now?.items.find(x => x.id === id) : undefined // never a note of another session's copy
@@ -353,24 +367,16 @@ async function applyTask($: EngineInterface, drawn: string | null | undefined, i
         note = notSent(reasonLine(error, UNKNOWN))
       }
     }
-    isApplying = false
-    applyingId = undefined
-    await update($, tasks, t => ({
-      ...t,
-      ...(t.sendingId === id ? { isSending: false, sendingId: undefined } : {}),
-      ...(key !== undefined && t.key === key ? { note } : {}),
-    }))
+    applying.delete(drawn)
+    isHeld = false
+    await update($, tasks, t => (t.key === drawn ? { ...t, ...sendingOf(drawn), ...(key === undefined ? {} : { note }) } : t))
     if (key !== undefined && task !== undefined && note === undefined) {
       await changeNotes($, key, s => ({ next: { ...s, items: without(s.items, task) } }), reason => ({ note: notRemoved(reason) }))
     }
   } catch {
     // a refused state read or write: the note stays; the sending state is taken off if it can be
-    await update($, tasks, t => (t.sendingId === id ? { ...t, isSending: false, sendingId: undefined } : t)).catch(() => undefined)
-  } finally {
-    if (applyingId === id) {
-      isApplying = false
-      applyingId = undefined
-    }
+    if (isHeld) applying.delete(drawn)
+    await update($, tasks, t => (t.key === drawn ? { ...t, ...sendingOf(drawn) } : t)).catch(() => undefined)
   }
 }
 
@@ -406,7 +412,7 @@ const ACTIONS = [['apply', 'apply'], ['prompt', 'to prompt'], ['edit', 'edit'], 
 type Action = (typeof ACTIONS)[number][0]
 
 async function act($: EngineInterface, drawn: string | null | undefined, action: Action, id: number): Promise<void> {
-  if (id === applyingId) return // the note being sent
+  if (typeof drawn === 'string' && applying.get(drawn) === id) return // the note being sent
   if (action === 'apply') return applyTask($, drawn, id)
   if (action === 'prompt') return toPrompt($, drawn, id)
   const key = await keyFor($, drawn)

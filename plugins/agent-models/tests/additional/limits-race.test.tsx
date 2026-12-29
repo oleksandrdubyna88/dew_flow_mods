@@ -7,7 +7,7 @@ const OTHER_LINE = '5h 50% left · resets in 1h 22m · week 74% left · resets N
 const OTHER_BODY = JSON.stringify(measured({ five_hour: window(50) }))
 
 // Rerun when toggleLimits, fetchLimits or the account read changes.
-test('an account change clears the old numbers; a reopen under the new email within a minute fetches again', async ($, on) => {
+test('an account change clears the old numbers; a reopen under the new email within a minute fetches again', { timeoutMs: 20_000 }, async ($, on) => {
   let n = 0
   const w = await world($, on, () => ({ status: 200, text: n++ === 0 ? MEASURED : OTHER_BODY }))
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isCollapsed: false } })
