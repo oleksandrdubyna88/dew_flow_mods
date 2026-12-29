@@ -8,7 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test \"tools/*.test.mjs\""
+    "test": "node tools/run-suite.mjs critical",
+    "test:additional": "node tools/run-suite.mjs additional"
   },
   "devDependencies": {
     "@anthropic-ai/claude-code": "2.1.330",

@@ -1,0 +1,96 @@
+name: tests
+
+# Both permanent test suites, Critical and Additional, on one commit. promote-release.yml calls it for the commit of a release, so
+# nothing ships without a green run. The daily run checks main while merged work waits for a release, and does nothing when
+# `release` is already main's tip. No credential and no Claude login is used (tools/run-suite.mjs gives the engine an empty home).
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: "The commit to test (full 40-character sha)"
+        required: true
+        type: string
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  commit:
+    name: tests · commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Pick the commit (none when the daily run has nothing that waits)
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.sha }}
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          sha="${ASKED:-$RUN_SHA}"
+          if [ "$EVENT" = schedule ]; then
+            released=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq .object.sha)
+            if [ "$released" = "$RUN_SHA" ]; then
+              echo "release is main's tip: no merged work waits."
+              sha=
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: tests · linux (${{ matrix.suite }}, ${{ matrix.part }})
+    needs: commit
+    if: needs.commit.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [critical, additional]
+        part: [node, plugin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install (no install script)
+        run: npm ci --ignore-scripts
+      - name: Run the suite
+        env:
+          SUITE: ${{ matrix.suite }}
+          PART: ${{ matrix.part }}
+        run: node tools/run-suite.mjs "$SUITE" "$PART"
+
+  # The PowerShell scripts and snippets of the mod on a real Windows machine. The fake claude.exe is built in the test: the real
+  # Claude is never reached. `windows` runs only the files named win-*.
+  windows:
+    name: tests · windows (${{ matrix.suite }})
+    needs: commit
+    if: needs.commit.outputs.sha != ''
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [critical, additional]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Run the PowerShell tests of the suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: node tools/run-suite.mjs "$env:SUITE" windows

@@ -5,12 +5,13 @@ name: promote-release
 # except the deploy key that lives in the `release` environment, and `tags-create` lets the same key alone create a tag, any tag.
 # Nobody may rewind or delete either (`release-fixed`, `tags-fixed`).
 #
-# Two jobs, and the order is the design:
+# Three jobs, and the order is the design:
 #   verdict  no environment, no secret. A dry run of the whole judgement: main, the green `ci` push run of that exact
 #            sha, forward only, the layout, the version, the tag. Its output is the step summary, so the compare URL,
 #            the plugins that changed and the commit the gate runs at are on screen BEFORE anybody is asked to approve.
 #            Its output `moves` is false when release is already the sha: the push job is then skipped, no approval asked.
-#   push     `needs: verdict`, environment `release`: the owner approves here (required reviewer, deployment branch
+#   tests    both test suites on the exact sha (tests.yml), with no secret. Only a version that passed them is released.
+#   push     `needs: [verdict, tests]`, environment `release`: the owner approves here (required reviewer, deployment branch
 #            main only). The deploy key is read by this job and by nothing else: the checkout uses it, the tool pushes
 #            `<sha>:refs/heads/release` and the tag in ONE atomic push, and the judgement runs AGAIN because main, ci and
 #            release can change while the run waits for the click. This job runs no `npm`: the tool has no dependency,
@@ -114,7 +115,7 @@ jobs:
             if [ "$code" -eq 0 ] && [ "$moves" = false ]; then
               echo "Exit code 0. release is already this commit: nothing moved, nothing was pushed, and no approval will be asked. The push job is skipped."
             elif [ "$code" -eq 0 ]; then
-              echo "Exit code 0. Nothing was pushed. The next job waits for the owner's approval."
+              echo "Exit code 0. Nothing was pushed. The tests run next; when they pass, the push job waits for the owner's approval."
             else
               echo "Exit code $code. Nothing was pushed. The push job will not run."
             fi
@@ -128,9 +129,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
 
+  tests:
+    name: promote · tests
+    needs: verdict
+    if: needs.verdict.outputs.moves == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tests.yml
+    with:
+      sha: ${{ inputs.sha }}
+
   push:
     name: promote · push
-    needs: verdict
+    needs: [verdict, tests]
     if: github.ref == 'refs/heads/main' && needs.verdict.outputs.moves == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10

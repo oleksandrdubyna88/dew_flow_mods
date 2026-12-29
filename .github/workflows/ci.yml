@@ -1,6 +1,7 @@
 name: ci
 
-# One workflow, four jobs, because the release gate (story 2.2) reads the `ci` run of an exact sha.
+# Quick checks only; no test suite runs here. The two suites run in tests.yml: before each release and once a day while merged
+# work waits for one. One workflow, three jobs, because the release gate reads the `ci` run of an exact sha.
 # Triggers are `pull_request` and `push`, never `pull_request_target`: no job here gets a secret, and a pull request
 # from a fork runs fork code with a read-only token (and, by repository setting, only after approval).
 # Every action is pinned to a full commit sha, the tag in a comment. Every install is `npm ci --ignore-scripts`:
@@ -31,13 +32,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: Install (no install script)
-        run: npm ci --ignore-scripts
-      # `npm test` is `node --test "tools/*.test.mjs"`: type-baseline, claude-bin, the release gate
-      # (promote-release, mods-gate, the settings data) and the workflow structure test themselves against real git
-      # repositories in a temp folder and scripted GitHub answers. No test calls GitHub.
-      - name: Tools tests
-        run: npm test
       # The layout gate the promotion runs, on the commit this job checked out: the catalog is the shape served, the
       # plugin folders and the entries are one set, a plugin holds no package.json, lockfile, symlink or gitlink.
       - name: Layout gate
@@ -74,30 +68,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/home"
           env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin validate --json plugins/agent-models > "$RUNNER_TEMP/v.json"
           node tools/type-baseline.mjs "$RUNNER_TEMP/v.json"
-      # The mod's own tests, run by the engine. A red run is a red.
-      - name: Plugin tests
-        run: |
-          mkdir -p "$RUNNER_TEMP/home"
-          env -i HOME="$RUNNER_TEMP/home" PATH="$PATH" "$CLAUDE" plugin test plugins/agent-models
-
-  # 1.15.0: the PowerShell scripts of the mod (the restart starter, its set-up, the keys sync) on a real Windows runner, under
-  # Windows PowerShell 5.1 and, where it runs, PowerShell 7. The fake claude.exe is built here with Add-Type: a real process, so the
-  # parent check and the argument passing are those of an exe. The real Claude is never reached; no login, no credential.
-  windows:
-    name: mods · windows
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-      - name: Install (no install script)
-        run: npm ci --ignore-scripts
-      - name: PowerShell scripts tests
-        run: node --test tools/claude-run-ps1.test.mjs tools/win-snippets.test.mjs
 
   workflows:
     name: workflows · actionlint
