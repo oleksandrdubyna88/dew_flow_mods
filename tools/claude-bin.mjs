@@ -2,7 +2,7 @@
 /**
  * Prints the path of the Claude Code native binary that `npm ci --ignore-scripts` leaves in node_modules.
  *
- * Usage: node tools/claude-bin.mjs [--root <repository>]
+ * Usage: node tools/claude-bin.mjs
  *
  * The npm package's own bin is a stub that prints "claude native binary not installed" unless its postinstall ran,
  * and no install script is allowed here. The binary is in the optional dependency of the platform
@@ -26,16 +26,8 @@ function fail(message) {
   process.exitCode = 1;
 }
 
-function main(argv) {
-  let root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-  if (argv[0] === '--root') {
-    if (!argv[1]) return fail('--root needs a folder');
-    root = argv[1];
-  } else if (argv.length > 0) {
-    return fail(`unknown argument ${argv[0]}`);
-  }
-  root = path.resolve(root);
-
+function main() {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   let pinned;
   try {
     pinned = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies?.[PACKAGE];
@@ -67,4 +59,4 @@ function main(argv) {
   return undefined;
 }
 
-main(process.argv.slice(2));
+main();

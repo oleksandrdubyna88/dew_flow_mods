@@ -2,8 +2,7 @@
 /**
  * The type baseline: the `error TS...` findings of `claude plugin validate --json <plugin>`, which can only shrink.
  *
- * Usage: node tools/type-baseline.mjs <report.json> [--baseline <file>] [--write --engine <version>]
- *   --baseline  default: tools/type-baseline.json beside this file's folder
+ * Usage: node tools/type-baseline.mjs <report.json> [--write --engine <version>]
  *   --write     make the baseline from the report; refused when it would add a finding or raise a count
  *
  * Plain `tsc` needs .claude-plugin/types/, which only the host writes, so the type check is the engine's own, and the
@@ -19,7 +18,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BASELINE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'type-baseline.json');
 const TS_ERROR = /^error TS\d+:/;
 
 const keyOf = (file, message) => JSON.stringify([file, message]);
@@ -82,35 +81,34 @@ function readJson(file, what) {
 function main(argv) {
   const args = [...argv];
   const reportFile = args.shift();
-  const options = { baseline: path.join(HERE, 'type-baseline.json'), write: false, engine: undefined };
+  const options = { write: false, engine: undefined };
   while (args.length > 0) {
     const flag = args.shift();
     if (flag === '--write') options.write = true;
-    else if (flag === '--baseline' || flag === '--engine') {
-      const value = args.shift();
-      if (value === undefined) throw new Error(`${flag} needs a value`);
-      options[flag.slice(2)] = value;
+    else if (flag === '--engine') {
+      options.engine = args.shift();
+      if (options.engine === undefined) throw new Error('--engine needs a value');
     } else throw new Error(`unknown argument ${flag}`);
   }
-  if (!reportFile) throw new Error('usage: type-baseline.mjs <report.json> [--baseline file] [--write --engine version]');
+  if (!reportFile) throw new Error('usage: type-baseline.mjs <report.json> [--write --engine version]');
 
   const found = findingsOf(readJson(reportFile, 'the validate report'));
   const total = [...found.values()].reduce((n, f) => n + f.count, 0);
 
   if (options.write) {
     if (!options.engine) throw new Error('--write needs --engine <version>');
-    if (fs.existsSync(options.baseline)) {
-      const existing = readJson(options.baseline, 'the baseline').findings ?? [];
+    if (fs.existsSync(BASELINE)) {
+      const existing = readJson(BASELINE, 'the baseline').findings ?? [];
       const grew = compare(found, existing).filter((p) => !p.startsWith('shrink the baseline'));
       if (grew.length > 0) throw new Error(`the baseline can only shrink; ${grew.join('; ')}`);
     }
-    fs.writeFileSync(options.baseline, `${JSON.stringify({ engine: options.engine, findings: sorted(found.values()) }, null, 2)}\n`);
-    console.log(`type-baseline: wrote ${total} findings in ${found.size} entries to ${options.baseline}`);
+    fs.writeFileSync(BASELINE, `${JSON.stringify({ engine: options.engine, findings: sorted(found.values()) }, null, 2)}\n`);
+    console.log(`type-baseline: wrote ${total} findings in ${found.size} entries to ${BASELINE}`);
     return 0;
   }
 
-  const baseline = readJson(options.baseline, 'the baseline');
-  if (!Array.isArray(baseline.findings)) throw new Error(`the baseline has no findings list (${options.baseline})`);
+  const baseline = readJson(BASELINE, 'the baseline');
+  if (!Array.isArray(baseline.findings)) throw new Error(`the baseline has no findings list (${BASELINE})`);
   const problems = compare(found, baseline.findings);
   if (problems.length > 0) {
     for (const problem of problems) console.error(`type-baseline: ${problem}`);

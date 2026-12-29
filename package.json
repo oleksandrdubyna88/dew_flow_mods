@@ -12,7 +12,6 @@
     "test:additional": "node tools/run-suite.mjs additional"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-code": "2.1.330",
-    "yaml": "2.9.0"
+    "@anthropic-ai/claude-code": "2.1.330"
   }
 }

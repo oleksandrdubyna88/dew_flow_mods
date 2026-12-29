@@ -73,15 +73,11 @@ jobs:
   # The PowerShell scripts and snippets of the mod on a real Windows machine. The fake claude.exe is built in the test: the real
   # Claude is never reached. `windows` runs only the files named win-*.
   windows:
-    name: tests · windows (${{ matrix.suite }})
+    name: tests · windows
     needs: commit
     if: needs.commit.outputs.sha != ''
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [critical, additional]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,7 +86,5 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: Run the PowerShell tests of the suite
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: node tools/run-suite.mjs "$env:SUITE" windows
+      - name: Run the PowerShell tests (all are Critical)
+        run: node tools/run-suite.mjs critical windows
