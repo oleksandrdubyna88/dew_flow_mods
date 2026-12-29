@@ -9,12 +9,6 @@
 // that has only ever been seen open is a gate nobody has seen close. promote-release.test.mjs closes
 // this one every way it can close, against real repositories in a temp directory.
 //
-// This copy differs from dew_flow_conventions' in four ways, and only these: the layout and version gates of
-// tools/mods-gate.mjs, read from git objects at the judged sha; a tag `<plugin>--v<version>` per raised version,
-// pushed with `release` in ONE atomic push; only a `ci` run of event `push` on `main` counts as evidence (the
-// repository's ci cancels a superseded run, and a cancelled run is not green); and a verdict that names the compare
-// URL, the plugins that changed and the commit the gate itself runs at.
-//
 // It is FAIL-CLOSED. Every question has one answer that promotes and every other answer refuses:
 //   - the sha must be a full 40-hex commit id — a branch name resolves to whatever it points at when
 //     the workflow happens to run, and main is a moving target;
@@ -55,12 +49,12 @@
 // That is how the tests drive every refusal with real git repositories and a scripted GitHub answer,
 // and no network — and why importing this module runs nothing (the same guard as post-deploy-check).
 
+import { execFile } from "node:child_process";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { git as gitIn } from "./lib/git.mjs";
-import { run } from "./lib/proc.mjs";
 import { layoutFindings, versionVerdict } from "./mods-gate.mjs";
 
 /** The remote the workflow's checkout has. The ref is judged and moved THERE, never in a local clone. */
@@ -152,17 +146,16 @@ export function repositorySlug(env, git) {
  * check, and they were right — an inherited or injected variable on a self-hosted runner could point
  * it at a shim that answers "green" for any sha, after which the gate uses real credentials to move
  * the ref. Tests inject `gh` as a FUNCTION instead (`main` takes it), which no environment can set.
- * Launched through lib/proc.mjs — the family's launcher for everything that is not git — so the
- * ceiling kills the process tree rather than merely stopping the wait.
  */
 export function ghLauncher(env = process.env) {
-  return async (...args) => {
-    const result = await run("gh", args, { env, timeoutMs: GH_TIMEOUT_MS });
-    if (result.timedOut) throw new Error(`gh gave no answer within ${GH_TIMEOUT_MS} ms`);
-    if (result.spawnFailed) throw new Error(`gh could not be started (${result.spawnError}) — is the GitHub CLI installed and on PATH?`);
-    if (result.code !== 0) throw new Error(firstLine(result.err) || `gh exited ${result.code}`);
-    return result.out;
-  };
+  return (...args) => new Promise((resolve, reject) => {
+    execFile("gh", args, { env, timeout: GH_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 }, (error, out, err) => {
+      if (error === null) resolve(out);
+      else if (error.code === "ENOENT") reject(new Error("gh could not be started (ENOENT) — is the GitHub CLI installed and on PATH?"));
+      else if (error.killed) reject(new Error(`gh gave no complete answer within ${GH_TIMEOUT_MS} ms and 4 MB`));
+      else reject(new Error(firstLine(err) || `gh exited ${error.code}`));
+    });
+  });
 }
 
 /** The `ci` runs GitHub lists for exactly this sha, or the reason the answer could not be read. */
@@ -319,7 +312,7 @@ function standing({ sha, git, say }) {
   const main = tips.get(MAIN_REF) ?? "";
   if (main === "") {
     return undecided(`NO main ON ${REMOTE}`, `${REMOTE} advertises no ${MAIN_REF}, and a release is defined as a commit that merged into it.`,
-      "fix:   this does not look like the conventions repository — check the checkout and its remote.");
+      "fix:   this does not look like this repository — check the checkout and its remote.");
   }
   const release = tips.get(RELEASE_REF) ?? "";
 
