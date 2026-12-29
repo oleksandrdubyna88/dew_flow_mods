@@ -14,7 +14,7 @@ import type { Child } from './procs'
 import { ACCOUNT_COLOR, reasonLine } from './prompts'
 import { AUTO_KEY, commitRestart, currentRestart, installedNeeds, isRestartBusy, loadedText, markAutoFailed, prepareRestart, setRestartClaim, showAuto } from './restart'
 import type { PreparedRestart, RestartCheck } from './restart'
-import { currentKeysFile, everSawModelRequest, hasKeyWithRoom, heldPlace, isGuardHidden, isGuardedLogin, isHiddenAuto, lastModelAnswer, isLoginKeyLow, keyLoginTarget, markKeyOut, moveTarget } from './keys'
+import { currentKeysFile, everSawModelRequest, hasKeyWithRoom, heldPlace, isGuardHidden, isGuardedLogin, isHiddenAuto, lastModelAnswer, isLoginKeyLow, keyLoginTarget, markKeyOut, moveTarget, noKeyMove } from './keys'
 import { LOW_LEFT, ROOM_PER_KEY } from './keys-rules'
 import { RELOGIN_ALL_MS, readReloginRequest } from './keys-store'
 import { limitsForNotice } from './limits'
@@ -434,6 +434,12 @@ export async function limitStop($: EngineInterface, onlyPending = false, resetAt
       await markKeyOut($, run.loginKey, limitReset)
     }
     if (run === null) return tellLimit($, LIMIT_NO_STARTER)
+    const none = await noKeyMove($, run.loginKey !== undefined)
+    if (none !== undefined) {
+      limitPending = false
+      if (none.say !== undefined) tellLimit($, none.say)
+      return
+    }
     const reason = await busyReason($, await $.clock.now(), 'limit')
     if (reason !== undefined) {
       limitPending = true

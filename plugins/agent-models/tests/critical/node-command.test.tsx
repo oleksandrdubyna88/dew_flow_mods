@@ -1,10 +1,10 @@
-// The command that starts node: on Windows a full path, because Windows looks for a plain name in the current folder first (a project's own
+// The commands that start node and Claude: on Windows a full path, because Windows looks for a plain name in the current folder first (a project's own
 // node.exe would run). A fake `$` (the test kit's has no platform switch).
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
 import { resetPlatform } from '../../hooks/platform'
-import { nodeCommand, resetNodeCommand } from '../../hooks/prompts'
+import { nodeCommand, resetNodeCommand, runStatus, STATUS_ARGV } from '../../hooks/prompts'
 
 const NODE = 'C:\\Program Files\\nodejs\\node.exe'
 const cases: { name: string; platform?: string; answer: string | Error; node: string | undefined }[] = [
@@ -34,5 +34,25 @@ for (const c of cases) {
     } as unknown as EngineInterface
     expect(await nodeCommand($)).toBe(c.node)
     expect(programs, 'PowerShell by its full path too').toEqual(c.platform === 'linux' ? [] : ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'])
+  })
+}
+
+for (const c of [
+  { name: 'Windows, through PowerShell by its full path', platform: 'windows', program: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' },
+  { name: 'Linux, by name', platform: 'linux', program: STATUS_ARGV[0] },
+]) {
+  test(`the account is read through the fixed look-up on Windows, where exit 127 is a missing Claude, and by name on Linux: ${c.name}`, async () => {
+    resetPlatform()
+    let answer = { exitCode: 0, stdout: '{}', stderr: '' }
+    const programs: (string | undefined)[] = []
+    const $ = {
+      session: { info: async () => ({ platform: c.platform }) },
+      env: { get: async (n: string) => (n === 'SystemRoot' ? 'C:\\Windows' : undefined) },
+      process: { run: async (argv: string[]) => (programs.push(argv[0]), answer) },
+    } as unknown as EngineInterface
+    expect(await runStatus($)).toEqual(answer)
+    answer = { exitCode: 127, stdout: '', stderr: '' }
+    if (c.platform === 'windows') expect(await runStatus($).catch((e: unknown) => String(e))).toContain('ENOENT') // the band: `claude not on PATH`
+    expect(new Set(programs)).toEqual(new Set([c.program]))
   })
 }

@@ -188,14 +188,11 @@ async function stampOf($: EngineInterface): Promise<Pick<StoredTasks, 'at' | 'fo
   return { ...(at === undefined ? {} : { at }), ...(folder === undefined ? {} : { folder }) }
 }
 
-// The lists with a write that has not settled. One that ends after its time limit would undo a later change of that list, so none is made before it.
+// The lists with a write that has not settled. One that ends after its time limit would undo a later change of that list, so no note is moved
+// into it or out of it before (hooks/tasks-others.tsx). The own notes stay changeable: a save that never ends must not lock them.
 const saving = new Set<string>()
-
-/** Reads a list to change it; rejects while an earlier write of it runs. */
-export async function readList($: EngineInterface, key: string): Promise<unknown> {
-  if (saving.has(key)) throw new Error('an earlier change of that list is still being saved')
-  return bounded($, $.store.get(key), 'the store')
-}
+export const isSaving = (key: string): boolean => saving.has(key)
+export const STILL_SAVING = 'an earlier change of that list is still being saved'
 
 export async function saveList($: EngineInterface, key: string, list: StoredTasks): Promise<void> {
   const write = $.store.set(key, list)
@@ -223,7 +220,7 @@ export async function changeNotes(
   return enqueue(async () => {
     let isSaved = false
     try {
-      const current = storedOf(await readList($, key))
+      const current = storedOf(await bounded($, $.store.get(key), 'the store'))
       if (current === undefined) throw new Error(MALFORMED)
       const outcome = change(current)
       if ('note' in outcome) {

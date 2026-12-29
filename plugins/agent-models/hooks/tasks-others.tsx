@@ -8,7 +8,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { OtherNote, OtherNotes } from '../types'
 import { BUTTON_COLOR, CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
-import { bounded, changeNotes, currentTasks, enqueue, keyFor, notSaved, NOTE_FULL, readList, saveList, TASK_LIMIT, tellNotes } from './tasks'
+import { bounded, changeNotes, currentTasks, enqueue, isSaving, keyFor, notSaved, NOTE_FULL, saveList, STILL_SAVING, TASK_LIMIT, tellNotes } from './tasks'
 import { daysAgo, MALFORMED, STORE_PREFIX, storedOf } from './tasks-store'
 
 export const OTHERS_PAGE = 10
@@ -76,7 +76,8 @@ export async function clearOthers($: EngineInterface, waitMs: number): Promise<v
 
 // Takes one note out of another session's list. The list stays there when it is empty: its next id is never used twice.
 async function takeOut($: EngineInterface, r: OtherNote): Promise<'done' | 'gone'> {
-  const list = storedOf(await readList($, r.key))
+  if (isSaving(r.key)) throw new Error(STILL_SAVING)
+  const list = storedOf(await bounded($, $.store.get(r.key), 'the store'))
   if (list === undefined) throw new Error(MALFORMED)
   const at = list.items.findIndex(x => x.id === r.id && x.text === r.text)
   if (at < 0) return 'gone'
@@ -121,6 +122,10 @@ async function moveInto($: EngineInterface, own: string, r: OtherNote): Promise<
     $,
     own,
     s => {
+      if (isSaving(own)) {
+        refusal = notSaved(STILL_SAVING)
+        return { note: refusal }
+      }
       if (s.items.length < TASK_LIMIT) return { next: { ...s, items: [...s.items, { id: s.nextId, text: r.text }], nextId: s.nextId + 1 } }
       refusal = NOTE_FULL
       return { note: NOTE_FULL }

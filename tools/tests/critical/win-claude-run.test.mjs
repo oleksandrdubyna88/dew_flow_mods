@@ -4,18 +4,15 @@
 // id. The tokens are test strings.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { PLUGIN, POLICY, SYSPATH, WINPS, lc, ps, temp } from '../../win.fixture.mjs'
+import { PLUGIN, POLICY, SYSPATH, WINPS, lc, ps, pwshPath, temp } from '../../win.fixture.mjs'
 
 const RUN_PS1 = path.join(PLUGIN, 'bin', 'claude-run.ps1')
 const SETUP_PS1 = path.join(PLUGIN, 'bin', 'claude-run-setup.ps1')
+const PWSH = pwshPath()
 
-const found = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSHOME'], { encoding: 'utf8', timeout: 60_000 })
-assert.equal(found.status, 0, 'PowerShell 7 (pwsh) is needed for these tests')
-const PWSH = path.join(found.stdout.trim(), 'pwsh.exe')
 
 // C# 5, what the compiler of Windows PowerShell 5.1 takes. The plan file holds one line per start: the marker to write (__AT__ is
 // replaced by the time in ms) or "-" for none, then a space and the exit code.
