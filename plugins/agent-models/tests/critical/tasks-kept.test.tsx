@@ -1,9 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { SENDING, SESSION_CHANGED } from '../../hooks/tasks'
 import { storeKey } from '../../hooks/tasks-store'
 import { gate, settle } from '../asked-fixtures'
 import { ownClock } from '../limits-fixtures'
-import { add, addField, end, K1, label, notes, notesWorld, opened, press, S1, stored, text, texts } from '../tasks-fixtures'
+import { add, addField, draw, end, K1, label, notes, notesWorld, opened, press, S1, stored, text, texts } from '../tasks-fixtures'
 
 // The notes are the person's own words and the store holds the only copy: only the person's own press changes a list, and only the
 // list of its own session.
@@ -103,11 +104,13 @@ test('two fast adds are both stored, in order, each with its own id', async ($, 
   await ui.unmount()
 })
 
-test('an Apply that settles after a /clear removes the note from its own session only', async ($, on) => {
-  const w = notesWorld(on, { [K1]: notes('same'), [K2]: notes('same') })
+test('an Apply held over a /clear blocks no button of the new session, and removes its note from its own session only', async ($, on) => {
+  const w = notesWorld(on, { [K1]: notes('same'), [K2]: notes('new', 'same') })
   const submit = gate()
+  const sent: string[] = []
   on('prompt.submit', async (_, e) => {
-    await submit.wait
+    sent.push(e.text)
+    if (sent.length === 1) await submit.wait
     return { text: e.text }
   })
   const ui = await opened($)
@@ -115,6 +118,9 @@ test('an Apply that settles after a /clear removes the note from its own session
   await end($, S1)
   w.sid = S2
   await press(ui, 'my-tasks')
+  await press(ui, 'task-apply-1') // the same id as the note whose submit is held
+  expect(sent).toEqual(['same', 'new'])
+  expect(texts(w, K2)).toEqual(['same'])
   submit.release()
   await settle()
   await ui.redraw()
@@ -134,6 +140,52 @@ test('a press on a note drawn before a /resume does nothing to the note with the
   expect(texts(w, K1)).toEqual(['mine'])
   await ui.unmount()
 })
+
+test('a held Apply is not sent again when its session is resumed, and its note is free once it settles', async ($, on) => {
+  const w = notesWorld(on, { [K1]: notes('once'), [K2]: notes() })
+  const submit = gate()
+  let sent = 0
+  on('prompt.submit', async () => {
+    sent += 1
+    await submit.wait
+    return { drop: 'refused' }
+  })
+  const ui = await opened($)
+  await press(ui, 'task-apply-1')
+  for (const [from, to] of [[S1, S2], [S2, S1]] as const) {
+    await end($, from)
+    w.sid = to
+    await press(ui, 'my-tasks')
+  }
+  await press(ui, 'task-apply-1')
+  expect(sent).toBe(1)
+  expect(await text(ui, SENDING)).toBeDefined()
+  submit.release()
+  await settle()
+  await ui.redraw()
+  expect(await text(ui, SENDING)).toBeUndefined()
+  expect(texts(w, K1)).toEqual(['once'])
+  await press(ui, 'task-delete-1')
+  expect(texts(w, K1)).toEqual([])
+  await ui.unmount()
+})
+
+for (const isEdit of [false, true]) {
+  test(`a text entered after a session change, in a list drawn before it, is kept in the add field: ${isEdit ? 'an edit' : 'a new note'}`, async ($, on) => {
+    const w = notesWorld(on, { [K1]: notes('mine'), [K2]: notes('theirs') })
+    const ui = await opened($)
+    if (isEdit) await press(ui, 'task-edit-1')
+    w.sid = S2 // the switch, before any redraw or tick
+    if (isEdit) await ui.input({ key: 'task-editing', text: 'my words' })
+    else await add(ui, 'my words')
+    await settle()
+    await ui.redraw()
+    expect(await draw(ui)).toBe('my words')
+    expect(await text(ui, SESSION_CHANGED)).toBeDefined()
+    expect([texts(w, K1), texts(w, K2)]).toEqual([['mine'], ['theirs']])
+    await ui.unmount()
+  })
+}
 
 test('a change that is being saved when the session ends reaches the store before the end goes on', async ($, on) => {
   const w = notesWorld(on, { [K1]: notes('done', 'open') })
