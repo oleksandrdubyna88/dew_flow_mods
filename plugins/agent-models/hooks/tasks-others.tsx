@@ -92,7 +92,7 @@ async function takeOut($: EngineInterface, r: OtherNote): Promise<'done' | 'gone
   return 'done'
 }
 
-// The presses run one after the other. A second press on a note that is still waiting or moving does nothing: it would copy the note twice.
+// The presses run one after the other. A second press on a note that is still waiting or moving does nothing: it would only say that the note is gone.
 let line: Promise<unknown> = Promise.resolve()
 const pressed = new Set<string>()
 
