@@ -3,7 +3,7 @@
 //
 // A suite is a folder: tools/tests/<suite> (node) and plugins/agent-models/tests/<suite> (the engine's own runner).
 // `claude plugin test` runs every test file under a plugin folder and has no filter, so the plugin is copied to a temp folder
-// without the other suite. A test file outside the two folders would run nowhere, so it stops the run.
+// without the other suite. A test file that neither runner would pick up stops the run.
 //
 // The PowerShell tests are the files named win-*: they need Windows, and the part `windows` runs only them.
 //
@@ -18,6 +18,9 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SUITES = ['critical', 'additional'];
 const PLUGIN = path.join('plugins', 'agent-models');
 const HOMES = [path.join('tools', 'tests'), path.join(PLUGIN, 'tests')];
+/** Whether a runner picks this test file up: its folder, its extension, and win-* only where the Windows job looks. */
+const isRun = (f) => SUITES.some((s) => (path.dirname(f) === path.join(HOMES[0], s) && f.endsWith('.test.mjs') && !(s === 'additional' && path.basename(f).startsWith('win-')))
+  || (path.dirname(f) === path.join(HOMES[1], s) && /\.test\.tsx?$/.test(f)));
 
 const [suite, part, ...rest] = process.argv.slice(2);
 if (!SUITES.includes(suite) || ![undefined, 'node', 'plugin', 'windows'].includes(part) || rest.length > 0) {
@@ -27,9 +30,9 @@ if (!SUITES.includes(suite) || ![undefined, 'node', 'plugin', 'windows'].include
 
 const stray = ['tools', 'plugins']
   .flatMap((top) => fs.readdirSync(path.join(ROOT, top), { recursive: true }).map((f) => path.join(top, f)))
-  .filter((f) => /\.test\.[cm]?[jt]sx?$/.test(f) && !HOMES.some((home) => SUITES.some((s) => path.dirname(f) === path.join(home, s))));
+  .filter((f) => /\.test\.[cm]?[jt]sx?$/.test(f) && !isRun(f));
 if (stray.length > 0) {
-  console.error(`run-suite: these test files are in no suite and would run nowhere; move each to critical/ or additional/:\n  ${stray.join('\n  ')}`);
+  console.error(`run-suite: no job would run these test files. Put each in critical/ or additional/, as .test.mjs for the tools or .test.tsx for the mod; win-* only in critical/:\n  ${stray.join('\n  ')}`);
   process.exit(1);
 }
 

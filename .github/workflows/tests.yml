@@ -18,35 +18,34 @@ permissions:
   contents: read
 
 jobs:
-  commit:
-    name: tests · commit
+  needed:
+    name: tests · needed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      sha: ${{ steps.pick.outputs.sha }}
+      run: ${{ steps.ask.outputs.run }}
     steps:
-      - name: Pick the commit (none when the daily run has nothing that waits)
-        id: pick
+      - name: Is there anything to test (the daily run asks whether merged work waits)
+        id: ask
         env:
           GH_TOKEN: ${{ github.token }}
-          ASKED: ${{ inputs.sha }}
           EVENT: ${{ github.event_name }}
           RUN_SHA: ${{ github.sha }}
         run: |
-          sha="${ASKED:-$RUN_SHA}"
+          run=true
           if [ "$EVENT" = schedule ]; then
             released=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq .object.sha)
             if [ "$released" = "$RUN_SHA" ]; then
               echo "release is main's tip: no merged work waits."
-              sha=
+              run=false
             fi
           fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   linux:
     name: tests · linux (${{ matrix.suite }}, ${{ matrix.part }})
-    needs: commit
-    if: needs.commit.outputs.sha != ''
+    needs: needed
+    if: needs.needed.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -57,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.commit.outputs.sha }}
+          ref: ${{ inputs.sha }} # empty in a daily or a hand-started run: then the commit of the run
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -74,14 +73,14 @@ jobs:
   # Claude is never reached. `windows` runs only the files named win-*.
   windows:
     name: tests · windows
-    needs: commit
-    if: needs.commit.outputs.sha != ''
+    needs: needed
+    if: needs.needed.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.commit.outputs.sha }}
+          ref: ${{ inputs.sha }} # empty in a daily or a hand-started run: then the commit of the run
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

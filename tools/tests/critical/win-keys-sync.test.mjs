@@ -39,9 +39,11 @@ const world = () => {
   return { dir, file: path.join(dir, 'keys.json'), sync }
 }
 
-test('a sync writes the trimmed tokens over the old file as a JSON list, also for one key, and prints only the labels', () => {
+test('a sync writes the trimmed tokens over the old file as a JSON list, also for one key, and prints only the labels', (t) => {
   const w = world()
   // The mod's own snippets leave the console in UTF-8: Windows PowerShell 5.1 then puts a byte order mark before what it pipes to `creds`.
+  const before = /\d+/.exec(spawnSync('chcp.com', { encoding: 'utf8' }).stdout)?.[0]
+  t.after(() => before && spawnSync('chcp.com', [before])) // the console is shared with the other test files
   assert.equal(spawnSync('chcp.com', ['65001']).status, 0)
   for (const { entry, keys, said } of [
     {
