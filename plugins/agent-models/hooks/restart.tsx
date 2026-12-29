@@ -577,7 +577,7 @@ export async function pressCopy($: EngineInterface, surface?: RenderEvent['surfa
       const text = found.map(profile => psSetupLine({ setup: p.setup, profile, starter: p.starter ?? '' })).join('; ')
       const r = await $.ui.copy({ text, surface })
       const policy = await blockingPolicy($)
-      say($, r.isCopied ? `copied — paste into PowerShell, press Enter, then ${AFTER_PS_SETUP}${policy === undefined ? '' : ` (${policyNote(policy)})`}${missed}` : `restart: not copied (${r.reason})`)
+      say($, r.isCopied ? `copied — paste into PowerShell, press Enter; when it says added, ${afterIn(found.map(x => x.name))}${policy === undefined ? '' : ` (${policyNote(policy)})`}${missed}` : `restart: not copied (${r.reason})`)
       return
     }
     const r = await $.ui.copy({ text: setupLine({ ...p, starter: p.starter }), surface })

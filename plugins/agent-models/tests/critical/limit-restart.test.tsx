@@ -176,7 +176,7 @@ const noMoves: { name: string; store: Map<string, unknown>; file?: string; said:
   { name: 'a key was chosen and the keys file is damaged', store: new Map([['keys/mode/sess-l', { pick: 'k4', auto: false }]]), file: '{', said: [NOT_JSON] },
 ]
 for (const c of noMoves) {
-  test(`a limit stop that no key can end says so at once, also while work runs, and nothing restarts after it: ${c.name}`, async () => {
+  test(`a limit stop that no key can end is told (or not) while work still runs, and nothing restarts after it: ${c.name}`, async () => {
     const w = worldOf({ ps: BACKGROUND })
     const $ = await fresh(w)
     await limitStop($) // a limit stop of a session on keys waits for the work ...
@@ -185,11 +185,13 @@ for (const c of noMoves) {
     if (c.file === undefined) w.files.delete(KEYS_FILE)
     else w.files.set(KEYS_FILE, c.file)
     resetKeysProcess() // the file is read again
+    const said = () => w.toasts.map(t => t.replace(/^agent-models: /, ''))
     await limitStop($)
+    expect(said()).toEqual(c.said)
     w.ps = ''
     await limitStop($, true) // ... and nothing waits any more
     expect(w.commands).toEqual([])
-    expect(w.toasts.map(t => t.replace(/^agent-models: /, ''))).toEqual(c.said)
+    expect(said()).toEqual(c.said)
     expect([...w.store.keys()].filter(k => k.startsWith('keys/lease'))).toEqual([])
   })
 }

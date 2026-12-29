@@ -87,7 +87,7 @@ test('node.exe is not taken by a relative PATH entry, from the project folder or
   for (const name of ['project', 'project\\bin', 'beside', 'empty', 'project tools']) fs.mkdirSync(at(name))
   for (const name of ['project', 'project\\bin', 'beside', 'project tools']) fs.writeFileSync(path.join(at(name), 'node.exe'), name)
   // the session folder is `project`; two entries reach `beside` without naming a drive; `project tools` only begins with the same letters
-  const PATH = ['.', '..\\beside', at('beside').slice(2), at('project'), at('project\\bin').replaceAll('\\', '/'), at('empty\\..\\project'), at('empty'), `"${at('project tools')}"`].join(';')
+  const PATH = ['.', '..\\beside', at('beside').slice(2), at('project'), at('project\\bin').replaceAll('\\', '/'), `\\\\?\\${at('project\\bin')}`, at('empty\\..\\project'), at('empty'), `"${at('project tools')}"`].join(';')
   assert.equal(lc(run('prompts.ts', 'WIN_TOOL', { PATH, AM_NAMES: 'node.exe' }, { cwd: at('project') })), lc(path.join(at('project tools'), 'node.exe')))
 })
 

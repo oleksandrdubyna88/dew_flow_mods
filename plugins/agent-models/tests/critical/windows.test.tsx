@@ -233,7 +233,7 @@ for (const c of setups) {
     expect(told.at(-1)).toMatch(c.said)
     if (c.silent !== undefined) expect(told.at(-1)).not.toMatch(c.silent)
     await pressCopy($)
-    if (c.dumb7 === true) expect(told.at(-1)).toMatch(/copied .*PowerShell 7: its profile path was not read/)
+    if (c.dumb7 === true) expect(told.at(-1)).toMatch(/copied .* open a new Windows PowerShell window .*PowerShell 7: its profile path was not read/)
     const lines = copied.split('; ')
     expect(lines).toHaveLength(pairs.length)
     pairs.forEach(([exe, profile], i) => {

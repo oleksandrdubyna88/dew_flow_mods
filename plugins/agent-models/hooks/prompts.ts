@@ -602,13 +602,13 @@ async function sessionId($: EngineInterface): Promise<string | undefined> {
 
 /**
  * A program on Windows by its full path, never by a name look-up: the first of the file names in AM_NAMES (`;` between them) in the first
- * SAFE folder of PATH. Safe: absolute (a drive or a UNC path; `.` and other relative entries are not) and outside the session's own folder.
- * A session started in the home folder or above it holds the real programs too, so there the usual install folders stay safe.
+ * SAFE folder of PATH. Safe: absolute (a drive or a UNC path; not `.` or another relative entry, nor a device path `\\\\?\\`, which would not compare) and outside the session's own folder.
+ * A session folder that holds a usual install folder (the home folder, a drive) holds the real programs too, so that one stays safe there.
  * It prints the path, or nothing. With AM_STATUS=1 it runs that program with `auth status --json` instead (127: none found), with the safe
  * folders as its PATH and its own folder as the current one: npm's claude.cmd starts a plain `node`, which must not be the project's.
  */
 export const WIN_TOOL = [
-  "function Norm($p) { try { if ([string]$p -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)') { return [IO.Path]::GetFullPath($p).TrimEnd([char]92) + [char]92 } } catch { }; return '' }",
+  "function Norm($p) { try { if ([string]$p -match '^([A-Za-z]:[\\\\/]|\\\\\\\\[^?.])') { return [IO.Path]::GetFullPath($p).TrimEnd([char]92) + [char]92 } } catch { }; return '' }",
   '$here = Norm ([Environment]::CurrentDirectory)',
   "if ($here -eq '') { exit 127 }", // with no known session folder nothing could be told apart from it
   "function Under($p, $root) { return $root -ne '' -and $p.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }",
