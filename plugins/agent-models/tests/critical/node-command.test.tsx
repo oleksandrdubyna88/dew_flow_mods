@@ -41,7 +41,7 @@ for (const c of [
   { name: 'Windows, through PowerShell by its full path', platform: 'windows', program: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' },
   { name: 'Linux, by name', platform: 'linux', program: STATUS_ARGV[0] },
 ]) {
-  test(`the account is never read by the plain name claude on Windows, and a Claude that is not found is said: ${c.name}`, async () => {
+  test(`the account is read through the fixed look-up on Windows, where exit 127 is a missing Claude, and by name on Linux: ${c.name}`, async () => {
     resetPlatform()
     let answer = { exitCode: 0, stdout: '{}', stderr: '' }
     const programs: (string | undefined)[] = []

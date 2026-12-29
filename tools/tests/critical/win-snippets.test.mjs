@@ -81,7 +81,7 @@ test('the rights check names everybody else who may open the keys file, and nobo
   assert.deepEqual(items.map(item => [lc(item.path), item.bad]), [[lc(dir), []], [lc(state), []], [lc(file), ['Everyone']]])
 })
 
-test('node.exe is taken from the first absolute folder of PATH that has it, never by a relative entry or from the session folder or below it', () => {
+test('node.exe is not taken by a relative PATH entry, from the project folder or below it; a folder beside it whose name begins the same is fine', () => {
   const root = temp('win-node-')
   const at = name => path.join(root, name)
   for (const name of ['project', 'project\\bin', 'beside', 'empty', 'project tools']) fs.mkdirSync(at(name))

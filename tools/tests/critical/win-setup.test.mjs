@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { PLUGIN, POLICY, PWSH, SYSPATH, WINPS, ps, temp } from '../../win.fixture.mjs'
+import { PLUGIN, POLICY, SYSPATH, WINPS, ps, pwshPath, temp } from '../../win.fixture.mjs'
 
 const SETUP_PS1 = path.join(PLUGIN, 'bin', 'claude-run-setup.ps1')
 const BEGIN = '# >>> agent-models claude-run (the restart button) >>>'
@@ -30,7 +30,7 @@ const world = (starterName = 'claude-run.ps1', host = WINPS) => {
   return { root, profile, backup: `${profile}.agent-models-backup`, setup, claude, text }
 }
 
-for (const [name, host] of [['Windows PowerShell 5.1', WINPS], ['PowerShell 7', PWSH]]) {
+for (const [name, host] of [['Windows PowerShell 5.1', WINPS], ['PowerShell 7', pwshPath()]]) {
   test(`${name}: set up keeps the old lines and a backup, claude then runs the starter by its exact path, and a second set up changes nothing`, () => {
     const w = world("it's a $x Ж/claude-run.ps1", host)
     const old = '$x = 1\r\nSet-Alias ll Get-ChildItem' // no line end

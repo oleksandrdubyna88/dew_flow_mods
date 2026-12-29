@@ -198,9 +198,10 @@ test('on Windows no tool may read the keys: with backslashes, in any letter case
 
 const PS7 = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
 const DOCS = 'C:\\Users\\ann\\Documents\\'
-const setups: { name: string; has7: boolean; exits: Record<string, number>; said: RegExp; silent?: RegExp }[] = [
+const setups: { name: string; has7: boolean; exits: Record<string, number>; said: RegExp; silent?: RegExp; dumb7?: boolean }[] = [
   { name: '5.1 forbids scripts, 7 does not', has7: true, exits: { [PS]: 4, [PS7]: 0 }, said: /Windows PowerShell: set up of .* failed: no scripts here; PowerShell 7: added in .* open a new PowerShell 7 window/ },
   { name: 'both refuse', has7: true, exits: { [PS]: 4, [PS7]: 3 }, said: /Windows PowerShell: set up .* failed.*; PowerShell 7: set up .* failed/, silent: /open a new/ },
+  { name: '7 does not name its profile', has7: true, dumb7: true, exits: { [PS]: 0 }, said: /PowerShell 7: its profile path was not read: .*Windows PowerShell: added in .* open a new Windows PowerShell window/ },
   { name: 'only 5.1 is there', has7: false, exits: { [PS]: 0 }, said: /Windows PowerShell: added in .* open a new Windows PowerShell window/, silent: /PowerShell 7/ },
 ]
 for (const c of setups) {
@@ -217,6 +218,7 @@ for (const c of setups) {
         ...base.process,
         run: async (argv: string[]) => {
           const exe = argv[0] ?? ''
+          if (c.dumb7 === true && exe === PS7) throw new Error('timeout')
           if (!argv.includes('-File')) return done(argv.some(a => a.includes('ExecutionPolicy')) && !argv.some(a => a.includes('$PROFILE')) ? 'RemoteSigned' : `${DOCS}${exe === PS7 ? 'PowerShell' : 'WindowsPowerShell'}\\profile.ps1`)
           ran.push(argv)
           return c.exits[exe] === 0 ? done('added\r\n') : { exitCode: c.exits[exe] ?? 1, stdout: '', stderr: 'no scripts here\r\n' }
@@ -226,11 +228,12 @@ for (const c of setups) {
       ui: { toast: (text: string) => void told.push(text), copy: async ({ text }: { text: string }) => ((copied = text), { isCopied: true }) },
     } as unknown as EngineInterface
     await pressSetup($)
-    const pairs = c.has7 ? [[PS, `${DOCS}WindowsPowerShell\\profile.ps1`], [PS7, `${DOCS}PowerShell\\profile.ps1`]] : [[PS, `${DOCS}WindowsPowerShell\\profile.ps1`]]
+    const pairs = c.has7 && c.dumb7 !== true ? [[PS, `${DOCS}WindowsPowerShell\\profile.ps1`], [PS7, `${DOCS}PowerShell\\profile.ps1`]] : [[PS, `${DOCS}WindowsPowerShell\\profile.ps1`]]
     expect(ran.map(argv => [argv[0], argv[argv.indexOf('-File') + 2]])).toEqual(pairs)
     expect(told.at(-1)).toMatch(c.said)
     if (c.silent !== undefined) expect(told.at(-1)).not.toMatch(c.silent)
     await pressCopy($)
+    if (c.dumb7 === true) expect(told.at(-1)).toMatch(/copied .*PowerShell 7: its profile path was not read/)
     const lines = copied.split('; ')
     expect(lines).toHaveLength(pairs.length)
     pairs.forEach(([exe, profile], i) => {

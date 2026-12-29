@@ -610,6 +610,7 @@ async function sessionId($: EngineInterface): Promise<string | undefined> {
 export const WIN_TOOL = [
   "function Norm($p) { try { if ([string]$p -match '^([A-Za-z]:[\\\\/]|\\\\\\\\)') { return [IO.Path]::GetFullPath($p).TrimEnd([char]92) + [char]92 } } catch { }; return '' }",
   '$here = Norm ([Environment]::CurrentDirectory)',
+  "if ($here -eq '') { exit 127 }", // with no known session folder nothing could be told apart from it
   "function Under($p, $root) { return $root -ne '' -and $p.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }",
   '$known = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:SystemRoot, $env:APPDATA, "$env:LOCALAPPDATA\\Programs", "$env:LOCALAPPDATA\\Microsoft", "$env:USERPROFILE\\.local") | ForEach-Object { Norm $_ } | Where-Object { (Under $_ $here) -and $_ -ne $here }',
   "$safe = @(foreach ($d in ([string]$env:PATH -split ';')) { $full = Norm ($d.Trim().Trim([char]34)); if ($full -eq '') { continue }; if (-not (Under $full $here) -or @($known | Where-Object { Under $full $_ }).Count -gt 0) { $full } })",
@@ -618,7 +619,7 @@ export const WIN_TOOL = [
   "if ($env:AM_STATUS -ne '1') { [Console]::Out.Write($out); exit 0 }",
   "if ($out -eq '') { exit 127 }",
   "$env:PATH = $safe -join ';'",
-  'Set-Location -LiteralPath (Split-Path -Parent $out)',
+  'Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($out)) -ErrorAction Stop', // it fails: nothing runs
   '& $out auth status --json',
   'exit $LASTEXITCODE',
 ].join('; ')

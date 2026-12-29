@@ -44,7 +44,9 @@ export const ps = (exe, script, args, { env = {}, cwd } = {}) => {
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
 }
 
-/** PowerShell 7 by its full path: the tests give a child a PATH without it. */
-const found = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSHOME'], { encoding: 'utf8', timeout: 60_000 })
-assert.equal(found.status, 0, 'PowerShell 7 (pwsh) is needed for these tests')
-export const PWSH = path.join(found.stdout.trim(), 'pwsh.exe')
+/** PowerShell 7 by its full path: the tests give a child a PATH without it. Only the files that use it ask. */
+export const pwshPath = () => {
+  const found = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSHOME'], { encoding: 'utf8', timeout: 60_000 })
+  assert.equal(found.status, 0, 'PowerShell 7 (pwsh) is needed for these tests')
+  return path.join(found.stdout.trim(), 'pwsh.exe')
+}

@@ -8,10 +8,11 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { PLUGIN, POLICY, PWSH, SYSPATH, WINPS, lc, ps, temp } from '../../win.fixture.mjs'
+import { PLUGIN, POLICY, SYSPATH, WINPS, lc, ps, pwshPath, temp } from '../../win.fixture.mjs'
 
 const RUN_PS1 = path.join(PLUGIN, 'bin', 'claude-run.ps1')
 const SETUP_PS1 = path.join(PLUGIN, 'bin', 'claude-run-setup.ps1')
+const PWSH = pwshPath()
 
 
 // C# 5, what the compiler of Windows PowerShell 5.1 takes. The plan file holds one line per start: the marker to write (__AT__ is

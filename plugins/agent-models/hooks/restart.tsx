@@ -421,7 +421,7 @@ export const NO_MARKETPLACE = `restart: set up needs the dew-flow-mods marketpla
  * may be older); the starter from the marketplace clone, the one stable path that follows updates (this mod's own folder is a
  * versioned cache an update removes). No marketplace starter: undefined.
  */
-async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string; profiles?: WinProfile[] }> {
+async function setupPaths($: EngineInterface): Promise<{ rc: string; short: string; setup: string; starter?: string; profiles?: WinProfiles }> {
   const home = await homeOf($)
   const isWin = await isWindows($)
   const config = toSlash(((await $.env.get('CLAUDE_CONFIG_DIR')) || undefined) ?? `${home}/.claude`).replace(/\/$/, '')
@@ -440,21 +440,30 @@ const win = (p: string): string => p.replace(/\//g, '\\')
 
 /** A PowerShell profile and the host that reads it: only that host can say whether its execution policy lets the profile run. */
 export type WinProfile = { profile: string; exe: string; name: string; env?: Record<string, string> }
+/** The profiles found, and for each host that is there but did not name its own, why. */
+type WinProfiles = { found: WinProfile[]; failed: string[] }
 
 /** 1.15.0: each PowerShell host's own profile (`$PROFILE.CurrentUserAllHosts`: Documents may be in OneDrive); `pwsh` only when it really runs. */
-async function profilesOf($: EngineInterface): Promise<WinProfile[]> {
+async function profilesOf($: EngineInterface): Promise<WinProfiles> {
   const found: WinProfile[] = []
+  const failed: string[] = []
   const ask = async (exe: string, name: string, env?: Record<string, string>) => {
-    const r = await $.process.run([exe, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000, ...(env === undefined ? {} : { env }) }).catch(() => undefined) // UTF-8: a Cyrillic or OneDrive path
-    const path = r?.exitCode === 0 ? r.stdout.trim().split(/\r?\n/)[0] : undefined
-    if (path !== undefined && /^[A-Za-z]:\\/.test(path) && !found.some(x => x.profile === path)) found.push({ profile: path, exe, name, env })
+    try {
+      const r = await $.process.run([exe, '-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8}$PROFILE.CurrentUserAllHosts`], { timeoutMs: 10_000, ...(env === undefined ? {} : { env }) }) // UTF-8: a Cyrillic or OneDrive path
+      const path = r.stdout.trim().split(/\r?\n/)[0] ?? ''
+      if (r.exitCode !== 0) throw new Error(`exit ${r.exitCode}`)
+      if (!/^[A-Za-z]:\\/.test(path)) throw new Error('it gave no full path')
+      if (!found.some(x => x.profile === path)) found.push({ profile: path, exe, name, env })
+    } catch (error) {
+      failed.push(`${name}: its profile path was not read: ${reasonLine(error)}`)
+    }
   }
   await ask(await powershellPath($), 'Windows PowerShell', await ps51Env($))
   // PowerShell 7 only by its install path (never a pwsh.exe found in the project folder, never the Store's alias stub)
   const programFiles = (await $.env.get('ProgramFiles')) || 'C:\\Program Files'
   const pwsh = `${programFiles.replace(/[\\/]$/, '')}\\PowerShell\\7\\pwsh.exe`
   if (await $.fs.exists(toSlash(pwsh)).catch(() => false)) await ask(pwsh, 'PowerShell 7')
-  return found
+  return { found, failed }
 }
 
 let policyCache: { at: number; policy: string | undefined } | undefined
@@ -533,14 +542,10 @@ export async function pressSetup($: EngineInterface): Promise<void> {
 }
 
 /** Windows: the set-up script for each host's profile, run by that host (its policy counts); a refusal of one does not stop the other. */
-async function setupWindows($: EngineInterface, setup: string, profiles: readonly WinProfile[], starter: string): Promise<void> {
-  if (profiles.length === 0) {
-    say($, 'restart: set up failed: no PowerShell profile path was found')
-    return
-  }
-  const told: string[] = []
+async function setupWindows($: EngineInterface, setup: string, { found, failed }: WinProfiles, starter: string): Promise<void> {
+  const told: string[] = [...failed]
   const ready: string[] = []
-  for (const { profile, exe, name, env } of profiles) {
+  for (const { profile, exe, name, env } of found) {
     try {
       const r = await $.process.run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', win(setup), profile, win(starter)], { timeoutMs: 20_000, ...(env === undefined ? {} : { env }) })
       const word = r.stdout.trim()
@@ -563,14 +568,16 @@ export async function pressCopy($: EngineInterface, surface?: RenderEvent['surfa
       return
     }
     if (p.profiles !== undefined) {
-      if (p.profiles.length === 0) {
-        say($, 'restart: not copied: no PowerShell profile path was found')
+      const { found, failed } = p.profiles
+      const missed = failed.map(x => ` (${x})`).join('')
+      if (found.length === 0) {
+        say($, `restart: not copied${missed}`)
         return
       }
-      const text = p.profiles.map(profile => psSetupLine({ setup: p.setup, profile, starter: p.starter ?? '' })).join('; ')
+      const text = found.map(profile => psSetupLine({ setup: p.setup, profile, starter: p.starter ?? '' })).join('; ')
       const r = await $.ui.copy({ text, surface })
       const policy = await blockingPolicy($)
-      say($, r.isCopied ? `copied — paste into PowerShell, press Enter, then ${AFTER_PS_SETUP}${policy === undefined ? '' : ` (${policyNote(policy)})`}` : `restart: not copied (${r.reason})`)
+      say($, r.isCopied ? `copied — paste into PowerShell, press Enter, then ${AFTER_PS_SETUP}${policy === undefined ? '' : ` (${policyNote(policy)})`}${missed}` : `restart: not copied (${r.reason})`)
       return
     }
     const r = await $.ui.copy({ text: setupLine({ ...p, starter: p.starter }), surface })
