@@ -131,7 +131,7 @@ export const MESSAGES_LABEL = 'messages'
 /** 1.19.0: the one messages button's label: an arrow says everything is closed (down) or the menu, the viewer or the answer list is open (up). */
 export const messagesLabel = (isOpen: boolean): string => `${MESSAGES_LABEL} ${isOpen ? '▴' : '▾'}`
 export const CLOSE_COLOR = '#ef4444' // the Close button's text
-export const BUTTON_GAP = 1 // the space between the buttons of a notes row
+export const BUTTON_GAP = 1 // the space between the buttons of a notes or wake row
 export const TASKS_COLOR = '#3b82f6' // the tasks button's text and the tasks header (blue)
 export const STATUS_ARGV = ['claude', 'auth', 'status', '--json'] as const
 export const STATUS_TIMEOUT_MS = 10_000 // measured 0.19 s; 10 s covers a cold, loaded VM
