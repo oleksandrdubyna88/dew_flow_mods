@@ -9,7 +9,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { StoredTasks, Task, Tasks } from '../types'
-import { CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
+import { BUTTON_GAP, CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
 import { folderName, MALFORMED, otherLists, storedOf, storeKey } from './tasks-store'
 
 export const TASK_LIMIT = 100
@@ -480,7 +480,7 @@ function taskRow($: EngineInterface, e: RenderEvent, t: Tasks, task: Task, i: nu
   const { Box, Button, Input, Text } = $.ui.resolve(e)
   if (t.editing?.id === task.id) {
     return (
-      <Box key={`task-${task.id}`}>
+      <Box key={`task-${task.id}`} columnGap={BUTTON_GAP}>
         <Input key="task-editing" label={`${i}. `} value={t.editing.draft} submitLabel="save" onSubmit={v => void saveEdit($, t.key, task.id, v)} />
         <Button key="task-cancel" label="cancel" onPress={() => void changeTasks($, x => ({ ...x, editing: undefined }))} />
       </Box>
@@ -489,7 +489,7 @@ function taskRow($: EngineInterface, e: RenderEvent, t: Tasks, task: Task, i: nu
   return (
     <Box key={`task-${task.id}`} flexDirection="column">
       <Text wrap="wrap">{`${i}. ${task.text}`}</Text>
-      <Box>
+      <Box columnGap={BUTTON_GAP}>
         {ACTIONS.map(([action, label]) => (
           <Button key={`task-${action}-${task.id}`} label={label} dimColor={t.sendingId === task.id || (action === 'apply' && t.isSending)} onPress={() => void act($, t.key, action, task.id)} />
         ))}
@@ -509,7 +509,7 @@ export function tasksView($: EngineInterface, e: RenderEvent, t: Tasks) {
       {isLoaded && t.items.map((task, i) => taskRow($, e, t, task, i + 1))}
       {t.isSending && <Text dimColor>{SENDING}</Text>}
       {t.note !== undefined && <Text dimColor>{t.note}</Text>}
-      <Box>
+      <Box columnGap={BUTTON_GAP}>
         <Input key={`task-add-${t.nextId}`} placeholder="a new note" submitLabel="add" value={t.draft} onInput={keepTyped} onSubmit={v => void addTask($, t.key, v)} />
         <Button key="tasks-add" label="add" onPress={() => void addTask($, t.key)} />
         <Button key="tasks-close" label="Close" role="dismiss" onPress={() => void closeTasks($)}>
