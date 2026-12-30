@@ -7,7 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { OtherNote, OtherNotes } from '../types'
-import { BUTTON_COLOR, CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
+import { BUTTON_COLOR, BUTTON_GAP, CLOSE_COLOR, reasonLine, TASKS_COLOR } from './prompts'
 import { bounded, changeNotes, currentTasks, enqueue, isSaving, keyFor, notSaved, NOTE_FULL, saveList, STILL_SAVING, TASK_LIMIT, tellNotes } from './tasks'
 import { daysAgo, MALFORMED, STORE_PREFIX, storedOf } from './tasks-store'
 
@@ -166,7 +166,7 @@ export function othersView($: EngineInterface, e: RenderEvent, o: OtherNotes, ow
           <Box key={`other-${id}`} flexDirection="column">
             {o.rows[i - 1]?.key === r.key ? null : <Text dimColor>{r.from}</Text>}
             <Text wrap="wrap">{isWhole ? r.text : line}</Text>
-            <Box>
+            <Box columnGap={BUTTON_GAP}>
               {isCut ? <Button key={`other-all-${id}`} label={whole} onPress={() => void update($, others, x => ({ ...x, shown: isWhole ? undefined : id })).catch(() => undefined)} /> : null}
               <Button key={`other-move-${id}`} label="move here" onPress={() => void moveHere($, own, r)}>
                 <Text color={BUTTON_COLOR}>move here</Text>
