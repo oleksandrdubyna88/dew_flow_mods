@@ -12,7 +12,7 @@ import type { EngineInterface } from 'claude-code'
 import type { GlobalPrompt, StoredGlobalPrompts, StoredWakePrompts, Wake, WakeList, WakePrompt } from '../types'
 import { limitsClock } from './limits'
 import { bounded } from './tasks'
-import { CLOSE_COLOR, reasonLine } from './prompts'
+import { BUTTON_GAP, CLOSE_COLOR, reasonLine } from './prompts'
 import { nextWakeText, toggleWake, WAKE_OFF_COLOR, WAKE_ON_COLOR, WAKE_TEXT } from './wake'
 import { changeGlobal, GLOBAL_GONE, globalAdd, globalDelete, globalEdit, globalMove, globalOn, liveStates, readGlobal, withStates } from './wake-global'
 import type { GlobalOutcome } from './wake-global'
@@ -499,7 +499,7 @@ function promptRow($: EngineInterface, e: RenderEvent, t: WakeList, prompt: Wake
   const { Box, Button, Input, Text } = $.ui.resolve(e)
   if (t.editing?.id === prompt.id) {
     return (
-      <Box key={`wake-row-${prompt.id}`}>
+      <Box key={`wake-row-${prompt.id}`} columnGap={BUTTON_GAP}>
         <Input key="wake-editing" label="" value={t.editing.draft} submitLabel="save" onInput={v => keepEdit(prompt.id, v)} onSubmit={v => void saveEdit($, t.key, prompt.id, v)} />
         <Button key="wake-cancel" label="cancel" onPress={() => { typedEdit = undefined; void changeView($, x => ({ ...x, editing: undefined })) }} />
       </Box>
@@ -512,7 +512,7 @@ function promptRow($: EngineInterface, e: RenderEvent, t: WakeList, prompt: Wake
         <Text>{GAP}</Text>
         <Text dimColor={prompt.isPaused} wrap="wrap">{prompt.text}</Text>
       </Box>
-      <Box>
+      <Box columnGap={BUTTON_GAP}>
         {ACTIONS.map(([action, label]) => (
           <Button key={`wake-${action}-${prompt.id}`} label={label} onPress={() => void act($, t.key, action, prompt.id)} />
         ))}
@@ -551,7 +551,7 @@ export function wakeListView($: EngineInterface, e: RenderEvent, t: WakeList, wa
       {isLoaded && t.globals.map(prompt => globalRow($, e, t, prompt.id, handlers))}
       {isLoaded && t.isDefaultPaused && t.items.every(x => x.isPaused) && !t.globals.some(x => isGlobalActive(x, t.globalStates)) && <Text dimColor>{ALL_PAUSED_NOTE}</Text>}
       {t.note !== undefined && <Text dimColor>{t.note}</Text>}
-      <Box>
+      <Box columnGap={BUTTON_GAP}>
         {isLoaded ? (
           <Input key={`wake-add-${t.nextId}`} placeholder="a new wake prompt" submitLabel="add" value={t.draft} onInput={keepTyped} onSubmit={v => void addPrompt($, t.key, v)} />
         ) : (

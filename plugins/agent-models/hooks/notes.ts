@@ -34,7 +34,7 @@ export const isNewer = (a: string | undefined, b: string | undefined): boolean =
 
 /** What each version brought, newest first: one short line each (the first is MOD_VERSION's: tools/tests/additional/mod-version.test.mjs). */
 export const WHATS_NEW: readonly (readonly [string, string])[] = [
-  ['1.20.3', 'notes: a space between the buttons of each row in the tasks list'],
+  ['1.20.3', 'a space between the buttons of each row in the tasks and wake lists'],
   ['1.20.2', 'notes: the open tasks list shows the notes of other sessions (move here, delete); a waiting Apply no longer blocks the notes after /clear; a limit on the normal login says how to go on with a key; Windows: set up also reaches PowerShell 7 when 5.1 forbids scripts, /keys-sync works in a UTF-8 console'],
   ['1.20.1', 'tasks (n) ▾: a second press on the button closes the notes list (▴ while it is open)'],
   ['1.20.0', 'wake ▾: a prompt can be made global (shared by every session of this OS user; `on in all sessions` turns it on everywhere); `make local` brings it back'],
